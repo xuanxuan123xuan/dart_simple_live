@@ -1,3 +1,4 @@
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:flutter/material.dart';
 
 import 'package:get/get.dart';
@@ -26,6 +27,9 @@ class HomeListView extends StatelessWidget {
     return KeepAliveWrapper(
       child: PageGridView(
         pageController: controller,
+        emptyWidget: controller.site.id == Constant.kXiaohongshu
+            ? const XiaohongshuLinkOnlyNotice()
+            : null,
         padding: AppStyle.edgeInsetsA12.copyWith(
           top: 0,
           bottom: 96,

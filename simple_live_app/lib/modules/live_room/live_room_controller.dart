@@ -301,6 +301,13 @@ bool shouldCommitRoomDetailRefresh({
 LiveRoomDetail mergeKuaishouRoomDetailMetadata({
   required LiveRoomDetail current,
   required LiveRoomDetail incoming,
+}) =>
+    mergeLiveRoomDetailMetadata(current: current, incoming: incoming);
+
+@visibleForTesting
+LiveRoomDetail mergeLiveRoomDetailMetadata({
+  required LiveRoomDetail current,
+  required LiveRoomDetail incoming,
 }) {
   String prefer(String next, String previous) =>
       next.trim().isNotEmpty ? next : previous;
@@ -2149,8 +2156,10 @@ class LiveRoomController extends PlayerController
       )) {
         final currentDetail = detail.value;
         final committedDetail =
-            site.id == Constant.kKuaishou && currentDetail != null
-                ? mergeKuaishouRoomDetailMetadata(
+            (site.id == Constant.kKuaishou ||
+                        site.id == Constant.kXiaohongshu) &&
+                    currentDetail != null
+                ? mergeLiveRoomDetailMetadata(
                     current: currentDetail,
                     incoming: roomDetail,
                   )

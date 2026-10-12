@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
@@ -119,6 +120,8 @@ class _SiteSection extends StatelessWidget {
             icon: Icons.hourglass_empty,
             message: "正在加载",
           )
+        else if (state.site.id == Constant.kXiaohongshu)
+          const XiaohongshuLinkOnlyNotice()
         else if (state.site.id == "douyin" &&
             query.searchMode == 1 &&
             state.isEmpty)

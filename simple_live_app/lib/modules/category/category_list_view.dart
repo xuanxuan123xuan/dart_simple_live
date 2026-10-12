@@ -1,3 +1,4 @@
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyrefresh/easy_refresh.dart';
 
@@ -18,6 +19,9 @@ class CategoryListView extends StatelessWidget {
       Get.find<CategoryListController>(tag: tag);
   @override
   Widget build(BuildContext context) {
+    if (controller.site.id == Constant.kXiaohongshu) {
+      return const Center(child: XiaohongshuLinkOnlyNotice());
+    }
     // The body scrolls behind the transparent app bar; only keep the
     // status-bar inset and a small gap below the floating selector.
     final topClearance = MediaQuery.paddingOf(context).top + 8;
