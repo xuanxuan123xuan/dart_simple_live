@@ -121,6 +121,7 @@ class LocalStorageService extends GetxService {
   static const String kBilibiliCookie = "BilibiliCookie";
   static const String kDouyuCookie = "DouyuCookie";
   static const String kDouyinCookie = "DouyinCookie";
+  static const String kXiaohongshuCookie = "XiaohongshuCookie";
   static const String kKuaishouCookie = "KuaishouCookie";
   static const String kKuaishouKww = "KuaishouKww";
   static const String kKuaishouCookieExpiresAt = "KuaishouCookieExpiresAt";
@@ -200,6 +201,7 @@ class LocalStorageService extends GetxService {
 
   bool _isSensitiveKey(dynamic key) => const {
         kDouyuCookie,
+        kXiaohongshuCookie,
         kKuaishouCookie,
         kKuaishouKww,
         kKuaishouSecondaryCookie,
