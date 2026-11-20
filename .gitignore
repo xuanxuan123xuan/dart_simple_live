@@ -22,7 +22,7 @@ artifacts/
 /.workbuddy-ai/
 release/
 signing-backup/
-models/
+/models/
 issue_logs/
 experience/
 graphify-out/
