@@ -31,8 +31,6 @@ $cmake = Join-Path $nativeRoot "build-tools\cmake\bin\cmake.exe"
 $quickJsSource = Join-Path $appRoot "third_party\quickjs_c_bridge\ohos"
 $quickJsBuild = Join-Path $appRoot "build\ohos\quickjs"
 $quickJsLibrary = Join-Path $appRoot "ohos\entry\libs\arm64-v8a\libfastdev_quickjs_runtime.so"
-$launcherIconSource = Join-Path $appRoot "ios\Runner\Assets.xcassets\AppIcon.appiconset\icon-1024.png"
-$launcherIconTarget = Join-Path $appRoot "ohos\entry\src\main\resources\base\media\icon.png"
 
 $env:HOS_SDK_HOME = $SdkRoot
 $env:JAVA_HOME = $JavaHome
@@ -43,14 +41,6 @@ Push-Location $appRoot
 try {
   & $dart run tool/app_version.dart sync
   if ($LASTEXITCODE -ne 0) { throw "App version synchronization failed." }
-
-  # Flutter's generated OHOS project contains a blue grid placeholder icon.
-  # Keep the HarmonyOS media resource synchronized with Simple Live's real
-  # high-resolution launcher artwork before every build.
-  if (-not (Test-Path $launcherIconSource)) {
-    throw "Simple Live launcher icon is missing: $launcherIconSource"
-  }
-  Copy-Item -LiteralPath $launcherIconSource -Destination $launcherIconTarget -Force
 
   & $cmake -S $quickJsSource -B $quickJsBuild -G Ninja `
     "-DCMAKE_MAKE_PROGRAM=$(Join-Path $nativeRoot 'build-tools\cmake\bin\ninja.exe')" `
