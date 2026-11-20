@@ -140,9 +140,10 @@ String _readUpdateChannel(Directory appRoot) {
     return envChannel!;
   }
 
-  final refName = Platform.environment['GITHUB_REF_NAME']?.trim();
-  if (refName == 'dev' || refName == 'stable') {
-    return refName!;
+  final refChannel =
+      _channelForBranch(Platform.environment['GITHUB_REF_NAME']?.trim());
+  if (refChannel != null) {
+    return refChannel;
   }
 
   try {
@@ -152,10 +153,7 @@ String _readUpdateChannel(Directory appRoot) {
       workingDirectory: appRoot.path,
     );
     if (result.exitCode == 0) {
-      final branch = (result.stdout as String).trim();
-      if (branch == 'dev' || branch == 'stable') {
-        return branch;
-      }
+      return _channelForBranch((result.stdout as String).trim()) ?? 'stable';
     }
   } catch (_) {
     // Fall through to the default below.
@@ -163,6 +161,12 @@ String _readUpdateChannel(Directory appRoot) {
 
   return 'stable';
 }
+
+String? _channelForBranch(String? branch) => switch (branch) {
+      'dev' || 'harmonyos' => 'dev',
+      'stable' => 'stable',
+      _ => null,
+    };
 
 void _set(Directory appRoot, AppVersion version) {
   final pubspec = File('${appRoot.path}/pubspec.yaml');
