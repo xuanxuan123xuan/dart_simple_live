@@ -1,0 +1,51 @@
+# Editor settings
+simple_live_app/.vscode/settings.json
+simple_live_tv_app/.vscode/settings.json
+
+# Local workspace metadata
+.codex/
+.codex-worktrees/
+.reasonix/
+reasonix.toml
+
+# Dart / Flutter local state
+.dart-appdata/
+.dart-localappdata/
+.tmp/
+**/.dart_tool/
+**/.dart-tool-home/
+**/build/
+
+# Local release and build artifacts
+artifacts/
+release/
+signing-backup/
+models/
+issue_logs/
+experience/
+graphify-out/
+**/android/key.properties
+**/android/*.jks
+**/android/*.keystore
+tools/
+
+# Local scripts
+build_android_apk.bat
+build_tv_apk.bat
+deploy_windows.bat
+
+# Local temp workspace files
+fix-guide.md
+tmp_*.png
+tmp_*.xml
+
+# macOS metadata
+*.DS_Store
+
+# Markdown docs
+*.md
+!README.md
+!**/README.md
+!WHATS_CHANGED.md
+!docs/*.md
+!docs/待实施/09-直播稳定性与鸿蒙能力补齐/*.md

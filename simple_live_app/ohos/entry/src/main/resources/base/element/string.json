@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "module description"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "description"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "SimpleLive"
+    },
+    {
+      "name": "form_FollowCard_display_name",
+      "value": "关注开播"
+    },
+    {
+      "name": "form_FollowCard_desc",
+      "value": "显示关注主播的开播状态"
+    }
+  ]
+}
