@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - stable
+      - harmonyos
     paths:
       - "simple_live_app/**"
       - "simple_live_core/**"

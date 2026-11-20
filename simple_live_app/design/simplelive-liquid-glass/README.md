@@ -1,11 +1,10 @@
-# SimpleLive Liquid Glass icon source pack
+# Simple Live 分层图标素材
 
-This directory contains a clean, same-canvas vector source pack for Apple Icon Composer.
-Every SVG uses a `1024 x 1024` artboard and preserves the final position of its artwork.
+各 SVG 使用 1024 × 1024 画板，并保留原始图层位置。
 
-## Layer order
+## 图层顺序
 
-Import the files from bottom to top in this order:
+从底层到顶层依次为
 
 1. `layers/01-background.svg`
 2. `layers/02-window.svg`
@@ -16,35 +15,6 @@ Import the files from bottom to top in this order:
 7. `layers/07-live-signal.svg`
 8. `layers/08-simplelive-wordmark.svg`
 
-`SimpleLive` is intentionally retained as its own vector-path layer. It contains no live font
-dependency, so the lettering remains present and stable when the file is moved to a Mac.
+`SimpleLive` 字标保留为独立的矢量路径，无需安装字体。
 
-## Suggested Icon Composer grouping
-
-- Canvas: `01-background.svg`
-- Window: `02-window.svg` + `03-window-chrome.svg`
-- Playback: `04-play.svg`
-- Floating comments: `05-floating-danmaku.svg`
-- Live status: `06-live-bubble.svg` + `07-live-signal.svg`
-- Brand: `08-simplelive-wordmark.svg`
-
-Use Icon Composer for specular highlights, refraction, translucency, and dynamic shadows.
-The layer SVGs deliberately avoid baked blur, bevels, and drop shadows.
-
-Suggested treatment:
-
-- Window: low refraction, subtle outer highlight, restrained shadow.
-- Playback: low translucency, medium specular highlight.
-- Floating comments: medium translucency and refraction, stronger floating shadow.
-- Live bubble: low translucency, medium outer highlight.
-- Live signal: glass off or nearly off, so yellow stays saturated.
-- Brand: glass off, high contrast in every appearance mode; keep visible in Default, Dark,
-  Tinted, Clear Light, and Clear Dark.
-
-## Delivery
-
-On macOS, import the eight SVG files into Icon Composer, tune each appearance, save the resulting
-`.icon` document, drag it into Xcode, and select it as the app icon in the project editor.
-
-`preview.svg` is only a visual assembly preview. Do not import it as a Liquid Glass layer.
-
+`preview.svg` 是图层合成预览，用于生成[鸿蒙品牌图标](../simplelive-brand-master/)。

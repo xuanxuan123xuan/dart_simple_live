@@ -1,27 +1,13 @@
-# SimpleLive cross-platform brand masters
+# Simple Live 品牌图标
 
-These files are deterministic exports of the approved layered SimpleLive artwork.
-They retain the yellow live signal, centered play symbol, floating comments, and
-outlined `SimpleLive` wordmark.
+- `simplelive-master-1024.*` 是满底图标，用于鸿蒙入口图标。
+- `simplelive-rounded-transparent-1024.*` 是透明圆角图标，用于应用内品牌图像。
 
-## Masters
+两套图标均保留 SVG 和 PNG。修改 [分层矢量素材](../simplelive-liquid-glass/) 后，从 `simple_live_app/` 运行以下命令。Node.js 需要能够加载 `sharp`。
 
-- `simplelive-master-1024.*`: full-bleed warm-background master for stores, previews,
-  and source exports.
-- `simplelive-rounded-transparent-1024.*`: baked rounded-square master with transparent
-  outer corners for Windows, Linux, HarmonyOS, and other unmasked surfaces.
-- `simplelive-android-foreground-1024.*`: transparent, safe-area-inset foreground for
-  Android adaptive icons. Pair it with background color `#F8F5EF`.
-
-Both SVG and 1024 x 1024 PNG forms are retained. Generate them again with:
-
-```powershell
-$env:NODE_PATH='C:\Users\ROG\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules'
-& 'C:\Users\ROG\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' simple_live_app/tool/generate_brand_masters.mjs
+```bash
+node tool/generate_brand_masters.mjs
+node tool/generate_primary_icons.mjs
 ```
 
-The same command also updates the in-app preview, Android adaptive and legacy launcher
-resources, and the iOS `AppIconSimpleLive` alternate icon set.
-
-The generator inlines the vector wordmark before rendering, so the output has no font
-or external-image dependency.
+第一条命令导出主图并更新应用内预览。第二条命令更新鸿蒙入口图标以及应用内浅色和深色图标。

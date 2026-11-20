@@ -113,7 +113,6 @@ dev_dependencies:
   flutter_lints: ^2.0.0
   build_runner: ^2.3.3
   hive_generator: ^2.0.0
-  flutter_launcher_icons: ^0.13.1
   flutter_test:
     sdk: flutter
 
@@ -173,14 +172,6 @@ dependency_overrides:
       url: https://github.com/xuanxuan123xuan/flutter_packages.git
       ref: fd410050c6842717ee1b851ca7640c294de9568c
       path: packages/webview_flutter/webview_flutter_wkwebview
-
-flutter_launcher_icons:
-  android: true
-  ios: true
-  image_path: "assets/logo.png"
-  min_sdk_android: 21
-  macos:
-    generate: true
 
 flutter:
   uses-material-design: true

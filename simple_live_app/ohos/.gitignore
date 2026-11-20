@@ -3,7 +3,7 @@
 /local.properties
 /.idea
 **/build
-/.hvigor
+.hvigor/
 .cxx
 /.clangd
 /.clang-format
@@ -11,6 +11,7 @@
 **/.test
 *.har
 **/BuildProfile.ets
+**/GeneratedPluginRegistrant.ets
 **/oh-package-lock.json5
 
 **/src/main/resources/rawfile/flutter_assets/

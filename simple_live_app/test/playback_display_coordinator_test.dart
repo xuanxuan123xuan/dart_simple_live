@@ -1,23 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
 
 void main() {
-  test('iOS lets FlutterViewController own status bar visibility', () {
-    final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
-    expect(
-      infoPlist,
-      matches(
-        RegExp(
-          r'<key>UIViewControllerBasedStatusBarAppearance</key>\s*<true/>',
-        ),
-      ),
-    );
-  });
-
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('aggregates wakelock and gives system UI to the newest active lease',

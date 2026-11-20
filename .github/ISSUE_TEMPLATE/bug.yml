@@ -71,34 +71,15 @@ body:
       description: 请上传日志文件；没有日志的 BUG Issue 默认不会查看或处理。如果无法获取日志，请加群反馈 BUG 问题
       placeholder: |
         可以在[其他设置]-[开启日志记录]后获取日志文件
- 
+
   - type: input
     id: version
     attributes:
       label: 版本号
       description: 请填写你使用的APP版本号，最好能直接给出release的链接
-      placeholder: ex. 1.0.1 tv_1.7.0
+      placeholder: 26.4.3
     validations:
       required: true
-
-  - type: dropdown
-    id: package-abi
-    validations:
-      required: true
-    attributes:
-      label: 安装包架构 / 变体
-      description: 如果不确定，请看文件名里的 arm64-v8a / armeabi-v7a / x86_64 / windows / linux 等字样
-      options:
-        - Android 注意Android apk ≠ TV apk
-        - arm64-v8a
-        - armeabi-v7a
-        - x86_64
-        - universal / 未区分
-        - Windows zip
-        - Linux zip
-        - Linux deb
-        - TV
-        - 其他，请在备注里补充
 
   - type: textarea
     id: install-source-detail
@@ -106,35 +87,18 @@ body:
       label: 下载来源与安装方式
       description: 请写清是从 Releases、Actions、群文件、网盘还是他人转发处下载，以及你是如何安装的
       placeholder: |
-        ex.
-        - 来源：GitHub Releases 的 tv_v1.7.0
-        - 文件：SimpleLive-TV-arm64-v8a-release.apk
-        - 安装方式：adb install -r / 文件管理器本地安装
+        - 来源：GitHub Actions 的 HAP 构建产物
+        - 文件：dart_simple_live-26.4.3-ohos-arm64.hap
+        - 安装方式：DevEco Studio 或 hdc install
     validations:
       required: true
-
-  - type: dropdown
-    id: platform
-    validations:
-      required: true
-    attributes:
-      label: 运行平台
-      description: 选择你当前运行应用的平台
-      multiple: false
-      options:
-        - Windows
-        - macOS
-        - Linux
-        - Android
-        - iOS
-        - Android TV
 
   - type: input
     id: os-version
     attributes:
       label: 操作系统信息
-      description: 请填写你的操作系统信息版本，如不确定可不填
-      placeholder: ex. Windows 10 21H1 / MIUI 15 Android 12
+      description: 请填写 HarmonyOS NEXT 系统版本
+      placeholder: HarmonyOS NEXT 6.0
     validations:
       required: false
 
@@ -143,7 +107,7 @@ body:
     attributes:
       label: 设备信息
       description: 请填写你的设备信息，如不确定可不填
-      placeholder: ex. PC / iPhone 12 Pro Max
+      placeholder: 华为 Mate 70
     validations:
       required: false
 

@@ -1,5 +1,8 @@
 # Miscellaneous
 *.class
+/.flutter
+/.hvigor/
+/test_output.txt
 *.log
 *.pyc
 *.swp
@@ -25,7 +28,6 @@ migrate_working_dir/
 
 # Flutter/Dart/Pub related
 **/doc/api/
-**/ios/Flutter/.last_build_id
 .dart_tool/
 .flutter-plugins
 .flutter-plugins-dependencies
@@ -40,17 +42,9 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
-/android/app/debug
-/android/app/profile
-/android/app/release
-
-/ios/Podfile.lock
 pubspec.lock
 
 .fvm/
-
-/android/app/.cxx
 
 # Local HarmonyOS signing material must never be committed.
 /ohos/signing/
