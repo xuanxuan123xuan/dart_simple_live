@@ -224,7 +224,12 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
   static const _initializationTimeout = Duration(seconds: 15);
   static const _watchdogInterval = Duration(seconds: 1);
 
+  // One live-room AVPlayer at a time, including when a switch replaces
+  // the whole widget before the previous controller has finished disposing.
+  static Future<void>? _pendingControllerRelease;
+
   VideoPlayerController? _controller;
+  int? _controllerGeneration;
   VoidCallback? _controllerListener;
   int _initializationGeneration = 0;
   bool _ready = false;
@@ -314,23 +319,18 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       widget.revision,
       profileDecision,
     );
-    final previousController = _controller;
-    final previousListener = _controllerListener;
-    if (previousController != null) {
-      if (previousListener != null) {
-        previousController.removeListener(previousListener);
-      }
-      widget.onControllerDisposed?.call(previousController);
-      unawaited(previousController.dispose());
-    }
-    _controller = null;
-    _controllerListener = null;
+    _releaseController();
     _ready = false;
     _errorReported = false;
     _error = null;
     _resetPlaybackHealth();
     if (mounted) {
       setState(() {});
+    }
+
+    await _pendingControllerRelease;
+    if (!mounted || generation != _initializationGeneration) {
+      return;
     }
 
     final controller = VideoPlayerController.networkUrl(
@@ -342,6 +342,7 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       ),
     );
     _controller = controller;
+    _controllerGeneration = generation;
     _controllerListener = () => _handleValueChanged(controller);
     controller.addListener(_controllerListener!);
     widget.onControllerReady?.call(controller);
@@ -368,16 +369,7 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       }
       // 初始化超时/失败后 AVPlayer 可能仍挂在 native 侧：必须像开头释放旧
       // controller 一样把它 detach 并 dispose，避免悬挂的原生播放器泄漏。
-      final failedListener = _controllerListener;
-      if (failedListener != null) {
-        controller.removeListener(failedListener);
-      }
-      _controllerListener = null;
-      if (identical(_controller, controller)) {
-        _controller = null;
-      }
-      widget.onControllerDisposed?.call(controller);
-      unawaited(controller.dispose());
+      _releaseController();
       _reportError(
         e is TimeoutException ? '播放器初始化超时，请检查网络或切换线路' : e.toString(),
       );
@@ -403,14 +395,14 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
     );
   }
 
-  bool _isCurrent(int generation, VideoPlayerController controller) {
+  bool _isCurrent(int? generation, VideoPlayerController controller) {
     return mounted &&
         generation == _initializationGeneration &&
         identical(_controller, controller);
   }
 
   void _handleValueChanged(VideoPlayerController controller) {
-    if (!identical(_controller, controller)) {
+    if (!_isCurrent(_controllerGeneration, controller)) {
       return;
     }
     final value = controller.value;
@@ -455,7 +447,7 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
     ohos_plugin.OhosPlaybackTelemetryEvent event,
   ) {
     final controller = _controller;
-    if (!mounted || controller == null) {
+    if (controller == null || !_isCurrent(_controllerGeneration, controller)) {
       return;
     }
     // This app pins a video_player fork whose texture id is the only stable
@@ -488,7 +480,9 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
 
   void _handleNativeFirstFrame(ohos_plugin.OhosFirstFrameEvent event) {
     final controller = _controller;
-    if (!mounted || controller == null || _firstFrameRendered) {
+    if (controller == null ||
+        !_isCurrent(_controllerGeneration, controller) ||
+        _firstFrameRendered) {
       return;
     }
     // This app pins a video_player fork whose texture id is the only stable
@@ -532,9 +526,9 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
 
   void _checkPlaybackHealth() {
     final controller = _controller;
-    if (!mounted ||
-        !_ready ||
+    if (!_ready ||
         controller == null ||
+        !_isCurrent(_controllerGeneration, controller) ||
         !controller.value.isInitialized ||
         controller.value.hasError ||
         _completionReported ||
@@ -613,8 +607,8 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
     ohos_plugin.OhosPlaybackProfileEvent event,
   ) {
     final controller = _controller;
-    if (!mounted ||
-        controller == null ||
+    if (controller == null ||
+        !_isCurrent(_controllerGeneration, controller) ||
         // ignore: invalid_use_of_visible_for_testing_member
         event.textureId != controller.textureId) {
       return;
@@ -658,16 +652,30 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
     _firstFrameSubscription?.cancel();
     _telemetrySubscription?.cancel();
     _profileSubscription?.cancel();
-    final controller = _controller;
-    final listener = _controllerListener;
-    if (controller != null) {
-      if (listener != null) {
-        controller.removeListener(listener);
-      }
-      widget.onControllerDisposed?.call(controller);
-      controller.dispose();
-    }
+    _releaseController();
     super.dispose();
+  }
+
+  void _releaseController() {
+    final controller = _controller;
+    if (controller == null) return;
+    final listener = _controllerListener;
+    _controller = null;
+    _controllerGeneration = null;
+    _controllerListener = null;
+    if (listener != null) {
+      controller.removeListener(listener);
+    }
+    widget.onControllerDisposed?.call(controller);
+    _pendingControllerRelease = _disposeController(controller);
+  }
+
+  static Future<void> _disposeController(VideoPlayerController controller) async {
+    try {
+      await controller.dispose().timeout(_initializationTimeout);
+    } catch (error, stackTrace) {
+      Log.e('释放鸿蒙播放器失败: $error', stackTrace);
+    }
   }
 
   @override

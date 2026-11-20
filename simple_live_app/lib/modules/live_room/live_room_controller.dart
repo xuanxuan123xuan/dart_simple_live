@@ -786,6 +786,11 @@ class LiveRoomController extends PlayerController
   /// Rebuilds the native HarmonyOS player when the URL or line changes.
   final RxInt ohosPlayerRevision = 0.obs;
 
+  final _ohosPlaybackSource = Rxn<({String url, Map<String, String>? headers})>();
+
+  ({String url, Map<String, String>? headers})? get ohosPlaybackSource =>
+      _ohosPlaybackSource.value;
+
   /// Room generation passed to the OHOS player profile and line-selection
   /// callbacks. It changes only when the room changes.
   int get ohosPlaybackSessionGeneration => _loadGeneration;
@@ -3242,6 +3247,7 @@ class LiveRoomController extends PlayerController
   void loadData() async {
     final loadGeneration = ++_loadGeneration;
     _resetOhosAutoLineSelectionSession();
+    _ohosPlaybackSource.value = null;
     final loadStopwatch = Stopwatch()..start();
     _dismissLiveRoomLoadingOverlay();
     try {
@@ -3896,9 +3902,14 @@ class LiveRoomController extends PlayerController
       final now = DateTime.now();
       _autoQualityBufferTracker.beginWarmup(now);
       _ohosDegradeEvidence.beginWarmup(now);
-      await startLivePlaybackLightweightSampling(
-        source: playUrls[currentLineIndex],
+      final source = (
+        url: playUrls[currentLineIndex],
+        headers: playHeaders,
       );
+      await startLivePlaybackLightweightSampling(source: source.url);
+      if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+        return;
+      }
       _ohosHealthyPlaybackSince = null;
       _lastOhosPlaybackPosition = Duration.zero;
       // 新的一代播放器拥有全新的时钟：旧心跳会把“从未起播”伪装成健康。
@@ -3921,6 +3932,7 @@ class LiveRoomController extends PlayerController
       _ohosPlayerRequestRevision = requestRevision;
       _ohosCurrentPlayerAllowsAutoLineSelection = allowOhosAutoLineSelection;
       _ohosPlayerStartedDuringRecovery = ohosPlaybackRecovery;
+      _ohosPlaybackSource.value = source;
       ohosPlayerRevision.value = nextPlayerGeneration;
       _hasActivePlaybackSession = true;
       waitingForPlaybackUrl.value = false;
@@ -6363,6 +6375,7 @@ class LiveRoomController extends PlayerController
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
         _roomDisposed = false;
         _loadGeneration += 1;
+        _ohosPlaybackSource.value = null;
         await resetLiveLatencyChase();
         _onlineRefreshFailures = 0;
         tempMutedUsers.clear();

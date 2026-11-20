@@ -262,7 +262,7 @@ void main() {
     ).readAsStringSync();
     final placeholderBranches = RegExp(
       r'if \(controller\.showOfflineOverlay\)[\s\S]*?'
-      r'var url = controller\.playUrls',
+      r'var url = source\.url',
     ).firstMatch(page)!.group(0)!;
     final overlayBuilder = RegExp(
       r'Widget _buildOhosTopBarOverlay\([\s\S]*?'

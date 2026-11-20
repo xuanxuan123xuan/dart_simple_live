@@ -510,15 +510,19 @@ export class VideoPlayer {
   /**
    * Release the video player.
    */
-  release() {
+  async release(): Promise<void> {
     this.disposed = true;
     this.playerGeneration += 1;
-    if (this.avPlayer !== null) {
-      this.avPlayer.release();
-      this.eventChannel?.setStreamHandler(null);
-    }
-    if (this.fd >= 0) {
-      fs.closeSync(this.fd);
+    const player = this.avPlayer;
+    this.avPlayer = null;
+    this.eventChannel?.setStreamHandler(null);
+    try {
+      await player?.release();
+    } finally {
+      if (this.fd >= 0) {
+        fs.closeSync(this.fd);
+        this.fd = -1;
+      }
     }
   }
 

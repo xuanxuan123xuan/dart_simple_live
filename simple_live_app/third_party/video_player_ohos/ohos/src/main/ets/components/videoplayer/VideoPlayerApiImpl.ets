@@ -53,7 +53,9 @@ export class VideoPlayerApiImpl {
     this.videoPlayers.forEach(videoPlayer => {
       if (videoPlayer != null) {
         this.pipManager?.clearPlayer(videoPlayer);
-        videoPlayer.release();
+        videoPlayer.release().catch((error: Error) => {
+          Log.w(TAG, `Failed to release player: ${error.message}`);
+        });
       }
     });
     this.videoPlayers.clear();
@@ -188,15 +190,18 @@ export class VideoPlayerApiImpl {
     return textureMessage;
   }
 
-  dispose(arg: TextureMessage): void {
-    let videoPlayer = this.videoPlayers.get(arg.getTextureId().toString());
-    if (videoPlayer != null) {
-      this.pipManager?.clearPlayer(videoPlayer);
+  async dispose(arg: TextureMessage): Promise<void> {
+    const textureId = arg.getTextureId().valueOf();
+    const player = this.videoPlayers.get(textureId.toString());
+    if (player == null) return;
+    this.videoPlayers.remove(textureId.toString());
+    this.pipManager?.clearPlayer(player);
+    try {
+      await player.release();
+    } finally {
+      this.flutterState?.getTextureRegistry().unregisterTexture(textureId);
+      this.releasePixelMaps();
     }
-    videoPlayer?.release();
-    this.flutterState?.getTextureRegistry().unregisterTexture(arg.getTextureId().valueOf());
-    this.videoPlayers.remove(arg.getTextureId().toString());
-    this.releasePixelMaps();
   }
 
   setLooping(arg: LoopingMessage) {
@@ -317,9 +322,12 @@ export class VideoPlayerApiImpl {
           let args = msg as Array<Object>;
           let textureMsg = args[0] as TextureMessage;
           try {
-            api.dispose(textureMsg);
-            wrapped.push(new TextureMessage());
-            reply.reply(wrapped);
+            api.dispose(textureMsg).then(() => {
+              wrapped.push(new TextureMessage());
+              reply.reply(wrapped);
+            }).catch((err: Error) => {
+              reply.reply(wrapError(err));
+            });
           } catch (err) {
             let wrappedError = wrapError(err);
             reply.reply(wrappedError);

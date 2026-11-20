@@ -788,7 +788,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               ],
             );
           }
-          if (controller.currentLineIndex < 0 || controller.playUrls.isEmpty) {
+          final source = controller.ohosPlaybackSource;
+          if (source == null) {
             return Stack(
               fit: StackFit.expand,
               children: [
@@ -810,7 +811,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             );
           }
 
-          var url = controller.playUrls[controller.currentLineIndex];
+          var url = source.url;
           if (AppSettingsController.instance.playerForceHttps.value) {
             url = url.replaceAll("http://", "https://");
           }
@@ -842,7 +843,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   sessionGeneration: controller.ohosPlaybackSessionGeneration,
                   requestedPlaybackProfile:
                       AppSettingsController.instance.ohosPlaybackProfile.value,
-                  headers: controller.playHeaders,
+                  headers: source.headers,
                   onError: controller.mediaError,
                   onControllerReady: controller.attachOhosVideoController,
                   onControllerDisposed: controller.detachOhosVideoController,
