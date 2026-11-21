@@ -34,6 +34,11 @@ class _DouyuPlayUrlAttempt {
 }
 
 class DouyuSite implements LiveSite {
+  DouyuSite({String Function(String script, String roomId)? playbackSigner})
+      : _playbackSigner = playbackSigner ?? DouyuSign.getSign;
+
+  final String Function(String script, String roomId) _playbackSigner;
+
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
     return await getLiveStatus(roomId: roomId)
@@ -157,15 +162,18 @@ class DouyuSite implements LiveSite {
     required LiveRoomDetail detail,
     required LivePlayQuality quality,
   }) async {
-    var args = detail.data.toString();
-    var data = quality.data as DouyuPlayData;
+    final data = quality.data as DouyuPlayData;
+    if (data.cdns.isEmpty) {
+      return LivePlayUrl(urls: []);
+    }
 
-    // CDN 签名请求之间没有依赖。Future.wait 保留输入顺序，单条失败不应
-    // 让其余可用线路也丢失。
+    // 房间详情里的签名会过期。同一次取流的各条线路共用新签名。
+    final args = await _getFreshPlayArgs(detail.roomId);
+    // Future.wait 保留线路顺序，单条失败不影响其他线路。
     final attempts = await Future.wait(
       data.cdns.map((cdn) async {
         try {
-          final url = await getPlayUrl(detail.roomId, args, data.rate, cdn);
+          final url = await _requestPlayUrl(detail.roomId, args, data.rate, cdn);
           return _DouyuPlayUrlAttempt.success(url);
         } catch (error, stackTrace) {
           return _DouyuPlayUrlAttempt.failure(error, stackTrace);
@@ -194,15 +202,20 @@ class DouyuSite implements LiveSite {
     int rate,
     String cdn,
   ) async {
-    args += "&cdn=$cdn&rate=$rate";
-    var result = await HttpClient.instance.postJson(
+    final freshArgs = await _getFreshPlayArgs(roomId);
+    return _requestPlayUrl(roomId, freshArgs, rate, cdn);
+  }
+
+  Future<String> _requestPlayUrl(
+    String roomId,
+    String args,
+    int rate,
+    String cdn,
+  ) async {
+    final result = await HttpClient.instance.postJson(
       "https://www.douyu.com/lapi/live/getH5Play/$roomId",
-      data: args,
-      header: {
-        'referer': 'https://www.douyu.com/$roomId',
-        'user-agent':
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
-      },
+      data: "$args&cdn=$cdn&rate=$rate",
+      header: _playbackHeaders(roomId),
       formUrlEncoded: true,
     );
 
@@ -228,6 +241,36 @@ class DouyuSite implements LiveSite {
     }
     return url;
   }
+
+  Future<String> _getFreshPlayArgs(String roomId) async {
+    final response = await HttpClient.instance.getText(
+      "https://www.douyu.com/swf_api/homeH5Enc",
+      queryParameters: {"rids": roomId},
+      header: _playbackHeaders(roomId),
+    );
+    final dynamic decoded;
+    try {
+      decoded = json.decode(response);
+    } on FormatException catch (error) {
+      throw CoreError(
+        "斗鱼签名脚本响应格式错误",
+        kind: CoreErrorKind.response,
+        cause: error,
+      );
+    }
+    final data = decoded is Map ? decoded["data"] : null;
+    final script = data is Map ? data["room$roomId"] : null;
+    if (script is! String || script.trim().isEmpty) {
+      throw CoreError("斗鱼取流响应缺少签名脚本", kind: CoreErrorKind.response);
+    }
+    return _playbackSigner(script, roomId);
+  }
+
+  Map<String, String> _playbackHeaders(String roomId) => {
+        'referer': 'https://www.douyu.com/$roomId',
+        'user-agent':
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
+      };
 
   @override
   Future<LiveCategoryResult> getRecommendRooms({int page = 1}) async {
