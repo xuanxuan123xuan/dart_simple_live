@@ -57,6 +57,7 @@ const LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION: number = 12;
 const TAG = 'VideoPlayer'
 export class VideoPlayer {
   private avPlayer: media.AVPlayer | null = null;
+  private playbackOperation: Promise<void> = Promise.resolve();
   public playerModel: PlayerModel | null = null;
   private duration: number = 0;
   private status: number = -1;
@@ -527,19 +528,28 @@ export class VideoPlayer {
   }
 
 
-  play() {
-    if (this.avPlayer !== null) {
-      this.avPlayer.play();
-    }
+  play(): Promise<void> {
+    return this.setPlaying(true);
   }
 
-  /**
-   * Pause Playing.
-   */
-  pause() {
-    if (this.avPlayer !== null) {
-      this.avPlayer.pause();
-    }
+  pause(): Promise<void> {
+    return this.setPlaying(false);
+  }
+
+  private setPlaying(playing: boolean): Promise<void> {
+    // A quick trip to the background can enqueue pause and play together.
+    // Let each native command finish before the next one reads player.state.
+    const operation = this.playbackOperation.then(async () => {
+      const player = this.avPlayer;
+      if (player === null) return;
+      if (playing) {
+        if (player.state !== AvplayerStatus.PLAYING) await player.play();
+      } else if (player.state === AvplayerStatus.PLAYING) {
+        await player.pause();
+      }
+    });
+    this.playbackOperation = operation.catch(() => {});
+    return operation;
   }
 
   isPlaying(): boolean {
@@ -558,7 +568,9 @@ export class VideoPlayer {
   }
 
   seekTo(position: number) {
-    if (this.avPlayer !== null) {
+    // video_player asks to seek to zero when its position equals its duration.
+    // A live stream with no duration has no position to seek to.
+    if (this.avPlayer !== null && this.avPlayer.duration > 0) {
       this.avPlayer.seek(position, media.SeekMode.SEEK_CLOSEST);
     }
   }

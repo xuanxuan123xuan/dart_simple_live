@@ -205,12 +205,14 @@ export class OhosPipManager implements MethodCallHandler {
       if (event !== 'playbackStateChanged') {
         return;
       }
-      if (status === PiPWindow.PiPControlStatus.PLAY) {
-        player.play();
-      } else {
-        player.pause();
-      }
-      this.syncPlaybackState(player);
+      const operation = status === PiPWindow.PiPControlStatus.PLAY
+        ? player.play()
+        : player.pause();
+      operation.then(() => {
+        this.syncPlaybackState(player);
+      }).catch((error: Error) => {
+        Log.w(TAG, `Failed to change PiP playback state: ${error.message}`);
+      });
     });
     this.syncPlaybackState(player);
     return controller;

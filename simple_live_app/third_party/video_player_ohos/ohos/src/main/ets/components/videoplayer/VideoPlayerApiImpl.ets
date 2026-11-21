@@ -227,11 +227,11 @@ export class VideoPlayerApiImpl {
     }
   }
 
-  play(arg: TextureMessage) {
+  async play(arg: TextureMessage): Promise<void> {
     let videoPlayer = this.videoPlayers.get(arg.getTextureId().toString());
     Log.d(TAG, "play, id=" + arg.getTextureId() + ", videoPlayer=" + videoPlayer);
     if (videoPlayer != null) {
-      videoPlayer.play();
+      await videoPlayer.play();
       this.pipManager?.syncPlaybackState(videoPlayer);
     } else {
       Log.e(TAG, "play  videoPlayer is null");
@@ -253,11 +253,11 @@ export class VideoPlayerApiImpl {
     videoPlayer?.seekTo(arg.getPosition().valueOf());
   }
 
-  pause(arg: TextureMessage) {
+  async pause(arg: TextureMessage): Promise<void> {
     let videoPlayer = this.videoPlayers.get(arg.getTextureId().toString());
     Log.d(TAG, "pause, id=" + arg.getTextureId() + ", videoPlayer=" + videoPlayer);
-    videoPlayer?.pause();
     if (videoPlayer != null) {
+      await videoPlayer.pause();
       this.pipManager?.syncPlaybackState(videoPlayer);
     }
   }
@@ -401,9 +401,12 @@ export class VideoPlayerApiImpl {
           let args = msg as Array<Object>;
           let textureMsg = args[0] as TextureMessage;
           try {
-            api.play(textureMsg);
-            wrapped.push(new TextureMessage());
-            reply.reply(wrapped);
+            api.play(textureMsg).then(() => {
+              wrapped.push(new TextureMessage());
+              reply.reply(wrapped);
+            }).catch((err: Error) => {
+              reply.reply(wrapError(err));
+            });
           } catch (err) {
             let wrappedError = wrapError(err);
             reply.reply(wrappedError);
@@ -458,9 +461,12 @@ export class VideoPlayerApiImpl {
           let args = msg as Array<Object>;
           let textureMsg = args[0] as TextureMessage;
           try {
-            api.pause(textureMsg);
-            wrapped.push(new TextureMessage());
-            reply.reply(wrapped);
+            api.pause(textureMsg).then(() => {
+              wrapped.push(new TextureMessage());
+              reply.reply(wrapped);
+            }).catch((err: Error) => {
+              reply.reply(wrapError(err));
+            });
           } catch (err) {
             let wrappedError = wrapError(err);
             reply.reply(wrappedError);

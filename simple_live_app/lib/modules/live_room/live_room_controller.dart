@@ -907,7 +907,9 @@ class LiveRoomController extends PlayerController
   StreamSubscription<Duration>? _positionSubscription;
   Duration _lastKnownPlayerPosition = Duration.zero;
   Duration? _positionBeforeBackground;
-  bool? _ohosWasPlayingBeforeBackground;
+  VideoPlayerController? _ohosPlaybackToResume;
+  Future<void>? _ohosLifecyclePause;
+  int _ohosLifecycleRevision = 0;
   bool? _wasPlayingBeforeBackground;
   DateTime? _backgroundedAt;
   Duration? _positionBeforeWindowBlur;
@@ -6459,6 +6461,7 @@ ${errorStackTrace ?? ""}''');
         ),
       );
       recordLiveLinkHealthEvent(LiveLinkEventType.appBackgrounded);
+      final enteredBackground = !isBackground;
       isBackground = true;
       _backgroundedAt ??= DateTime.now();
       _positionBeforeBackground ??= _lastKnownPlayerPosition;
@@ -6466,11 +6469,8 @@ ${errorStackTrace ?? ""}''');
         // 记录后台前的播放状态，供回前台时判断是否真的需要恢复播放。
         _wasPlayingBeforeBackground ??= player.state.playing;
       }
-      if (Utils.isOhos && _ohosWasPlayingBeforeBackground == null) {
-        _ohosWasPlayingBeforeBackground = ohosPlaying.value;
-        if (!_allowBackgroundPlayback && !pipPlaybackActiveOrPrepared) {
-          unawaited(ohosVideoController?.pause());
-        }
+      if (Utils.isOhos && enteredBackground) {
+        _captureOhosBackgroundPlayback();
       }
       if (!_allowBackgroundPlayback && !Utils.isOhos) {
         unawaited(
@@ -6485,6 +6485,7 @@ ${errorStackTrace ?? ""}''');
       Log.d("返回前台");
       recordLiveLinkHealthEvent(LiveLinkEventType.appForegrounded);
       _refreshAutoExitCountdown();
+      final wasBackground = isBackground;
       isBackground = false;
       unawaited(
         AppSettingsController.instance.setLastLiveRoomResumePending(false),
@@ -6492,24 +6493,25 @@ ${errorStackTrace ?? ""}''');
       _refreshDanmakuOverlay("返回前台");
       var backgroundedAt = _backgroundedAt;
       var positionBeforeBackground = _positionBeforeBackground;
-      var ohosWasPlayingBeforeBackground = _ohosWasPlayingBeforeBackground;
       var wasPlayingBeforeBackground = _wasPlayingBeforeBackground;
       // Always release the lifecycle gate. The user-pause gate remains
       // independent, so this does not restart a stream paused by the user.
       unawaited(resumeLiveLatencyChase(appForegrounded: true));
       _backgroundedAt = null;
       _positionBeforeBackground = null;
-      _ohosWasPlayingBeforeBackground = null;
       _wasPlayingBeforeBackground = null;
-      unawaited(
-        _recoverPlaybackAfterForeground(
-          "返回前台",
-          since: backgroundedAt,
-          previousPosition: positionBeforeBackground,
-          ohosWasPlaying: ohosWasPlayingBeforeBackground,
-          wasPlaying: wasPlayingBeforeBackground,
-        ),
-      );
+      if (Utils.isOhos) {
+        if (wasBackground) unawaited(_recoverOhosPlaybackAfterForeground());
+      } else {
+        unawaited(
+          _recoverPlaybackAfterForeground(
+            "返回前台",
+            since: backgroundedAt,
+            previousPosition: positionBeforeBackground,
+            wasPlaying: wasPlayingBeforeBackground,
+          ),
+        );
+      }
     } else if (state == AppLifecycleState.inactive) {
       Log.d("应用短暂失焦:$state");
       unawaited(() async {
@@ -6519,59 +6521,117 @@ ${errorStackTrace ?? ""}''');
     }
   }
 
+  static const _ohosLifecycleOperationTimeout = Duration(seconds: 3);
+  static const _ohosForegroundProgressWindow = Duration(seconds: 3);
+
+  void _captureOhosBackgroundPlayback() {
+    _ohosLifecycleRevision++;
+    final controller = ohosVideoController;
+    if (!identical(controller, _ohosPlaybackToResume)) {
+      _ohosLifecyclePause = null;
+    }
+    // Keep the previous intent if the app goes back to the background while
+    // the same controller is still resuming from a lifecycle pause.
+    if (controller == null ||
+        (!controller.value.isPlaying &&
+            !identical(controller, _ohosPlaybackToResume))) {
+      _ohosPlaybackToResume = null;
+      return;
+    }
+    _ohosPlaybackToResume = controller;
+    if (!_allowBackgroundPlayback &&
+        !pipPlaybackActiveOrPrepared &&
+        controller.value.isPlaying) {
+      _ohosLifecyclePause = _pauseOhosForBackground(controller);
+    }
+  }
+
+  Future<void> _pauseOhosForBackground(VideoPlayerController controller) async {
+    try {
+      await controller.pause().timeout(_ohosLifecycleOperationTimeout);
+    } catch (error) {
+      Log.d("鸿蒙播放器进入后台时暂停失败: $error");
+    }
+  }
+
+  @override
+  Future<void> toggleOhosPlayback() async {
+    // A manual play/pause supersedes any pending foreground recovery.
+    _ohosLifecycleRevision++;
+    _ohosPlaybackToResume = null;
+    _ohosLifecyclePause = null;
+    await super.toggleOhosPlayback();
+  }
+
+  Future<void> _recoverOhosPlaybackAfterForeground() async {
+    final controller = _ohosPlaybackToResume;
+    if (controller == null) return;
+    final pause = _ohosLifecyclePause;
+    final lifecycleRevision = _ohosLifecycleRevision;
+    final roomGeneration = _loadGeneration;
+    final requestRevision = _playbackRequestRevision;
+    final playerRevision = ohosPlayerRevision.value;
+
+    bool isCurrent() =>
+        lifecycleRevision == _ohosLifecycleRevision &&
+        !isBackground &&
+        !_roomSwitching &&
+        !isPlayerClosing &&
+        liveStatus.value &&
+        _isCurrentPlaybackRequest(requestRevision, roomGeneration) &&
+        _ohosPlayerLoadGeneration == roomGeneration &&
+        ohosPlayerRevision.value == playerRevision &&
+        identical(controller, ohosVideoController);
+
+    try {
+      if (pause != null) await pause;
+      if (!isCurrent()) return;
+      final initialValue = controller.value;
+      if (pause == null && !initialValue.isPlaying && !initialValue.hasError) {
+        return;
+      }
+      if (initialValue.isInitialized && !initialValue.hasError) {
+        final previousHeartbeat = _ohosLastHeartbeatAt;
+        try {
+          // The native play command is idempotent if AVPlayer is still
+          // playing, and also resumes system interruptions Dart didn't see.
+          await controller.play().timeout(_ohosLifecycleOperationTimeout);
+          if (!isCurrent()) return;
+
+          await Future<void>.delayed(_ohosForegroundProgressWindow);
+          if (!isCurrent() ||
+              !shouldReconnectOhosAfterForeground(
+                value: controller.value,
+                previousPosition: initialValue.position,
+                previousHeartbeat: previousHeartbeat,
+                currentHeartbeat: _ohosLastHeartbeatAt,
+              )) {
+            return;
+          }
+        } catch (error) {
+          Log.d("鸿蒙播放器返回前台时恢复失败: $error");
+        }
+      }
+      if (!isCurrent()) return;
+      Log.d("鸿蒙播放器返回前台后未恢复，重新加载直播流");
+      await setPlayer(
+        refreshUrls: _shouldRefreshUrlsOnPlaybackRetry,
+        reconnectReason: LiveReconnectReason.playbackUrlRefresh,
+      );
+    } finally {
+      if (lifecycleRevision == _ohosLifecycleRevision) {
+        _ohosPlaybackToResume = null;
+        _ohosLifecyclePause = null;
+      }
+    }
+  }
+
   Future<void> _recoverPlaybackAfterForeground(
     String reason, {
     required DateTime? since,
     required Duration? previousPosition,
-    required bool? ohosWasPlaying,
     required bool? wasPlaying,
   }) async {
-    if (Utils.isOhos) {
-      if (ohosWasPlaying != true ||
-          since == null ||
-          !liveStatus.value ||
-          currentLineIndex < 0 ||
-          playUrls.isEmpty ||
-          DateTime.now().difference(since) < const Duration(seconds: 3)) {
-        return;
-      }
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (isBackground) {
-        return;
-      }
-      final controller = ohosVideoController;
-      if (controller != null &&
-          controller.value.isInitialized &&
-          !controller.value.hasError) {
-        if (!controller.value.isPlaying) {
-          try {
-            await controller.play();
-            updateOhosVideoState(controller.value);
-            return;
-          } catch (e) {
-            Log.d("$reason 后恢复鸿蒙播放器失败，准备重新加载: $e");
-          }
-        } else {
-          // 仍在"播放"不代表流健康：断流后 HLS 直播窗口停滞，AVPlayer 可能
-          // 停在最后一个 GOP 长时间无进度。先检测断流（异常/长时间无进度），
-          // 命中就走 setPlayer(refreshUrls) 重连，避免 play() 造成假播放。
-          if (_ohosPlaybackLooksStalled(controller)) {
-            Log.d("$reason 后鸿蒙播放器疑似断流，重新加载");
-            await setPlayer(
-              refreshUrls: false,
-              reconnectReason: LiveReconnectReason.playbackUrlRefresh,
-            );
-            return;
-          }
-          return;
-        }
-      }
-      await setPlayer(
-        refreshUrls: false,
-        reconnectReason: LiveReconnectReason.playbackUrlRefresh,
-      );
-      return;
-    }
     if (since == null ||
         previousPosition == null ||
         wasPlaying != true ||
@@ -6602,34 +6662,6 @@ ${errorStackTrace ?? ""}''');
     );
   }
 
-  /// 返回前台时判定鸿蒙 AVPlayer 是否已断流：出错或长时间无进度推进。
-  ///
-  /// 允许后台继续播放时，断流后 HLS 直播窗口会停滞，position 不再推进；
-  /// 与 [updateOhosVideoState] 维护的最后健康进度对比即可发现假播放。
-  ///
-  /// 分层兜底：position 不可用（部分直播源 currentTime 恒为 -1）时退到原生心跳；
-  /// 两者都没有过任何证据时保守视为健康，交给正常 play() 路径，宁可漏判也不要
-  /// 把一路正常播放的画面重连掉。
-  bool _ohosPlaybackLooksStalled(VideoPlayerController controller) {
-    final value = controller.value;
-    if (value.hasError) {
-      return true;
-    }
-    if (!value.isPlaying) {
-      return false;
-    }
-    if (_lastOhosPlaybackPosition > Duration.zero) {
-      return !didOhosPlaybackTimelineProgress(
-        current: value.position,
-        previous: _lastOhosPlaybackPosition,
-      );
-    }
-    if (_ohosLastHeartbeatAt != null) {
-      return !_ohosHeartbeatLooksAlive(DateTime.now());
-    }
-    return false;
-  }
-
   @override
   void onWindowBlur() {
     _windowBlurredAt = DateTime.now();
@@ -6651,8 +6683,7 @@ ${errorStackTrace ?? ""}''');
         "窗口重新聚焦",
         since: windowBlurredAt,
         previousPosition: positionBeforeWindowBlur,
-        ohosWasPlaying: null,
-        wasPlaying: wasPlayingBeforeWindowBlur,
+          wasPlaying: wasPlayingBeforeWindowBlur,
       ),
     );
   }

@@ -141,6 +141,25 @@ bool didOhosPlaybackTimelineProgress({
   return previous - current >= const Duration(seconds: 2);
 }
 
+/// Checks whether the current stream moved during the foreground probe.
+bool shouldReconnectOhosAfterForeground({
+  required VideoPlayerValue value,
+  required Duration previousPosition,
+  required DateTime? previousHeartbeat,
+  required DateTime? currentHeartbeat,
+}) {
+  if (value.hasError || !value.isInitialized || !value.isPlaying) return true;
+  if (didOhosPlaybackTimelineProgress(
+    current: value.position,
+    previous: previousPosition,
+  )) {
+    return false;
+  }
+  if (value.isBuffering || previousPosition > Duration.zero) return true;
+  return previousHeartbeat != null &&
+      (currentHeartbeat == null || !currentHeartbeat.isAfter(previousHeartbeat));
+}
+
 @visibleForTesting
 bool looksLikeOhosPlaybackCompleted({
   required VideoPlayerValue current,
@@ -356,7 +375,8 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
         return;
       }
       await controller.setVolume(widget.initialVolume.clamp(0.0, 1.0));
-      await controller.play();
+      if (!_isCurrent(generation, controller)) return;
+      await controller.play().timeout(_initializationTimeout);
       if (_isCurrent(generation, controller)) {
         setState(() => _ready = true);
         _startFirstFrameTimeout(generation, controller);

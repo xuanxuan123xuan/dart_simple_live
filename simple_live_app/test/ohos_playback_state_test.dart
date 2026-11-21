@@ -20,6 +20,72 @@ VideoPlayerValue _value({
 }
 
 void main() {
+  group('OHOS foreground playback recovery', () {
+    final heartbeat = DateTime(2026);
+    const previousPosition = Duration(seconds: 10);
+
+    test('allows a running stream to continue after its position advances', () {
+      expect(
+        shouldReconnectOhosAfterForeground(
+          value: _value(position: const Duration(seconds: 12), playing: true),
+          previousPosition: previousPosition,
+          previousHeartbeat: heartbeat,
+          currentHeartbeat: heartbeat,
+        ),
+        isFalse,
+      );
+    });
+
+    test('reconnects when the position or a known heartbeat stays stalled', () {
+      expect(
+        shouldReconnectOhosAfterForeground(
+          value: _value(position: previousPosition, playing: true),
+          previousPosition: previousPosition,
+          previousHeartbeat: heartbeat,
+          currentHeartbeat: heartbeat,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldReconnectOhosAfterForeground(
+          value: _value(position: Duration.zero, playing: true),
+          previousPosition: Duration.zero,
+          previousHeartbeat: heartbeat,
+          currentHeartbeat: heartbeat,
+        ),
+        isTrue,
+      );
+    });
+
+    test('uses fresh heartbeats for streams without a timeline', () {
+      expect(
+        shouldReconnectOhosAfterForeground(
+          value: _value(position: Duration.zero, playing: true),
+          previousPosition: Duration.zero,
+          previousHeartbeat: heartbeat,
+          currentHeartbeat: heartbeat.add(const Duration(seconds: 1)),
+        ),
+        isFalse,
+      );
+    });
+
+    test('reconnects if playback stays buffering without progress', () {
+      expect(
+        shouldReconnectOhosAfterForeground(
+          value: _value(
+            position: Duration.zero,
+            playing: true,
+            buffering: true,
+          ),
+          previousPosition: Duration.zero,
+          previousHeartbeat: null,
+          currentHeartbeat: null,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   test('OHOS playback state owns a display lease and drives keep-awake', () {
     final player = File(
       'lib/modules/live_room/player/player_controller.dart',
