@@ -24,9 +24,25 @@ import 'package:simple_live_core/src/model/live_category_result.dart';
 class BiliBiliSite implements LiveSite {
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
-    return await getLiveStatus(roomId: roomId)
-        ? LiveStatusState.live
-        : LiveStatusState.offline;
+    try {
+      final response = await _getLiveStatusResponse(roomId);
+      if (response is! Map || response["code"] != 0) {
+        return LiveStatusState.unknown;
+      }
+      final data = response["data"];
+      final status = data is Map
+          ? int.tryParse(data["live_status"].toString())
+          : null;
+      return switch (status) {
+        1 => LiveStatusState.live,
+        0 || 2 => LiveStatusState.offline,
+        _ => LiveStatusState.unknown,
+      };
+    } on CoreCancelledError {
+      rethrow;
+    } catch (_) {
+      return LiveStatusState.unknown;
+    }
   }
 
   @override
@@ -537,12 +553,16 @@ class BiliBiliSite implements LiveSite {
 
   @override
   Future<bool> getLiveStatus({required String roomId}) async {
-    var result = await HttpClient.instance.getJson(
+    final result = await _getLiveStatusResponse(roomId);
+    return (asT<int?>(result["data"]["live_status"]) ?? 0) == 1;
+  }
+
+  Future<dynamic> _getLiveStatusResponse(String roomId) async {
+    return HttpClient.instance.getJson(
       "https://api.live.bilibili.com/room/v1/Room/get_info",
       queryParameters: {"room_id": roomId},
       header: await getHeader(),
     );
-    return (asT<int?>(result["data"]["live_status"]) ?? 0) == 1;
   }
 
   @override

@@ -1,10 +1,91 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart' show Get, Inst;
 import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
+import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
+import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_core/src/common/http_client.dart';
+
+class _TestAppSettings extends AppSettingsController {
+  @override
+  void onInit() {}
+}
+
+class _TestStorage extends LocalStorageService {
+  @override
+  T getValue<T>(dynamic key, T defaultValue) => defaultValue;
+}
 
 void main() {
+  test('an unknown Bilibili refresh keeps a known live follow in the live list',
+      () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    Get.put(CurrentRoomService());
+    addTearDown(() => Get.delete<CurrentRoomService>(force: true));
+    Get.put<LocalStorageService>(_TestStorage());
+    addTearDown(() => Get.delete<LocalStorageService>(force: true));
+    Get.put<AppSettingsController>(_TestAppSettings());
+    addTearDown(() => Get.delete<AppSettingsController>(force: true));
+
+    final site = Sites.allSites[Constant.kBiliBili]!.liveSite as BiliBiliSite;
+    final originalBuvid = site.buvid3;
+    site.buvid3 = 'test-buvid3';
+    addTearDown(() => site.buvid3 = originalBuvid);
+
+    final responseData = <String, int>{};
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      handler.resolve(Response(
+        requestOptions: options,
+        statusCode: 200,
+        data: {'code': 0, 'data': responseData},
+      ));
+    });
+    final interceptors = HttpClient.instance.dio.interceptors;
+    interceptors.insert(0, interceptor);
+    addTearDown(() => interceptors.remove(interceptor));
+
+    final service = FollowService();
+    addTearDown(service.onClose);
+    const liveStart = '2026-08-11 12:00:00';
+    final item = FollowUser(
+      id: 'bilibili_123456',
+      roomId: '123456',
+      siteId: Constant.kBiliBili,
+      userName: '主播',
+      face: '',
+      addTime: DateTime(2026, 8, 11),
+    )
+      ..liveStatus.value = 2
+      ..liveCheckState.value = FollowLiveCheckState.fresh
+      ..liveStartTime = liveStart;
+    service.followList.add(item);
+
+    Future<void> refresh() => service.refreshSelectedStatus(
+          [item],
+          scope: const FollowRefreshScope.page(scopeKey: 'test'),
+          allowDetailRefresh: false,
+        );
+
+    await refresh();
+    expect(item.liveCheckState.value, FollowLiveCheckState.unknown);
+    expect(item.liveStatus.value, 2);
+    expect(item.liveStartTime, liveStart);
+    expect(service.liveList, [item]);
+    expect(service.notLiveList, isEmpty);
+
+    responseData['live_status'] = 0;
+    await refresh();
+    expect(item.liveCheckState.value, FollowLiveCheckState.fresh);
+    expect(item.liveStatus.value, 1);
+    expect(item.liveStartTime, isNull);
+    expect(service.notLiveList, [item]);
+  });
+
   test('unknown follow refresh has no completed live status', () {
     expect(followStatusForLiveState(LiveStatusState.live), 2);
     expect(followStatusForLiveState(LiveStatusState.offline), 1);

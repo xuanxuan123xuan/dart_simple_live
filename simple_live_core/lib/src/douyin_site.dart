@@ -52,9 +52,21 @@ class DouyinSite implements LiveSite {
 
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
-    return await getLiveStatus(roomId: roomId)
-        ? LiveStatusState.live
-        : LiveStatusState.offline;
+    final targetId = roomId.trim();
+    if (targetId.isEmpty) {
+      return LiveStatusState.unknown;
+    }
+    try {
+      final status = await _tryGetLiveStatus(targetId);
+      if (status != null) {
+        return status ? LiveStatusState.live : LiveStatusState.offline;
+      }
+      return (await getRoomDetail(roomId: targetId)).resolvedLiveStatus;
+    } on CoreCancelledError {
+      rethrow;
+    } catch (_) {
+      return LiveStatusState.unknown;
+    }
   }
 
   @override
@@ -630,7 +642,7 @@ class DouyinSite implements LiveSite {
     var owner = room["owner"];
     final categoryInfo = _resolveDouyinCategoryInfo(room);
 
-    var status = asT<int?>(room["status"]) ?? 0;
+    final status = _readDouyinStatus(room);
 
     // roomId是一次性的，用户每次重新开播都会生成一个新的roomId
     // 所以如果roomId对应的直播间状态不是直播中，就通过webRid获取直播间信息
@@ -640,7 +652,8 @@ class DouyinSite implements LiveSite {
       return result;
     }
 
-    var roomStatus = status == 2;
+    final liveState = _liveStateFromDouyinStatus(status);
+    final roomStatus = liveState == LiveStatusState.live;
     // 主要是为了获取cookie,用于弹幕websocket连接
     var danmakuCookie = await _getDanmakuCookie(webRid);
 
@@ -654,6 +667,7 @@ class DouyinSite implements LiveSite {
           ? asT<int?>(room["room_view_stats"]["display_value"]) ?? 0
           : 0,
       status: roomStatus,
+      liveStatusState: liveState,
       url: "https://live.douyin.com/$webRid",
       introduction: owner["signature"].toString(),
       notice: "",
@@ -717,7 +731,11 @@ class DouyinSite implements LiveSite {
 
     var owner = roomData["owner"];
 
-    var roomStatus = (asT<int?>(roomData["status"]) ?? 0) == 2;
+    final liveState = _liveStateFromDouyinStatus(_readDouyinStatus(roomData));
+    if (liveState == LiveStatusState.unknown) {
+      throw CoreError("抖音直播间接口未返回可识别的直播状态");
+    }
+    final roomStatus = liveState == LiveStatusState.live;
 
     // 主要是为了获取cookie,用于弹幕websocket连接
     var danmakuCookie = await _getDanmakuCookie(webRid);
@@ -735,6 +753,7 @@ class DouyinSite implements LiveSite {
           ? asT<int?>(roomData["room_view_stats"]["display_value"]) ?? 0
           : 0,
       status: roomStatus,
+      liveStatusState: liveState,
       url: "https://live.douyin.com/$webRid",
       introduction: owner?["signature"]?.toString() ?? "",
       notice: "",
@@ -768,7 +787,8 @@ class DouyinSite implements LiveSite {
     var owner = room["owner"];
     var anchor = roomData["roomStore"]["roomInfo"]["anchor"];
     final categoryInfo = _resolveDouyinCategoryInfo(room);
-    var roomStatus = (asT<int?>(room["status"]) ?? 0) == 2;
+    final liveState = _liveStateFromDouyinStatus(_readDouyinStatus(room));
+    final roomStatus = liveState == LiveStatusState.live;
 
     // 主要是为了获取cookie,用于弹幕websocket连接
     var danmakuCookie = await _getDanmakuCookie(webRid);
@@ -787,6 +807,7 @@ class DouyinSite implements LiveSite {
           ? asT<int?>(room["room_view_stats"]["display_value"]) ?? 0
           : 0,
       status: roomStatus,
+      liveStatusState: liveState,
       url: "https://live.douyin.com/$webRid",
       introduction: owner?["signature"]?.toString() ?? "",
       notice: "",
@@ -1025,7 +1046,7 @@ class DouyinSite implements LiveSite {
       },
     );
     final signStopwatch = Stopwatch()..start();
-    var requestUrl = DouyinSign.getAbogusUrl(uri.toString(), kDefaultUserAgent);
+    var requestUrl = _abogusSigner(uri.toString(), kDefaultUserAgent);
     _logElapsed("_getRoomDataByApi($webRid) a_bogus", signStopwatch);
 
     final requestStopwatch = Stopwatch()..start();
@@ -1035,11 +1056,7 @@ class DouyinSite implements LiveSite {
     );
     _logElapsed("_getRoomDataByApi($webRid) request", requestStopwatch);
 
-    if (result is! Map) {
-      throw Exception("抖音接口返回格式异常");
-    }
-
-    final data = result["data"];
+    final data = _readRoomApiResponse(result)["data"];
     if (data is! Map) {
       throw CoreError("抖音直播间数据为空，请稍后再试");
     }
@@ -1067,7 +1084,21 @@ class DouyinSite implements LiveSite {
       },
       header: await getRequestHeaders(),
     );
-    return result;
+    return _readRoomApiResponse(result);
+  }
+
+  Map _readRoomApiResponse(dynamic response) {
+    if (response is! Map) {
+      throw CoreError("抖音接口返回格式异常");
+    }
+    final code = response["status_code"];
+    if (code != null && code.toString() != "0") {
+      throw CoreError(
+        "抖音直播间接口返回异常",
+        statusCode: int.tryParse(code.toString()) ?? 0,
+      );
+    }
+    return response;
   }
 
   @override
@@ -1784,14 +1815,10 @@ class DouyinSite implements LiveSite {
     return null;
   }
 
-  Future<bool> _getLiveStatusByWebRid(String webRid) async {
+  Future<bool?> _getLiveStatusByWebRid(String webRid) async {
     final data = await _getRoomDataByApi(webRid);
-    final roomList = data["data"];
-    if (roomList is List && roomList.isNotEmpty) {
-      final roomData = roomList.first;
-      return _isDouyinLiveStatus(roomData);
-    }
-    throw CoreError("抖音直播状态数据为空");
+    final status = _readDouyinStatus((data["data"] as List).first);
+    return status == null ? null : status == 2;
   }
 
   Future<bool?> _getLiveStatusByRoomId(String roomId) async {
@@ -1800,9 +1827,7 @@ class DouyinSite implements LiveSite {
     if (room is! Map) {
       return null;
     }
-    final status = _parseDouyinStatus(
-      room["status"] ?? room["live_status"] ?? room["room_status"],
-    );
+    final status = _readDouyinStatus(room);
     if (status == null) {
       return null;
     }
@@ -1815,9 +1840,15 @@ class DouyinSite implements LiveSite {
     return status == 2;
   }
 
-  bool _isDouyinLiveStatus(dynamic data) {
+  LiveStatusState _liveStateFromDouyinStatus(int? status) => switch (status) {
+        2 => LiveStatusState.live,
+        4 => LiveStatusState.offline,
+        _ => LiveStatusState.unknown,
+      };
+
+  int? _readDouyinStatus(dynamic data) {
     if (data is! Map) {
-      return false;
+      return null;
     }
     final candidates = <dynamic>[
       data["status"],
@@ -1828,21 +1859,20 @@ class DouyinSite implements LiveSite {
     for (final candidate in candidates) {
       final parsed = _parseDouyinStatus(candidate);
       if (parsed != null) {
-        return parsed == 2;
+        return parsed;
       }
     }
-    return false;
+    return null;
   }
 
   int? _parseDouyinStatus(dynamic value) {
-    if (value is int) {
-      return value;
-    }
-    if (value is num) {
-      return value.toInt();
-    }
-    if (value is String) {
-      return int.tryParse(value.trim());
+    if (value is num || value is String) {
+      final status = num.tryParse(value.toString().trim());
+      return switch (status) {
+        2 => 2,
+        4 => 4,
+        _ => null,
+      };
     }
     if (value is Map) {
       for (final key in const ["status", "live_status", "room_status"]) {

@@ -13,9 +13,22 @@ import 'package:tars_dart/tars/net/base_tars_http.dart';
 class HuyaSite implements LiveSite {
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
-    return await getLiveStatus(roomId: roomId)
-        ? LiveStatusState.live
-        : LiveStatusState.offline;
+    try {
+      final response = await _getRoomInfo(roomId);
+      final room = response["roomInfo"];
+      final status = room is Map
+          ? int.tryParse(room["eLiveStatus"].toString())
+          : null;
+      return switch (status) {
+        2 => LiveStatusState.live,
+        0 || 1 => LiveStatusState.offline,
+        _ => LiveStatusState.unknown,
+      };
+    } on CoreCancelledError {
+      rethrow;
+    } catch (_) {
+      return LiveStatusState.unknown;
+    }
   }
 
   static const baseUrl = "https://m.huya.com/";
