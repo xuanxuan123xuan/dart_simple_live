@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:test/test.dart';
 
 class _StubDouyuSite extends DouyuSite {
@@ -87,4 +89,73 @@ void main() {
       ),
     );
   });
+
+  group('Douyu playback response', () {
+    late dynamic response;
+    late Interceptor interceptor;
+
+    setUp(() {
+      interceptor = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.uri.path == '/lapi/live/getH5Play/1') {
+            handler.resolve(
+              Response<dynamic>(
+                requestOptions: options,
+                statusCode: 200,
+                data: response,
+              ),
+            );
+            return;
+          }
+          handler.next(options);
+        },
+      );
+      HttpClient.instance.dio.interceptors.add(interceptor);
+    });
+
+    tearDown(() => HttpClient.instance.dio.interceptors.remove(interceptor));
+
+    Future<String> getPlayUrl() =>
+        DouyuSite().getPlayUrl('1', 'sign=test', 0, 'first');
+
+    test('joins the base and decodes the stream query', () async {
+      response = {
+        'data': {
+          'rtmp_url': ' https://cdn.example/live// ',
+          'rtmp_live': ' video.flv?a=1&amp;b=2 ',
+        },
+      };
+      expect(await getPlayUrl(), 'https://cdn.example/live/video.flv?a=1&b=2');
+    });
+
+    test('reports malformed playback response data', () async {
+      response = {'data': []};
+      await expectLater(getPlayUrl(), throwsA(_responseError('斗鱼取流响应格式错误')));
+    });
+
+    test('reports either missing playback address field', () async {
+      for (final data in [
+        {'rtmp_url': 'https://cdn.example/live'},
+        {'rtmp_live': 'video.flv'},
+        {'rtmp_url': 'https://cdn.example/live', 'rtmp_live': ' &nbsp; '},
+      ]) {
+        response = {'data': data};
+        await expectLater(
+          getPlayUrl(),
+          throwsA(_responseError('斗鱼取流响应缺少可播放地址')),
+        );
+      }
+    });
+
+    test('rejects a relative playback address', () async {
+      response = {
+        'data': {'rtmp_url': 'invalid', 'rtmp_live': 'video.flv'},
+      };
+      await expectLater(getPlayUrl(), throwsA(_responseError('斗鱼取流响应的播放地址无效')));
+    });
+  });
 }
+
+Matcher _responseError(String message) => isA<CoreError>()
+    .having((error) => error.kind, 'kind', CoreErrorKind.response)
+    .having((error) => error.message, 'message', message);

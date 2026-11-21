@@ -206,7 +206,27 @@ class DouyuSite implements LiveSite {
       formUrlEncoded: true,
     );
 
-    return "${result["data"]["rtmp_url"]}/${HtmlUnescape().convert(result["data"]["rtmp_live"].toString())}";
+    final data = result is Map ? result["data"] : null;
+    if (data is! Map) {
+      throw CoreError("斗鱼取流响应格式错误", kind: CoreErrorKind.response);
+    }
+
+    final rawBaseUrl = data["rtmp_url"];
+    final rawStreamName = data["rtmp_live"];
+    final baseUrl = rawBaseUrl is String ? rawBaseUrl.trim() : "";
+    final streamName = rawStreamName is String
+        ? HtmlUnescape().convert(rawStreamName).trim()
+        : "";
+    if (baseUrl.isEmpty || streamName.isEmpty) {
+      throw CoreError("斗鱼取流响应缺少可播放地址", kind: CoreErrorKind.response);
+    }
+
+    final url = "${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/$streamName";
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+      throw CoreError("斗鱼取流响应的播放地址无效", kind: CoreErrorKind.response);
+    }
+    return url;
   }
 
   @override
