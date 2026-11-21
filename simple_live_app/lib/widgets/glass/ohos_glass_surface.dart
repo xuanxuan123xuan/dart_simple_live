@@ -167,7 +167,6 @@ class OhosGlassSurface extends StatelessWidget {
     final glass = LightweightLiquidGlass(
       shape: LiquidRoundedSuperellipse(borderRadius: radius),
       backgroundKey: backgroundKey ?? LiquidGlassScope.of(context),
-      skipBackdropBlur: true,
       glowIntensity: appearance.glowIntensity,
       settings: LiquidGlassSettings(
         glassColor: colors.surface.withValues(
