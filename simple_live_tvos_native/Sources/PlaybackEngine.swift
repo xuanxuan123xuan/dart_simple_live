@@ -181,33 +181,53 @@ final class PlaybackEngine {
     }
 
     private func monitor(_ attempt: PlaybackAttempt, id: UUID, sample: () throws -> Double) async throws {
-        let clock = ContinuousClock()
-        var lastProgress = clock.now
-        var lastTime = 0.0
-        var hasStarted = false
+        var progress = PlaybackProgress(now: .now)
         while true {
             try await Task.sleep(for: .milliseconds(350))
             guard id == runID else { throw CancellationError() }
             if pausedByUser {
-                lastProgress = clock.now
-                state = .paused
+                progress.pause(at: .now)
                 continue
             }
-            let position = try sample()
-            if position.isFinite && abs(position - lastTime) > 0.03 {
-                if !hasStarted {
-                    try failover.markPlaying(lineIndex: attempt.resource.lineIndex, generation: attempt.generation)
-                    hasStarted = true
-                }
-                lastProgress = clock.now
-                lastTime = position
-                state = .playing
-
-            } else {
-                state = hasStarted ? .buffering : .preparing
-                if lastProgress.duration(to: clock.now) > .seconds(15) { throw LiveProviderError.noPlayback }
+            let hadStarted = progress.hasStarted
+            guard let nextState = try progress.observe(position: sample(), now: .now) else { continue }
+            if !hadStarted && nextState == .playing {
+                try failover.markPlaying(lineIndex: attempt.resource.lineIndex, generation: attempt.generation)
             }
+            if state != nextState { state = nextState }
         }
+    }
+}
+
+struct PlaybackProgress {
+    private var lastProgress: ContinuousClock.Instant
+    private var lastPosition: Double?
+    private(set) var hasStarted = false
+
+    init(now: ContinuousClock.Instant) {
+        lastProgress = now
+    }
+
+    mutating func pause(at now: ContinuousClock.Instant) {
+        lastProgress = now
+        lastPosition = nil
+    }
+
+    mutating func observe(position: Double, now: ContinuousClock.Instant) throws -> PlaybackState? {
+        if position.isFinite {
+            if let lastPosition, abs(position - lastPosition) > 0.03 {
+                self.lastPosition = position
+                lastProgress = now
+                hasStarted = true
+                return .playing
+            }
+            lastPosition = lastPosition ?? position
+        }
+
+        let stalledFor = lastProgress.duration(to: now)
+        if stalledFor > .seconds(15) { throw LiveProviderError.noPlayback }
+        if hasStarted && stalledFor >= .seconds(1) { return .buffering }
+        return nil
     }
 }
 

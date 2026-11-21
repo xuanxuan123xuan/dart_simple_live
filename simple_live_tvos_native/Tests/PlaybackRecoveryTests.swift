@@ -3,6 +3,22 @@ import Foundation
 import XCTest
 
 final class PlaybackRecoveryTests: XCTestCase {
+    func testPlaybackProgressIgnoresBriefClockGapsAndDetectsSustainedStalls() throws {
+        let start = ContinuousClock.now
+        func time(_ ms: Int) -> ContinuousClock.Instant { start.advanced(by: .milliseconds(ms)) }
+        var progress = PlaybackProgress(now: start)
+
+        XCTAssertNil(try progress.observe(position: .nan, now: time(350)))
+        XCTAssertNil(try progress.observe(position: 60, now: time(700)))
+        XCTAssertFalse(progress.hasStarted)
+        XCTAssertEqual(try progress.observe(position: 60.35, now: time(1_050)), .playing)
+        XCTAssertNil(try progress.observe(position: 60.35, now: time(1_400)))
+        XCTAssertNil(try progress.observe(position: 60.35, now: time(1_750)))
+        XCTAssertEqual(try progress.observe(position: 60.35, now: time(2_100)), .buffering)
+        XCTAssertEqual(try progress.observe(position: 60.70, now: time(2_450)), .playing)
+        XCTAssertThrowsError(try progress.observe(position: 60.70, now: time(17_500)))
+    }
+
     @MainActor
     func testMissingStreamOnlyMeansOfflineWithExplicitPresence() async {
         let offline = await PlaybackIssue.classify(LiveProviderError.noPlayback) { false }
