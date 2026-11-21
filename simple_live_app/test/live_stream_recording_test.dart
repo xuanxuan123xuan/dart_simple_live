@@ -70,9 +70,11 @@ void main() {
           return;
         case '/manifest/master.m3u8':
           response.write('''#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="external",NAME="External",URI="audio.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="embedded",NAME="Embedded"
 #EXT-X-STREAM-INF:BANDWIDTH=6000000,AUDIO="external"
 external.m3u8
-#EXT-X-STREAM-INF:BANDWIDTH=4000000
+#EXT-X-STREAM-INF:BANDWIDTH=4000000,AUDIO="embedded"
 media.m3u8
 ''');
         case '/manifest/media.m3u8':

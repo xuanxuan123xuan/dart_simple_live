@@ -64,8 +64,9 @@ class LiveStreamRecording {
     var reason = LiveRecordingEnd.ended;
     try {
       final directory = await _directory;
-      if (_stopSignal.isCompleted)
+      if (_stopSignal.isCompleted) {
         return (file: null, reason: LiveRecordingEnd.stopped);
+      }
       await directory.create(recursive: true);
       final name =
           _roomName.trim().replaceAll(RegExp(r'[\x00-\x1f/\\:*?"<>|]'), '_');
@@ -308,8 +309,9 @@ class LiveStreamRecording {
       final sameOrigin = uri.origin == _source.origin;
       for (final header in _headers.entries) {
         final name = header.key.toLowerCase();
-        if (name == 'host' || name == 'range' || name == 'content-length')
+        if (name == 'host' || name == 'range' || name == 'content-length') {
           continue;
+        }
         if (sameOrigin ||
             name == 'user-agent' ||
             name == 'referer' ||
