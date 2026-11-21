@@ -1,9 +1,26 @@
+import AVFoundation
 import Foundation
 import SimpleLiveTVOSCore
 import XCTest
 @testable import SimpleLiveTVOS
 
 final class ProviderParsingTests: XCTestCase {
+    func testHuyaPrefersHTTPSHLSAndKeepsOriginalLines() throws {
+        let live = JSONObject(["tLiveStreamInfo": ["vStreamInfo": ["value": [
+            ["sStreamName": "live", "sHlsUrl": "http://al.hls.huya.com/stream", "sHlsUrlSuffix": "m3u8",
+             "sFlvUrl": "http://al.flv.huya.com/stream", "sFlvUrlSuffix": "flv"],
+            ["sStreamName": "live", "sHlsUrl": "https://al.hls.huya.com/stream", "sHlsUrlSuffix": "m3u8"],
+            ["sStreamName": "live", "sHlsUrl": "http://backup.example/stream", "sHlsUrlSuffix": "m3u8"],
+        ]]]])
+        let resources = try HuyaService.playbackResources(live: live, quality: LiveQuality(id: "2000", name: "超清"))
+
+        XCTAssertEqual(resources.map(\.protocolKind), [.hls, .flv, .hls, .hls])
+        XCTAssertEqual(resources.map(\.url.scheme), ["https", "http", "http", "http"])
+        XCTAssertEqual(resources.map(\.url.host), ["al.hls.huya.com", "al.flv.huya.com", "al.hls.huya.com", "backup.example"])
+        XCTAssertEqual(resources.map(\.lineIndex), [0, 1, 2, 3])
+        XCTAssertTrue(resources.allSatisfy { $0.url.query == "codec=264&ratio=2000" })
+    }
+
     func testDouyinCategoryTreePreservesThreeLevelsAndParentKeys() throws {
         let fixture = #"""
             {"catalog":[{"partition":{"id_str":"1","type":1,"title":"游戏"},"sub_partition":[
@@ -373,7 +390,14 @@ final class ProviderSmokeTests: XCTestCase {
     }
 
     func testHuyaLiveRoomPlayback() async throws {
-        try await verifyLiveRoom(using: HuyaService(), minimumPlaybackSeconds: 8)
+        try requireNetwork()
+        let service = HuyaService()
+        if let roomID = ProcessInfo.processInfo.environment["SIMPLELIVE_HUYA_ROOM"], !roomID.isEmpty {
+            let room = try await service.resolveRoom(roomID)
+            try await verifyPlayback(in: room, using: service, minimumPlaybackSeconds: 30)
+        } else {
+            try await verifyLiveRoom(using: service, minimumPlaybackSeconds: 30)
+        }
     }
 
     func testDouyuLiveRoomPlayback() async throws {
@@ -460,8 +484,16 @@ final class ProviderSmokeTests: XCTestCase {
         }
         XCTAssertEqual(engine.state, .playing, "\(room.provider) did not advance live playback")
         if engine.state == .playing, minimumPlaybackSeconds > 0 {
+            let line = engine.currentLine
+            let player = engine.player
+            let position = player?.currentTime().seconds
             try await Task.sleep(for: .seconds(minimumPlaybackSeconds))
             XCTAssertEqual(engine.state, .playing, "\(room.provider) did not sustain live playback")
+            XCTAssertEqual(engine.currentLine, line, "\(room.provider) switched lines during playback")
+            if let player, let position {
+                XCTAssertTrue(engine.player === player, "\(room.provider) restarted playback")
+                XCTAssertGreaterThanOrEqual(player.currentTime().seconds - position, Double(minimumPlaybackSeconds) * 0.8)
+            }
         }
     }
 }

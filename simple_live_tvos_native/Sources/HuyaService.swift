@@ -87,27 +87,43 @@ actor HuyaService: LiveProviderService, DanmakuService {
     }
 
     func playback(roomId: String, quality: LiveQuality) async throws -> [PlaybackResource] {
-        let live = try await liveDetail(roomId)
+        try Self.playbackResources(live: await liveDetail(roomId), quality: quality)
+    }
+
+    static func playbackResources(live: JSONObject, quality: LiveQuality) throws -> [PlaybackResource] {
         let stream = live["tLiveStreamInfo"]
         let uid = UInt64(live.text("lYyid")) ?? 0
-        var resources: [PlaybackResource] = []
-        var seen = Set<URL>()
-        for (prefix, kind) in [("Flv", StreamProtocol.flv), ("Hls", .hls)] {
+        var preferred: [(url: URL, kind: StreamProtocol)] = []
+        var fallbackHLS: [(url: URL, kind: StreamProtocol)] = []
+        for (prefix, kind) in [("Hls", StreamProtocol.hls), ("Flv", .flv)] {
             for line in stream["vStreamInfo"].objects("value") {
                 let name = line.text("sStreamName")
                 let suffix = line.text("s\(prefix)UrlSuffix")
                 let base = normalizedImage(line.text("s\(prefix)Url"))
                 guard !name.isEmpty, !suffix.isEmpty, !base.isEmpty,
                       var url = URLComponents(string: "\(base)/\(name).\(suffix)"),
-                      let scheme = url.scheme, ["https", "http"].contains(scheme), url.host != nil else { continue }
+                      let scheme = url.scheme, ["https", "http"].contains(scheme), let host = url.host else { continue }
                 url.queryItems = try Self.mediaQuery(line.text("s\(prefix)AntiCode"), stream: name, uid: uid, quality: quality.id)
-                guard let resolved = url.url, seen.insert(resolved).inserted else { continue }
-                resources.append(PlaybackResource(url: resolved, protocolKind: kind, headers: Self.headers,
-                                                  quality: quality.name, lineIndex: resources.count))
+                guard let resolved = url.url else { continue }
+                if kind == .hls && scheme == "http" {
+                    // HTTPS HLS uses the system player, which can sustain these live playlists on tvOS.
+                    if host.lowercased().hasSuffix(".huya.com"), url.port == nil {
+                        url.scheme = "https"
+                        if let secureURL = url.url { preferred.append((secureURL, kind)) }
+                    }
+                    fallbackHLS.append((resolved, kind))
+                } else {
+                    preferred.append((resolved, kind))
+                }
             }
         }
-        guard !resources.isEmpty else { throw LiveProviderError.noPlayback }
-        return resources
+        var seen = Set<URL>()
+        let candidates = (preferred + fallbackHLS).filter { seen.insert($0.url).inserted }
+        guard !candidates.isEmpty else { throw LiveProviderError.noPlayback }
+        return candidates.enumerated().map { index, candidate in
+            PlaybackResource(url: candidate.url, protocolKind: candidate.kind, headers: Self.headers,
+                             quality: quality.name, lineIndex: index)
+        }
     }
 
     private func liveDetail(_ id: String) async throws -> JSONObject {
