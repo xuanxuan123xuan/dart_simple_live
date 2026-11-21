@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:simple_live_app/app/utils.dart';
@@ -58,6 +59,21 @@ class OhosDocumentService {
       'fileName': fileName,
       'extension': extension ?? _extensionOf(fileName),
       'bytes': bytes,
+    });
+    return uri != null && uri.isNotEmpty;
+  }
+
+  /// Copies a local file to a user-selected destination without passing its
+  /// contents over the platform channel.
+  static Future<bool> saveFile(File file) async {
+    if (!Utils.isOhos) {
+      throw UnsupportedError('HarmonyOS document save is only available on OHOS');
+    }
+    final fileName = file.uri.pathSegments.last;
+    final uri = await _channel.invokeMethod<String>('saveFile', {
+      'path': file.path,
+      'fileName': fileName,
+      'extension': _extensionOf(fileName),
     });
     return uri != null && uri.isNotEmpty;
   }

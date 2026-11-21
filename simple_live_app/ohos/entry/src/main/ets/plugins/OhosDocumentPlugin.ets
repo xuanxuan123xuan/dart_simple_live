@@ -51,6 +51,10 @@ export default class OhosDocumentPlugin implements FlutterPlugin, MethodCallHand
       this.saveBytes(call, result);
       return;
     }
+    if (call.method === 'saveFile') {
+      this.saveFile(call, result);
+      return;
+    }
     if (call.method === 'pickText') {
       this.pickText(call, result);
       return;
@@ -144,19 +148,13 @@ export default class OhosDocumentPlugin implements FlutterPlugin, MethodCallHand
       return;
     }
 
-    const options = new picker.DocumentSaveOptions();
-    options.newFileNames = [fileName];
-    if (extension) {
-      options.fileSuffixChoices = [`.${extension}`];
-    }
-    const documentPicker = new picker.DocumentViewPicker(this.context);
-    documentPicker.save(options)
-      .then((uris: Array<string>) => {
-        if (uris.length === 0) {
+    this.pickSaveUri(fileName, extension)
+      .then((uri: string | null) => {
+        if (uri === null) {
           result.success(null);
           return;
         }
-        const file = fs.openSync(uris[0], fs.OpenMode.READ_WRITE);
+        const file = fs.openSync(uri, fs.OpenMode.READ_WRITE);
         try {
           fs.truncateSync(file.fd, 0);
           const data = bytes.buffer.slice(
@@ -168,16 +166,58 @@ export default class OhosDocumentPlugin implements FlutterPlugin, MethodCallHand
         } finally {
           fs.closeSync(file.fd);
         }
-        result.success(uris[0]);
+        result.success(uri);
       })
       .catch((error: BusinessError) => {
-        // Some HarmonyOS File Picker releases report closing the picker as
-        // the generic file-service error. Treat it as a normal cancellation.
-        if (error.code === 13900042) {
-          result.success(null);
-          return;
-        }
         result.error('save_failed', `${error.code}: ${error.message}`, null);
       });
+  }
+
+  private async saveFile(call: MethodCall, result: MethodResult): Promise<void> {
+    const path: string = call.argument('path');
+    const fileName: string = call.argument('fileName');
+    const extension: string = call.argument('extension');
+    if (!path || !fileName) {
+      result.error('invalid_arguments', 'Saved file name or path is empty', null);
+      return;
+    }
+    try {
+      const uri = await this.pickSaveUri(fileName, extension);
+      if (uri === null) {
+        result.success(null);
+        return;
+      }
+      const file = fs.openSync(uri, fs.OpenMode.READ_WRITE);
+      try {
+        await fs.truncate(file.fd, 0);
+        await fs.copyFile(path, file.fd);
+        await fs.fsync(file.fd);
+      } finally {
+        fs.closeSync(file.fd);
+      }
+      result.success(uri);
+    } catch (error) {
+      const failure = error as BusinessError;
+      result.error('save_failed', `${failure.code}: ${failure.message}`, null);
+    }
+  }
+
+  private async pickSaveUri(fileName: string, extension: string): Promise<string | null> {
+    const options = new picker.DocumentSaveOptions();
+    options.newFileNames = [fileName];
+    if (extension) {
+      options.fileSuffixChoices = [`.${extension}`];
+    }
+    const documentPicker = new picker.DocumentViewPicker(this.context);
+    try {
+      const uris = await documentPicker.save(options);
+      return uris.length === 0 ? null : uris[0];
+    } catch (error) {
+      // Some picker releases report dismissal through a generic error.
+      if ((error as BusinessError).code === 13900042) {
+        return null;
+      }
+      throw error;
+    }
   }
 }
