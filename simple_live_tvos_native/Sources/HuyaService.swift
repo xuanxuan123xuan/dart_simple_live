@@ -92,7 +92,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
         let uid = UInt64(live.text("lYyid")) ?? 0
         var resources: [PlaybackResource] = []
         var seen = Set<URL>()
-        for (prefix, kind) in [("Hls", StreamProtocol.hls), ("Flv", .flv)] {
+        for (prefix, kind) in [("Flv", StreamProtocol.flv), ("Hls", .hls)] {
             for line in stream["vStreamInfo"].objects("value") {
                 let name = line.text("sStreamName")
                 let suffix = line.text("s\(prefix)UrlSuffix")

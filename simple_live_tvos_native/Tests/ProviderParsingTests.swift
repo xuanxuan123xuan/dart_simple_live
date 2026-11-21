@@ -373,7 +373,7 @@ final class ProviderSmokeTests: XCTestCase {
     }
 
     func testHuyaLiveRoomPlayback() async throws {
-        try await verifyLiveRoom(using: HuyaService())
+        try await verifyLiveRoom(using: HuyaService(), minimumPlaybackSeconds: 8)
     }
 
     func testDouyuLiveRoomPlayback() async throws {
@@ -437,11 +437,11 @@ final class ProviderSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func verifyLiveRoom(using service: any LiveProviderService) async throws {
+    private func verifyLiveRoom(using service: any LiveProviderService, minimumPlaybackSeconds: Int = 0) async throws {
         try requireNetwork()
         let available = try await service.rooms(in: .recommended, page: 1)
         let room = try XCTUnwrap(available.rooms.first)
-        try await verifyPlayback(in: room, using: service)
+        try await verifyPlayback(in: room, using: service, minimumPlaybackSeconds: minimumPlaybackSeconds)
     }
 
     @MainActor
