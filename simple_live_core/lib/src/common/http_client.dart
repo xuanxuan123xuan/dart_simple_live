@@ -173,6 +173,7 @@ class HttpClient {
     Map<String, dynamic>? header,
     CancelToken? cancel,
     CoreCancellation? cancellation,
+    bool redactResponse = false,
     Duration? timeout,
   }) async {
     final binding = _bindCancellation(cancellation, cancel);
@@ -194,6 +195,7 @@ class HttpClient {
         options: Options(
           responseType: ResponseType.json,
           headers: header,
+          extra: {if (redactResponse) 'redactResponse': true},
         ),
         cancelToken: requestCancel,
       );
@@ -235,6 +237,7 @@ class HttpClient {
     bool formUrlEncoded = false,
     CancelToken? cancel,
     CoreCancellation? cancellation,
+    bool redactResponse = false,
   }) async {
     final binding = _bindCancellation(cancellation, cancel);
     try {
@@ -248,6 +251,7 @@ class HttpClient {
         options: Options(
           responseType: ResponseType.json,
           headers: header,
+          extra: {if (redactResponse) 'redactResponse': true},
           contentType:
               formUrlEncoded ? Headers.formUrlEncodedContentType : null,
         ),

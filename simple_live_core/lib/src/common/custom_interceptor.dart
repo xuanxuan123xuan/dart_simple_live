@@ -28,13 +28,16 @@ Request Headers：${HttpLogSanitizer.redact(options.headers)}''',
   void onError(DioException err, ErrorInterceptorHandler handler) {
     var time =
         DateTime.now().millisecondsSinceEpoch - err.requestOptions.extra["ts"];
-    final errorDetail = HttpLogSanitizer.redactText(
-      [err.message, err.error?.toString()]
-          .whereType<String>()
-          .where((value) => value.trim().isNotEmpty)
-          .join('\n'),
-      requestUri: err.requestOptions.uri,
-    );
+    final redactResponse = err.requestOptions.extra['redactResponse'] == true;
+    final errorDetail = redactResponse
+        ? ''
+        : HttpLogSanitizer.redactText(
+            [err.message, err.error?.toString()]
+                .whereType<String>()
+                .where((value) => value.trim().isNotEmpty)
+                .join('\n'),
+            requestUri: err.requestOptions.uri,
+          );
     if (CoreLog.requestLogType == RequestLogType.all) {
       CoreLog.e('''[HTTP Error] [${err.type}] [Time:${time}ms]
 $errorDetail
@@ -45,8 +48,8 @@ Request URL：${HttpLogSanitizer.redactUri(err.requestOptions.uri)}
 Request Query：${HttpLogSanitizer.redact(err.requestOptions.queryParameters)}
 Request Data：${HttpLogSanitizer.redact(err.requestOptions.data)}
 Request Headers：${HttpLogSanitizer.redact(err.requestOptions.headers)}
-Response Headers：${HttpLogSanitizer.redact(err.response?.headers.map)}
-Response Data：${HttpLogSanitizer.redact(err.response?.data)}''',
+Response Headers：${redactResponse ? "[REDACTED]" : HttpLogSanitizer.redact(err.response?.headers.map)}
+Response Data：${redactResponse ? "[REDACTED]" : HttpLogSanitizer.redact(err.response?.data)}''',
           err.stackTrace);
     } else {
       CoreLog.e(
@@ -73,8 +76,8 @@ Request URL：${HttpLogSanitizer.redactUri(response.requestOptions.uri)}
 Request Query：${HttpLogSanitizer.redact(response.requestOptions.queryParameters)}
 Request Data：${HttpLogSanitizer.redact(response.requestOptions.data)}
 Request Headers：${HttpLogSanitizer.redact(response.requestOptions.headers)}
-Response Headers：${HttpLogSanitizer.redact(response.headers.map)}
-Response Data：${HttpLogSanitizer.redact(response.data)}''',
+Response Headers：${response.requestOptions.extra["redactResponse"] == true ? "[REDACTED]" : HttpLogSanitizer.redact(response.headers.map)}
+Response Data：${response.requestOptions.extra["redactResponse"] == true ? "[REDACTED]" : HttpLogSanitizer.redact(response.data)}''',
       );
     } else if (CoreLog.requestLogType == RequestLogType.short) {
       CoreLog.i(

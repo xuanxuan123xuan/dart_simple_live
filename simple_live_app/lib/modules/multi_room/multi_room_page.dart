@@ -1359,6 +1359,11 @@ void _showTileQualitySheet(
           for (var i = 0; i < qualities.length; i++)
             ListTile(
               title: Text(qualities[i].quality),
+              subtitle: i == controller.qualityIndex &&
+                      controller.qualityInfo.value.isNotEmpty &&
+                      controller.qualityInfo.value != qualities[i].quality
+                  ? Text("实际：${controller.qualityInfo.value}")
+                  : null,
               trailing: i == controller.qualityIndex
                   ? const Icon(Icons.check, size: 18)
                   : null,
