@@ -437,7 +437,7 @@ final class ProviderSmokeTests: XCTestCase {
     @MainActor
     func testHLSAndFLVReachPlayingState() async throws {
         try requireNetwork()
-        let fixtures: [(String, StreamProtocol)] = [
+        let fixtures: [(String, SimpleLiveTVOSCore.StreamProtocol)] = [
             ("https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8", .hls),
             ("https://samples.ffmpeg.org/FLV/zeldaHQ.flv", .flv),
         ]
