@@ -2,8 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/requests/http_client.dart';
+import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_client.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 
 enum QRStatus {
@@ -21,6 +20,7 @@ class BiliBiliQRLoginController extends GetxController {
     super.onInit();
   }
 
+  final _login = BilibiliQrLoginClient();
   Timer? timer;
 
   var qrcodeUrl = "".obs;
@@ -38,19 +38,13 @@ class BiliBiliQRLoginController extends GetxController {
     try {
       qrStatus.value = QRStatus.loading;
 
-      var result = await HttpClient.instance.getJson(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
-      );
-      if (result["code"] != 0) {
-        throw result["message"];
-      }
-      qrcodeKey = result["data"]["qrcode_key"];
-      qrcodeUrl.value = result["data"]["url"];
+      final challenge = await _login.generate();
+      qrcodeKey = challenge.key;
+      qrcodeUrl.value = challenge.url;
       qrStatus.value = QRStatus.unscanned;
       startPoll();
-    } catch (e) {
-      Log.logPrint(e);
-      SmartDialog.showToast(e.toString());
+    } catch (_) {
+      SmartDialog.showToast("二维码加载失败");
       qrStatus.value = QRStatus.failed;
     }
   }
@@ -66,29 +60,18 @@ class BiliBiliQRLoginController extends GetxController {
 
   void pollQRStatus() async {
     try {
-      var response = await HttpClient.instance.get(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/poll",
-        queryParameters: {
-          "qrcode_key": qrcodeKey,
-        },
-      );
-      if (response.data["code"] != 0) {
-        throw response.data["message"];
-      }
-      var data = response.data["data"];
-      var code = data["code"];
-      if (code == 0) {
-        var cookies = <String>[];
-        response.headers["set-cookie"]?.forEach((element) {
-          var cookie = element.split(";")[0];
-          cookies.add(cookie);
-        });
-        if (cookies.isNotEmpty) {
-          var cookieStr = cookies.join(";");
-          Log.i(cookieStr);
-          BiliBiliAccountService.instance.setCookie(cookieStr);
-          await BiliBiliAccountService.instance.loadUserInfo();
+      final result = await _login.poll(qrcodeKey);
+      final code = result.code;
+      final cookie = result.cookie;
+      if (cookie != null) {
+        timer?.cancel();
+        final account = BiliBiliAccountService.instance;
+        account.setCookie(cookie);
+        await account.loadUserInfo();
+        if (account.logined.value) {
           Get.back();
+        } else {
+          qrStatus.value = QRStatus.failed;
         }
       } else if (code == 86038) {
         qrStatus.value = QRStatus.expired;
@@ -97,9 +80,12 @@ class BiliBiliQRLoginController extends GetxController {
       } else if (code == 86090) {
         qrStatus.value = QRStatus.scanned;
       }
-    } catch (e) {
-      Log.logPrint(e);
-      SmartDialog.showToast(e.toString());
+    } on FormatException {
+      timer?.cancel();
+      qrStatus.value = QRStatus.failed;
+      SmartDialog.showToast("哔哩哔哩扫码授权失败，请重试");
+    } catch (_) {
+      SmartDialog.showToast("查询扫码状态失败");
     }
   }
 
