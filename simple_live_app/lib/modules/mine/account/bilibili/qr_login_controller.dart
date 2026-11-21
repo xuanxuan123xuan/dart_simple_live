@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_client.dart';
@@ -14,84 +15,110 @@ enum QRStatus {
 }
 
 class BiliBiliQRLoginController extends GetxController {
+  BiliBiliQRLoginController({BilibiliQrLoginClient? login})
+      : _login = login ?? BilibiliQrLoginClient();
+
+  final BilibiliQrLoginClient _login;
+  CancelToken? _attempt;
+  Timer? _pollTimer;
+
+  final qrcodeUrl = "".obs;
+  final qrStatus = QRStatus.loading.obs;
+
   @override
   void onInit() {
-    loadQRCode();
     super.onInit();
+    unawaited(loadQRCode());
   }
 
-  final _login = BilibiliQrLoginClient();
-  Timer? timer;
-
-  var qrcodeUrl = "".obs;
-  var qrcodeKey = "";
-
-  /// 二维码状态
-  /// - [0] 加载中
-  /// - [1] 未扫描
-  /// - [2] 已扫描，待确认
-  /// - [3] 二维码已经失效
-  /// - [4] 登录失败
-  Rx<QRStatus> qrStatus = QRStatus.loading.obs;
-
-  void loadQRCode() async {
+  Future<void> loadQRCode() async {
+    cancelLogin();
+    final attempt = _attempt = CancelToken();
+    qrStatus.value = QRStatus.loading;
     try {
-      qrStatus.value = QRStatus.loading;
-
-      final challenge = await _login.generate();
-      qrcodeKey = challenge.key;
+      final challenge = await _login.generate(cancelToken: attempt);
+      if (attempt.isCancelled) {
+        return;
+      }
       qrcodeUrl.value = challenge.url;
       qrStatus.value = QRStatus.unscanned;
-      startPoll();
+      _schedulePoll(attempt, challenge.key);
     } catch (_) {
-      SmartDialog.showToast("二维码加载失败");
-      qrStatus.value = QRStatus.failed;
+      if (!attempt.isCancelled) {
+        cancelLogin();
+        qrStatus.value = QRStatus.failed;
+      }
     }
   }
 
-  void startPoll() {
-    timer = Timer.periodic(
-      const Duration(seconds: 3),
-      (timer) {
-        pollQRStatus();
-      },
-    );
+  void _schedulePoll(CancelToken attempt, String key) {
+    _pollTimer = Timer(const Duration(seconds: 3), () {
+      unawaited(_poll(attempt, key));
+    });
   }
 
-  void pollQRStatus() async {
+  Future<void> _poll(CancelToken attempt, String key) async {
     try {
-      final result = await _login.poll(qrcodeKey);
-      final code = result.code;
+      final result = await _login.poll(key, cancelToken: attempt);
+      if (attempt.isCancelled) {
+        return;
+      }
       final cookie = result.cookie;
       if (cookie != null) {
-        timer?.cancel();
         final account = BiliBiliAccountService.instance;
         account.setCookie(cookie);
         await account.loadUserInfo();
+        if (attempt.isCancelled) {
+          return;
+        }
+        cancelLogin();
         if (account.logined.value) {
           Get.back();
         } else {
           qrStatus.value = QRStatus.failed;
         }
-      } else if (code == 86038) {
-        qrStatus.value = QRStatus.expired;
-        qrcodeKey = "";
-        timer?.cancel();
-      } else if (code == 86090) {
-        qrStatus.value = QRStatus.scanned;
+        return;
       }
-    } on FormatException {
-      timer?.cancel();
-      qrStatus.value = QRStatus.failed;
-      SmartDialog.showToast("哔哩哔哩扫码授权失败，请重试");
-    } catch (_) {
+
+      switch (result.code) {
+        case 86101:
+          break;
+        case 86090:
+          qrStatus.value = QRStatus.scanned;
+        case 86038:
+          cancelLogin();
+          qrStatus.value = QRStatus.expired;
+          return;
+        default:
+          throw const FormatException('Invalid Bilibili QR status');
+      }
+    } on DioException {
+      if (attempt.isCancelled) {
+        return;
+      }
       SmartDialog.showToast("查询扫码状态失败");
+    } catch (_) {
+      if (!attempt.isCancelled) {
+        cancelLogin();
+        qrStatus.value = QRStatus.failed;
+      }
+      return;
     }
+    _schedulePoll(attempt, key);
+  }
+
+  void cancelLogin() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _attempt?.cancel();
+    _attempt = null;
+    qrcodeUrl.value = "";
   }
 
   @override
   void onClose() {
-    timer?.cancel();
+    cancelLogin();
+    _login.close();
     super.onClose();
   }
 }

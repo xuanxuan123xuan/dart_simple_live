@@ -106,17 +106,39 @@ void main() {
     await expectLater(client.poll('fixture'), throwsFormatException);
   });
 
-  test('requires an active SESSDATA issued for the response host', () async {
-    final client = _client((request) => _poll(cookies: [
-          'SESSDATA=wrong-site; Domain=.biligame.com',
-          'SESSDATA=wrong-subdomain; Domain=account.bilibili.com',
-          'SESSDATA=expired; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
-          'SESSDATA=deleted; Max-Age=0; Expires=Thu, 01 Jan 2099 10:00:00 GMT',
-          'SESSDATA=',
-          'bili_jct=csrf',
-        ]));
+  const invalidSessions = {
+    'unrelated domain': 'SESSDATA=wrong-site; Domain=.biligame.com',
+    'different subdomain':
+        'SESSDATA=wrong-subdomain; Domain=account.bilibili.com',
+    'past expiry': 'SESSDATA=expired; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    'zero max age':
+        'SESSDATA=deleted; Max-Age=0; Expires=Thu, 01 Jan 2099 10:00:00 GMT',
+    'empty value': 'SESSDATA=',
+    'empty quoted value': 'SESSDATA=""',
+    'unrelated cookie': 'bili_jct=csrf',
+  };
+  for (final entry in invalidSessions.entries) {
+    test('rejects invalid SESSDATA with ${entry.key}', () async {
+      final client = _client((request) => _poll(cookies: [entry.value]));
+      await expectLater(client.poll('fixture'), throwsFormatException);
+    });
+  }
 
-    await expectLater(client.poll('fixture'), throwsFormatException);
+  test('an expired poll cookie falls back to a valid callback session',
+      () async {
+    final client = _client((request) {
+      if (request.uri.path.endsWith('/poll')) {
+        return _poll(
+          callback: 'https://account.bilibili.com/complete',
+          cookies: [invalidSessions['past expiry']!],
+        );
+      }
+      return ResponseBody.fromString('', 200, headers: {
+        'set-cookie': ['SESSDATA=fresh; Domain=bilibili.com'],
+      });
+    });
+
+    expect(await client.poll('fixture'), (code: 0, cookie: 'SESSDATA=fresh'));
   });
 
   test('reports an expired QR without collecting cookies', () async {

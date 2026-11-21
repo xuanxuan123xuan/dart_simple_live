@@ -28,6 +28,8 @@ class BilibiliQrLoginClient {
   static const _redirectCodes = {301, 302, 303, 307, 308};
   static final _cookieSeparator = RegExp(r',\s*(?=[^\s;,=]+=)');
 
+  void close() => _dio.close(force: true);
+
   Future<({String url, String key})> generate(
       {CancelToken? cancelToken}) async {
     final response = await _dio.get<Object?>(
@@ -70,13 +72,12 @@ class BilibiliQrLoginClient {
         await _collectCallbackCookies(cookies, callback, cancelToken);
       }
     }
-    if (!_hasSession(cookies)) {
+    final activeCookies = cookies.values.where(_isActive).toList();
+    if (!activeCookies.any((item) => item.name == 'SESSDATA')) {
       throw const FormatException('Missing valid Bilibili session');
     }
-    final cookie = cookies.values
-        .where(_isActive)
-        .map((item) => '${item.name}=${item.value}')
-        .join('; ');
+    final cookie =
+        activeCookies.map((item) => '${item.name}=${item.value}').join('; ');
     return (code: code, cookie: cookie);
   }
 

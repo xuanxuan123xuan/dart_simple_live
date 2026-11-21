@@ -9,7 +9,8 @@ class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final controller = this.controller;
+    final page = Scaffold(
       appBar: AppBar(title: const Text("哔哩哔哩账号登录")),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -25,7 +26,7 @@ class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text("二维码加载失败"),
+                      const Text("扫码登录失败"),
                       TextButton(
                         onPressed: controller.loadQRCode,
                         child: const Text("重试"),
@@ -33,7 +34,7 @@ class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
                     ],
                   );
                 }
-                if (controller.qrStatus.value == QRStatus.failed) {
+                if (controller.qrStatus.value == QRStatus.expired) {
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -76,6 +77,14 @@ class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
           ),
         ],
       ),
+    );
+    return PopScope<Object?>(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) {
+          controller.cancelLogin();
+        }
+      },
+      child: page,
     );
   }
 }
