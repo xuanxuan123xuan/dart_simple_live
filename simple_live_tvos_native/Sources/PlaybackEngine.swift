@@ -99,10 +99,16 @@ final class PlaybackEngine {
         let buffering = PlaybackTuning(defaults: defaults).buffering
         if let buffer = buffering.seconds { item.preferredForwardBufferDuration = buffer }
         let player = AVPlayer(playerItem: item)
-        if buffering == .lowLatency { player.automaticallyWaitsToMinimizeStalling = false }
         self.player = player
         applyAudio()
-        if !pausedByUser { player.play() }
+        if !pausedByUser {
+            if buffering == .lowLatency {
+                // Start with available media and let AVPlayer resume automatically after stalls.
+                player.playImmediately(atRate: 1)
+            } else {
+                player.play()
+            }
+        }
         try await monitor(attempt, id: id) {
             if item.status == .failed || player.status == .failed { throw LiveProviderError.noPlayback }
             return player.currentTime().seconds

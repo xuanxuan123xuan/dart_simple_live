@@ -51,7 +51,7 @@ final class PlaybackTuningTests: XCTestCase {
         defer { lowLatency.cancel(); engine.stop() }
         let lowLatencyPlayer = try await preparedPlayer(engine)
         XCTAssertEqual(lowLatencyPlayer.currentItem?.preferredForwardBufferDuration, 1.5)
-        XCTAssertFalse(lowLatencyPlayer.automaticallyWaitsToMinimizeStalling)
+        XCTAssertTrue(lowLatencyPlayer.automaticallyWaitsToMinimizeStalling)
         XCTAssertEqual(lowLatencyPlayer.volume, 0.65)
     }
 
