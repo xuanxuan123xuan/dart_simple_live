@@ -11,6 +11,16 @@ import 'package:simple_live_core/src/model/tars/huya_user_id.dart';
 import 'package:tars_dart/tars/net/base_tars_http.dart';
 
 class HuyaSite implements LiveSite {
+  static const int _huyaSearchPageSize = 100;
+  static const _httpsCoverHosts = {
+    "anchorpost.msstatic.com",
+    "hs-live-cover.msstatic.com",
+    "live-cover.msstatic.com",
+    "tx-live-cover.msstatic.com",
+  };
+  static final _coverAuthority =
+      RegExp(r'^(http:)?//([^/?#]+)', caseSensitive: false);
+
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
     try {
@@ -186,6 +196,32 @@ class HuyaSite implements LiveSite {
     return subs;
   }
 
+  String _roomCoverUrl(Object? value) {
+    var cover = value?.toString().trim() ?? "";
+    if (cover.isEmpty || cover == "null") {
+      return "";
+    }
+
+    final source = _coverAuthority.firstMatch(cover);
+    if (source != null &&
+        _httpsCoverHosts.contains(source.group(2)!.toLowerCase())) {
+      // Keep the original path and signed query bytes.
+      final schemeLength = source.group(1)?.length ?? 0;
+      cover = "https:${cover.substring(schemeLength)}";
+    }
+
+    final fragmentIndex = cover.indexOf("#");
+    final queryEnd = fragmentIndex == -1 ? cover.length : fragmentIndex;
+    if (!cover.substring(0, queryEnd).contains("?")) {
+      cover = cover.replaceRange(
+        queryEnd,
+        queryEnd,
+        "?x-oss-process=style/w338_h190&",
+      );
+    }
+    return cover;
+  }
+
   @override
   Future<LiveCategoryResult> getCategoryRooms(
     LiveSubCategory category, {
@@ -204,10 +240,7 @@ class HuyaSite implements LiveSite {
     var result = json.decode(resultText);
     var items = <LiveRoomItem>[];
     for (var item in result["data"]["datas"]) {
-      var cover = item["screenshot"].toString();
-      if (!cover.contains("?")) {
-        cover += "?x-oss-process=style/w338_h190&";
-      }
+      final cover = _roomCoverUrl(item["screenshot"]);
       var title = item["introduction"]?.toString() ?? "";
       if (title.isEmpty) {
         title = item["roomName"]?.toString() ?? "";
@@ -413,10 +446,7 @@ class HuyaSite implements LiveSite {
     var result = json.decode(resultText);
     var items = <LiveRoomItem>[];
     for (var item in result["data"]["datas"]) {
-      var cover = item["screenshot"].toString();
-      if (!cover.contains("?")) {
-        cover += "?x-oss-process=style/w338_h190&";
-      }
+      final cover = _roomCoverUrl(item["screenshot"]);
       var title = item["introduction"]?.toString() ?? "";
       if (title.isEmpty) {
         title = item["roomName"]?.toString() ?? "";
@@ -613,8 +643,8 @@ class HuyaSite implements LiveSite {
         "v": 4,
         "typ": -5,
         "livestate": 0,
-        "rows": 20,
-        "start": (page - 1) * 20,
+        "rows": _huyaSearchPageSize,
+        "start": (page - 1) * _huyaSearchPageSize,
       },
       cancellation: cancellation,
     );
@@ -630,10 +660,7 @@ class HuyaSite implements LiveSite {
       if (roomId.isEmpty || roomId == "null") {
         throw _invalidHuyaSearchResponse("rooms");
       }
-      var cover = item["game_screenshot"]?.toString() ?? "";
-      if (!cover.contains("?")) {
-        cover += "?x-oss-process=style/w338_h190&";
-      }
+      final cover = _roomCoverUrl(item["game_screenshot"]);
 
       var title = item["game_introduction"]?.toString() ?? "";
       if (title.isEmpty) {
@@ -672,8 +699,8 @@ class HuyaSite implements LiveSite {
         "v": 1,
         "typ": -5,
         "livestate": 0,
-        "rows": 20,
-        "start": (page - 1) * 20,
+        "rows": _huyaSearchPageSize,
+        "start": (page - 1) * _huyaSearchPageSize,
       },
       cancellation: cancellation,
     );
@@ -747,17 +774,23 @@ class HuyaSite implements LiveSite {
     }
 
     final parsedDocs = <Map<dynamic, dynamic>>[];
+    final seenRoomIds = <String>{};
     for (final doc in docs) {
       if (doc is! Map) {
         throw _invalidHuyaSearchResponse(searchType);
+      }
+      final roomId = doc["room_id"]?.toString().trim() ?? "";
+      if (roomId.isNotEmpty && !seenRoomIds.add(roomId)) {
+        continue;
       }
       parsedDocs.add(doc);
     }
     return _HuyaSearchResult(
       docs: parsedDocs,
       total: total,
-      continuation:
-          total > page * 20 ? SearchContinuation.more : SearchContinuation.done,
+      continuation: total > page * _huyaSearchPageSize
+          ? SearchContinuation.more
+          : SearchContinuation.done,
     );
   }
 
