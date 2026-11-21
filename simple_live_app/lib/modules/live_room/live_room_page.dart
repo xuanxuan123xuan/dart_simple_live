@@ -18,6 +18,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_sheet.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
@@ -870,6 +871,29 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               if (controller.ohosBuffering.value &&
                   !controller.ohosScreenshotInProgress.value)
                 const Center(child: CircularProgressIndicator()),
+              if ((!fullScreen || !controlsVisible) &&
+                  !controller.ohosScreenshotInProgress.value &&
+                  controller.ohosRecordingState.value ==
+                      OhosRecordingState.recording)
+                Positioned(
+                  top: safePadding.top + 8,
+                  right: safePadding.right + 12,
+                  child: const IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.all(Radius.circular(6)),
+                      ),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        child: Text(
+                          '录制中',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (fullScreen && !controller.ohosScreenshotInProgress.value)
                 _buildOhosTopBarOverlay(
                   context,
@@ -923,6 +947,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     final detail = controller.detail.value;
     final title = detail?.title ?? "直播间";
     final userName = detail?.userName ?? "";
+    final isRecording =
+        controller.ohosRecordingState.value == OhosRecordingState.recording;
     return Container(
       height: 48 + padding.top,
       padding: EdgeInsets.only(
@@ -958,6 +984,14 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ),
           ),
           AppStyle.hGap12,
+          IconButton(
+            tooltip: isRecording ? '录制中' : '直播录制',
+            onPressed: () => showOhosRecordingSheet(controller),
+            icon: Icon(
+              Icons.fiber_manual_record_outlined,
+              color: isRecording ? Colors.redAccent : Colors.white,
+            ),
+          ),
           IconButton(
             tooltip: "快捷入口",
             onPressed: () => showQuickAccess(controller),
@@ -1948,8 +1982,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Utils.bottomSheetSafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.tune),
@@ -1972,6 +2006,16 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 controller.saveScreenshot();
               },
             ),
+            if (Utils.isOhos)
+              ListTile(
+                leading: const Icon(Icons.fiber_manual_record_outlined),
+                title: const Text('直播录制'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Get.back();
+                  showOhosRecordingSheet(controller);
+                },
+              ),
             Visibility(
               visible: Platform.isAndroid || Utils.isOhos,
               child: ListTile(

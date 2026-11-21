@@ -53,6 +53,8 @@ import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_app/services/ohos_network_service.dart';
 import 'package:simple_live_app/services/ohos_document_service.dart';
+import 'package:simple_live_app/services/recording/live_stream_recording.dart';
+import 'package:simple_live_app/services/recording/ohos_recording_directory.dart';
 import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
@@ -558,6 +560,8 @@ class _HoldPreviewAudioSnapshot {
   final bool muted;
 }
 
+enum OhosRecordingState { idle, starting, recording, stopping }
+
 class LiveRoomController extends PlayerController
     with WidgetsBindingObserver, WindowListener {
   @override
@@ -806,6 +810,80 @@ class LiveRoomController extends PlayerController
 
   ({String url, Map<String, String>? headers})? get ohosPlaybackSource =>
       _ohosPlaybackSource.value;
+
+  final ohosRecordingState = OhosRecordingState.idle.obs;
+  LiveStreamRecording? _ohosRecording;
+
+  Uri? get _ohosRecordingUri {
+    final source = ohosPlaybackSource;
+    if (source == null || showOfflineOverlay) return null;
+    final url = AppSettingsController.instance.playerForceHttps.value
+        ? source.url.replaceAll('http://', 'https://')
+        : source.url;
+    return Uri.tryParse(url);
+  }
+
+  String? get ohosRecordingUnavailableReason {
+    final uri = _ohosRecordingUri;
+    if (uri == null) return '直播播放后可开始录制';
+    if (!LiveStreamRecording.supportsSource(uri)) {
+      return '当前线路无法录制，请切换线路';
+    }
+    return null;
+  }
+
+  void startOhosRecording() {
+    if (!Utils.isOhos ||
+        _roomDisposed ||
+        isPlayerClosing ||
+        _ohosRecording != null) {
+      return;
+    }
+    final uri = _ohosRecordingUri;
+    if (uri == null || !LiveStreamRecording.supportsSource(uri)) return;
+
+    ohosRecordingState.value = OhosRecordingState.starting;
+    final recording = LiveStreamRecording(
+      source: uri,
+      directory: getOhosRecordingDirectory(),
+      roomName: detail.value?.userName ?? roomId,
+      headers: ohosPlaybackSource?.headers ?? const {},
+      onStarted: () {
+        if (ohosRecordingState.value == OhosRecordingState.starting) {
+          ohosRecordingState.value = OhosRecordingState.recording;
+        }
+      },
+    );
+    _ohosRecording = recording;
+    unawaited(_reportOhosRecordingResult(recording));
+  }
+
+  Future<void> stopOhosRecording() async {
+    final recording = _ohosRecording;
+    if (recording == null) return;
+    ohosRecordingState.value = OhosRecordingState.stopping;
+    await recording.stop();
+  }
+
+  Future<void> _reportOhosRecordingResult(LiveStreamRecording recording) async {
+    final result = await recording.completed;
+    _ohosRecording = null;
+    ohosRecordingState.value = OhosRecordingState.idle;
+
+    final saved = result.file != null;
+    final message = switch (result.reason) {
+      LiveRecordingEnd.storageError =>
+        saved ? '存储异常，已保存可用片段' : '录制保存失败，请检查存储空间',
+      LiveRecordingEnd.unsupported =>
+        saved ? '线路格式已变化，已保存可用片段' : '当前线路格式不支持录制',
+      LiveRecordingEnd.interrupted =>
+        saved ? '录制已中断，已保存可用片段' : '录制失败，请检查网络或切换线路',
+      LiveRecordingEnd.ended =>
+        saved ? '直播流已结束，录制已保存' : '直播流已结束，没有可保存的录制',
+      LiveRecordingEnd.stopped => saved ? '录制已保存' : '没有可保存的录制',
+    };
+    SmartDialog.showToast(message);
+  }
 
   /// Room generation passed to the OHOS player profile and line-selection
   /// callbacks. It changes only when the room changes.
@@ -3099,15 +3177,18 @@ class LiveRoomController extends PlayerController
 
   @override
   Future<void> closePlayerResources() async {
+    final stopRecording = stopOhosRecording();
     if (!_roomDisposed) {
       await closeFollowHoldPreview();
     }
     await super.closePlayerResources();
+    await stopRecording;
   }
 
   @override
   void onClose() async {
     _roomDisposed = true;
+    unawaited(stopOhosRecording());
     _roomDetailLoadingGeneration = null;
     _categoryRecommendationState.invalidate();
     await closeFollowHoldPreview();
@@ -6529,6 +6610,7 @@ class LiveRoomController extends PlayerController
       while (true) {
         final currentSite = site;
         final currentRoomId = roomId;
+        unawaited(stopOhosRecording());
         rxSite.value = currentSite;
         rxRoomId.value = currentRoomId;
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
