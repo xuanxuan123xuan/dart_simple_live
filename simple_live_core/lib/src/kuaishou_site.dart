@@ -2316,33 +2316,6 @@ class KuaishouSite extends LiveSite {
       final liveStreamId = liveStream["id"]?.toString().trim() ?? '';
       final playUrls = liveStream["playUrls"] ?? selected["playUrls"];
 
-      var websocketUrls = <String>[];
-      void addWebsocketUrls(dynamic values) {
-        if (values is! Iterable) return;
-        for (final item in values) {
-          final websocketUrl = item?.toString().trim() ?? '';
-          if (websocketUrl.isNotEmpty &&
-              !websocketUrls.contains(websocketUrl)) {
-            websocketUrls.add(websocketUrl);
-          }
-        }
-      }
-
-      addWebsocketUrls(liveroom["websocketUrls"]);
-      var danmakuToken = liveroom["token"]?.toString().trim() ?? '';
-      final embeddedWebsocketInfo = selected["websocketInfo"] is Map
-          ? selected["websocketInfo"] as Map
-          : const {};
-      if (danmakuToken.isEmpty) {
-        danmakuToken = embeddedWebsocketInfo["token"]?.toString().trim() ?? '';
-      }
-      if (websocketUrls.isEmpty) {
-        addWebsocketUrls(
-          embeddedWebsocketInfo["websocketUrls"] ??
-              embeddedWebsocketInfo["webSocketAddresses"],
-        );
-      }
-
       var cover = liveStream["poster"]?.toString() ??
           selected["poster"]?.toString() ??
           '';
@@ -2352,12 +2325,26 @@ class KuaishouSite extends LiveSite {
 
       KuaishouDanmakuArgs? danmakuArgs;
       if (allowDanmaku && transport != null) {
+        // Other entries in playList can carry credentials for different rooms.
+        final credentials = _parseDanmakuCredentials([
+          Map.of(liveroom)..remove("playList"),
+          selected,
+        ]);
+        if (credentials.token.isEmpty || credentials.websocketUrls.isEmpty) {
+          CoreLog.i(
+            '[ks-danmaku] room_page empty room=${_maskRoomId(roomId)} '
+            'token=${credentials.token.isNotEmpty} '
+            'urls=${credentials.websocketUrls.length} '
+            'rateLimit=${looksLikeExplicitRateLimitText(resultText)} '
+            'challenge=${looksLikeChallengePage(resultText)}',
+          );
+        }
         late final KuaishouDanmakuArgs resolvedArgs;
         resolvedArgs = KuaishouDanmakuArgs(
           roomId: resolvedRoomId,
           liveStreamId: liveStreamId,
-          token: danmakuToken,
-          websocketUrls: websocketUrls,
+          token: credentials.token,
+          websocketUrls: credentials.websocketUrls,
           pageId: _generatePageId(),
           expTag: liveStream["expTag"]?.toString() ?? '',
           attach: selected["expTag"]?.toString() ?? '',
@@ -2397,6 +2384,52 @@ class KuaishouSite extends LiveSite {
     } catch (_) {
       return null;
     }
+  }
+
+  static _KuaishouWebsocketInfo _parseDanmakuCredentials(
+    Iterable<Map> roots,
+  ) {
+    const urlKeys = {'websocketurls', 'websocketaddresses', 'websocketinfo'};
+    const tokenKeys = {'token', 'websockettoken', 'wstoken'};
+    final urls = <String>{};
+    var token = '';
+
+    void visit(Object? value, {bool inUrlField = false}) {
+      if (value is String && inUrlField) {
+        final candidate = value.trim();
+        final uri = Uri.tryParse(candidate);
+        if (uri != null &&
+            (uri.scheme == 'ws' || uri.scheme == 'wss') &&
+            uri.host.isNotEmpty) {
+          urls.add(candidate);
+        }
+      } else if (value is List) {
+        for (final item in value) {
+          visit(item, inUrlField: inUrlField);
+        }
+      } else if (value is Map) {
+        // Prefer a token on this object before looking in nested objects.
+        if (token.isEmpty) {
+          for (final entry in value.entries) {
+            final candidate = entry.value;
+            if (tokenKeys.contains(entry.key.toString().toLowerCase()) &&
+                (candidate is String || candidate is num)) {
+              token = candidate.toString().trim();
+              if (token.isNotEmpty) break;
+            }
+          }
+        }
+        for (final entry in value.entries) {
+          final key = entry.key.toString().toLowerCase();
+          visit(entry.value, inUrlField: urlKeys.contains(key));
+        }
+      }
+    }
+
+    for (final root in roots) {
+      visit(root);
+    }
+    return _KuaishouWebsocketInfo(token: token, websocketUrls: urls.toList());
   }
 
   Future<_KuaishouWebsocketInfo> _getWebsocketInfoWithRetry({
@@ -2902,22 +2935,24 @@ class KuaishouSite extends LiveSite {
       _recordEndpointSuccess('websocket_info', transport, sessionEpoch);
       final data = result["data"];
       if (data is! Map) {
+        CoreLog.i(
+          '[ks-danmaku] websocket_info empty room=${_maskRoomId(roomId)} '
+          'reason=missing_data',
+        );
         return _KuaishouWebsocketInfo.empty();
       }
-      final urls = <String>[];
-      final websocketUrls = data["websocketUrls"] ??
-          data["webSocketAddresses"] ??
-          const <dynamic>[];
-      for (final item in websocketUrls) {
-        final url = item?.toString() ?? '';
-        if (url.isNotEmpty) {
-          urls.add(url);
-        }
+      final credentials = _parseDanmakuCredentials([data]);
+      if (credentials.token.isEmpty || credentials.websocketUrls.isEmpty) {
+        final responseText = jsonEncode(data);
+        CoreLog.i(
+          '[ks-danmaku] websocket_info empty room=${_maskRoomId(roomId)} '
+          'token=${credentials.token.isNotEmpty} '
+          'urls=${credentials.websocketUrls.length} '
+          'rateLimit=${looksLikeExplicitRateLimitText(responseText)} '
+          'challenge=${looksLikeChallengePage(responseText)}',
+        );
       }
-      return _KuaishouWebsocketInfo(
-        token: data["token"]?.toString() ?? '',
-        websocketUrls: urls,
-      );
+      return credentials;
     } catch (e) {
       if (sessionEpoch != transport.epoch) {
         throw KuaishouCooldownError('快手 Cookie 会话已重置');

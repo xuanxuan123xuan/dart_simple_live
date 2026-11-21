@@ -272,12 +272,15 @@ class WebScoketUtils {
       return;
     }
     _disconnectHandled = true;
+    final disconnectedGeneration = ++_connectionGeneration;
     status = SocketStatus.failed;
     if (notifyError) {
       onClose?.call(error.toString());
     }
     await _teardownConnection(invalidateGeneration: false);
-    _scheduleReconnect();
+    if (disconnectedGeneration == _connectionGeneration) {
+      _scheduleReconnect();
+    }
   }
 
   void _scheduleReconnect() {
@@ -290,7 +293,6 @@ class WebScoketUtils {
       return;
     }
     reconnectTime += 1;
-    onReconnect?.call();
     reconnectTimer = _retryTimerFactory(reconnectDelay, () {
       reconnectTimer = null;
       if (_manuallyClosed) {
@@ -298,6 +300,7 @@ class WebScoketUtils {
       }
       unawaited(_connectNextUrl());
     });
+    onReconnect?.call();
   }
 
   void onError(Object error, StackTrace? stackTrace) {
@@ -345,18 +348,16 @@ class WebScoketUtils {
     heartBeatTimer = null;
     final subscription = streamSubscription;
     streamSubscription = null;
-    await subscription?.cancel();
     final connection = webSocket;
     webSocket = null;
+    try {
+      await subscription?.cancel();
+    } catch (_) {}
     try {
       await connection?.close();
     } catch (_) {}
   }
 
-  void reconnect() {
-    if (_manuallyClosed) {
-      return;
-    }
-    _scheduleReconnect();
-  }
+  /// Disconnects the current transport before scheduling a retry.
+  void reconnect() => onDone();
 }

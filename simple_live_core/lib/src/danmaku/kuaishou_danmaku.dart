@@ -397,6 +397,7 @@ class KuaishouDanmaku extends LiveDanmaku {
         case 103:
           final error = _decodeError(payload);
           if (error.isNotEmpty) {
+            webScoketUtils?.reconnect();
             onClose?.call(error);
           }
           break;

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
@@ -1511,6 +1513,134 @@ void main() {
 
     expect(site.getDanmaku(), isNot(isA<KuaishouDanmaku>()));
     expect(authenticatedSessions, 0);
+  });
+
+  group('KuaishouSite danmaku credentials', () {
+    KuaishouSite siteForPage(String page) {
+      return KuaishouSite(
+        authenticatedDioFactory: () => Dio()
+          ..interceptors.add(InterceptorsWrapper(
+            onRequest: (options, handler) => handler.resolve(Response<String>(
+              requestOptions: options,
+              statusCode: 200,
+              data: page,
+            )),
+          )),
+        coordinator: KuaishouRequestCoordinator(
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+      )..activateAccountSession(
+          sessionKey: 'test',
+          cookie: 'kuaishou.live.web_st=test-token',
+          kww: '',
+        );
+    }
+
+    test('normalizes room page credentials for the selected room', () async {
+      final pageData = {
+        'liveroom': {
+          'webSocketUrls': ' wss://one.example/live ',
+          'playList': [
+            {
+              'author': {'id': 'other-room'},
+              'token': 'other-room-token',
+              'websocketUrls': ['wss://other.example/live'],
+            },
+            {
+              'isLiving': true,
+              'author': {'id': 'shape-room'},
+              'liveStream': {
+                'id': 'stream-shape-room',
+                'playUrls': {
+                  'h264': {'url': 'https://example.com/live.flv'},
+                },
+              },
+              'webSocketInfo': {
+                'webSocketToken': ' room-token ',
+                'webSocketAddresses': [
+                  'wss://one.example/live',
+                  ['ws://two.example/live'],
+                  'https://bad.example/live',
+                  'wss:///missing-host',
+                  'not-a-url',
+                ],
+              },
+            },
+          ],
+        },
+      };
+      final site = siteForPage(
+        '<script>window.__INITIAL_STATE__=${jsonEncode(pageData)};</script>',
+      );
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'shape-room'),
+      );
+      final args = detail.danmakuData as KuaishouDanmakuArgs;
+
+      expect(args.hasConnectionInfo, isTrue);
+      expect(args.token, 'room-token');
+      expect(args.websocketUrls, [
+        'wss://one.example/live',
+        'ws://two.example/live',
+      ]);
+    });
+
+    test('resolves nested websocketinfo credentials through the account',
+        () async {
+      final requests = <RequestOptions>[];
+      final websocketInfoInterceptor = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (!options.uri.path.endsWith('/websocketinfo')) {
+            handler.next(options);
+            return;
+          }
+          requests.add(options);
+          handler.resolve(Response<Map<String, dynamic>>(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'data': {
+                'websocketUrls': [],
+                'websocketInfo': {
+                  'wsToken': 'api-token',
+                  'webSocketUrls': [
+                    'wss://api.example/live',
+                    'https://bad.example'
+                  ],
+                  'webSocketAddresses': 'ws://backup.example/live',
+                },
+              },
+            },
+          ));
+        },
+      );
+      final interceptors = HttpClient.instance.dio.interceptors;
+      interceptors.add(websocketInfoInterceptor);
+      addTearDown(() => interceptors.remove(websocketInfoInterceptor));
+      final site = siteForPage(_kuaishouLivePage(roomId: 'api-room'));
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'api-room'),
+      );
+      final args = detail.danmakuData as KuaishouDanmakuArgs;
+      expect(args.hasConnectionInfo, isFalse);
+      expect(requests, isEmpty);
+
+      final resolved = await args.credentialResolver!();
+      expect(resolved, isNotNull);
+      expect(resolved!.token, 'api-token');
+      expect(resolved.websocketUrls, [
+        'wss://api.example/live',
+        'ws://backup.example/live',
+      ]);
+      expect(
+          requests.single.queryParameters['liveStreamId'], 'stream-api-room');
+      expect(requests.single.headers['cookie'], contains('test-token'));
+    });
   });
 
   group('KuaishouSite 弹幕冷却注入', () {
