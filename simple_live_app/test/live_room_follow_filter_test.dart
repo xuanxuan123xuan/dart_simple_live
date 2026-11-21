@@ -1,0 +1,63 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter.dart';
+
+void main() {
+  testWidgets('follow filter keeps a rounded, shadow-free sliding indicator', (
+    tester,
+  ) async {
+    var selectedIndex = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 330,
+            child: StatefulBuilder(
+              builder: (context, setState) => LiveRoomFollowFilter(
+                selectedIndex: selectedIndex,
+                onChanged: (index) => setState(() => selectedIndex = index),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final filter = find.byType(LiveRoomFollowFilter);
+    final indicator = find.descendant(
+      of: find.byType(AnimatedAlign),
+      matching: find.byType(DecoratedBox),
+    );
+
+    void expectRoundedWithoutShadows() {
+      final boxes = tester.widgetList<DecoratedBox>(
+        find.descendant(of: filter, matching: find.byType(DecoratedBox)),
+      );
+      expect(boxes, hasLength(2));
+      for (final box in boxes) {
+        final decoration = box.decoration as ShapeDecoration;
+        expect(decoration.shape, isA<StadiumBorder>());
+        expect(decoration.shadows, isNull);
+      }
+    }
+
+    double indicatorCenter() => tester.getCenter(indicator).dx;
+
+    expectRoundedWithoutShadows();
+    expect(indicatorCenter(), closeTo(tester.getCenter(find.text('全部')).dx, 1));
+    for (final label in ['直播中', '未开播', '全部']) {
+      final start = indicatorCenter();
+      final target = tester.getCenter(find.text(label)).dx;
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(indicatorCenter(), isNot(closeTo(start, 1)));
+      expect(indicatorCenter(), isNot(closeTo(target, 1)));
+      expectRoundedWithoutShadows();
+
+      await tester.pumpAndSettle();
+      expect(indicatorCenter(), closeTo(target, 1));
+      expectRoundedWithoutShadows();
+    }
+  });
+}

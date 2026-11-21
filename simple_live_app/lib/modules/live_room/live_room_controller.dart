@@ -31,6 +31,7 @@ import 'package:simple_live_app/modules/live_room/player/player_controller.dart'
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/live_room_hold_preview.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_playback_recovery.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -6101,7 +6102,7 @@ class LiveRoomController extends PlayerController
     bool liveOnly = false,
     bool enableHoldPreview = false,
   }) {
-    const options = ["全部", "直播中", "未开播"];
+    const options = LiveRoomFollowFilter.labels;
     return Obx(() {
       final filterMode = liveRoomFollowFilterMode.value;
       final followUsers = liveOnly
@@ -6113,7 +6114,15 @@ class LiveRoomController extends PlayerController
         children: [
           Column(
             children: [
-              if (!liveOnly)
+              if (!liveOnly && Utils.isOhos)
+                Padding(
+                  padding: AppStyle.edgeInsetsH8,
+                  child: LiveRoomFollowFilter(
+                    selectedIndex: filterMode,
+                    onChanged: (index) => liveRoomFollowFilterMode.value = index,
+                  ),
+                )
+              else if (!liveOnly)
                 Padding(
                   padding: AppStyle.edgeInsetsA12.copyWith(bottom: 0),
                   child: SingleChildScrollView(
