@@ -402,6 +402,39 @@ final class ProviderSmokeTests: XCTestCase {
         }
     }
 
+    func testHuyaReceivesNewDanmakuAfterInitialBatch() async throws {
+        try requireNetwork()
+        let service = HuyaService()
+        let roomID: String
+        if let configured = ProcessInfo.processInfo.environment["SIMPLELIVE_HUYA_ROOM"], !configured.isEmpty {
+            roomID = configured
+        } else {
+            let rooms = try await service.rooms(in: .recommended, page: 1)
+            roomID = try XCTUnwrap(rooms.rooms.first?.roomId)
+        }
+        let messages = Task {
+            var firstMessageAt: ContinuousClock.Instant?
+            var received = 0
+            for try await _ in service.danmaku(roomId: roomID) {
+                received += 1
+                let now = ContinuousClock.now
+                firstMessageAt = firstMessageAt ?? now
+                if let firstMessageAt, firstMessageAt.duration(to: now) >= .seconds(16) {
+                    print("Huya danmaku received \(received) messages across \(firstMessageAt.duration(to: now))")
+                    return true
+                }
+            }
+            return false
+        }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(40))
+            messages.cancel()
+        }
+        defer { timeout.cancel(); messages.cancel() }
+        let receivedLater = try await messages.value
+        XCTAssertTrue(receivedLater, "Huya did not deliver new danmaku after its initial batch")
+    }
+
     func testDouyuLiveRoomPlayback() async throws {
         try await verifyLiveRoom(using: DouyuService())
     }

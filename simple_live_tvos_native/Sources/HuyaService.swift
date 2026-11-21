@@ -159,7 +159,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
     }
 
     nonisolated func danmaku(roomId: String) -> AsyncThrowingStream<DanmakuEvent, Error> {
-        DanmakuConnection.stream { try await self.danmakuConnection(roomId) }
+        DanmakuConnection.stream(keepsReconnecting: true) { try await self.danmakuConnection(roomId) }
     }
 
     private func danmakuConnection(_ id: String) async throws -> DanmakuConnection {
@@ -172,7 +172,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
         var request = URLRequest(url: url)
         request.allHTTPHeaderFields = Self.headers
         return DanmakuConnection(request: request, initialFrames: [HuyaDanmaku.join(uid: uid, channel: channel, subchannel: sub)],
-            heartbeatInterval: .seconds(60), heartbeat: { Data([0, 20, 29, 0, 12, 44, 54, 0, 76]) }
+            heartbeatInterval: .seconds(60), heartbeat: { Data([0, 20, 29, 0, 12, 44, 54, 0, 76]) }, usesNetworkWebSocket: true
         ) { bytes in
             (try HuyaDanmaku.decode(bytes, roomID: id).map { [$0] } ?? [], nil)
         }

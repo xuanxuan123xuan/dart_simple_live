@@ -1,4 +1,7 @@
+import CFNetwork
+import CryptoKit
 import Foundation
+import Network
 import SimpleLiveTVOSCore
 import zlib
 
@@ -9,62 +12,179 @@ struct DanmakuConnection {
     let initialFrames: [Data]
     let heartbeatInterval: Duration
     let heartbeat: () -> Data
+    var usesNetworkWebSocket = false
     let decode: (Data) throws -> (events: [DanmakuEvent], reply: Data?)
 
-    static func stream(connect: @escaping @Sendable () async throws -> DanmakuConnection) -> AsyncThrowingStream<DanmakuEvent, Error> {
+    static func stream(keepsReconnecting: Bool = false,
+                       connect: @escaping @Sendable () async throws -> DanmakuConnection) -> AsyncThrowingStream<DanmakuEvent, Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(128)) { continuation in
             let task = Task {
-                for attempt in 0..<3 {
+                var failures = 0
+                var recent = keepsReconnecting ? RecentDanmakuFrames() : nil
+                while !Task.isCancelled {
+                    let startedAt = ContinuousClock.now
                     do {
                         try Task.checkCancellation()
                         let connection = try await connect()
-                        try await connection.consume(continuation)
+                        try await connection.consume(continuation, recent: &recent)
                         continuation.finish()
                         return
                     } catch {
-                        if Task.isCancelled {
-                            continuation.finish()
-                            return
-                        }
-                        if attempt == 2 {
+                        if Task.isCancelled { break }
+                        if keepsReconnecting && startedAt.duration(to: .now) >= .seconds(30) { failures = 0 }
+                        failures = min(failures + 1, 4)
+                        if failures >= 3 && !keepsReconnecting {
                             continuation.finish(throwing: error)
                             return
                         }
-                        do { try await Task.sleep(for: .seconds(2 << attempt)) }
-                        catch { continuation.finish(); return }
+                        do { try await Task.sleep(for: .seconds(1 << failures)) }
+                        catch { break }
                     }
                 }
+                continuation.finish()
             }
             continuation.onTermination = { _ in task.cancel() }
         }
     }
 
-    private func consume(_ continuation: DanmakuContinuation) async throws {
-        let socket = URLSession.shared.webSocketTask(with: request)
-        socket.maximumMessageSize = 4 * 1024 * 1024
-        socket.resume()
-        defer { socket.cancel(with: .goingAway, reason: nil) }
+    private func consume(_ continuation: DanmakuContinuation, recent: inout RecentDanmakuFrames?) async throws {
+        let socket = DanmakuWebSocket(request: request, usesNetworkWebSocket: usesNetworkWebSocket)
+        defer { socket.cancel() }
         try await withTaskCancellationHandler {
-            for frame in initialFrames { try await socket.send(.data(frame)) }
+            for frame in initialFrames { try await socket.send(frame) }
             let heartbeat = Task {
                 do {
                     while !Task.isCancelled {
-                        try await socket.send(.data(self.heartbeat()))
+                        try await socket.send(self.heartbeat())
                         try await Task.sleep(for: heartbeatInterval)
                     }
                 } catch {
-                    if !Task.isCancelled { socket.cancel(with: .goingAway, reason: nil) }
+                    if !Task.isCancelled { socket.cancel() }
                 }
             }
             defer { heartbeat.cancel() }
             while !Task.isCancelled {
-                guard case let .data(frame) = try await socket.receive() else { continue }
+                guard let frame = try await socket.receive() else { continue }
                 let result = try decode(frame)
-                if let reply = result.reply { try await socket.send(.data(reply)) }
+                if let reply = result.reply { try await socket.send(reply) }
+                if !result.events.isEmpty, recent?.insert(frame) == false { continue }
                 for event in result.events { continuation.yield(event) }
             }
         } onCancel: {
-            socket.cancel(with: .goingAway, reason: nil)
+            socket.cancel()
+        }
+    }
+}
+
+private struct RecentDanmakuFrames {
+    private var order: [SHA256.Digest] = []
+    private var known: Set<SHA256.Digest> = []
+
+    mutating func insert(_ frame: Data) -> Bool {
+        let digest = SHA256.hash(data: frame)
+        guard known.insert(digest).inserted else { return false }
+        order.append(digest)
+        if order.count > 128 { known.remove(order.removeFirst()) }
+        return true
+    }
+}
+
+private enum DanmakuWebSocket: Sendable {
+    case session(URLSessionWebSocketTask)
+    case network(NWConnection)
+
+    private static let queue = DispatchQueue(label: "simple-live.danmaku-websocket")
+    private static let maximumMessageSize = 4 * 1024 * 1024
+
+    init(request: URLRequest, usesNetworkWebSocket: Bool) {
+        if usesNetworkWebSocket, let url = request.url, let parameters = Self.networkParameters(for: request) {
+            let connection = NWConnection(to: .url(url), using: parameters)
+            self = .network(connection)
+            connection.start(queue: Self.queue)
+        } else {
+            let task = URLSession.shared.webSocketTask(with: request)
+            task.maximumMessageSize = Self.maximumMessageSize
+            self = .session(task)
+            task.resume()
+        }
+    }
+
+    private static func networkParameters(for request: URLRequest) -> NWParameters? {
+        guard let url = request.url, var address = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              address.scheme == "wss" else { return nil }
+        address.scheme = "https"
+        guard let proxyURL = address.url,
+              let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue(),
+              let proxies = CFNetworkCopyProxiesForURL(proxyURL as CFURL, settings).takeRetainedValue() as? [[String: Any]],
+              let proxy = proxies.first, let type = proxy[kCFProxyTypeKey as String] as? String else { return nil }
+
+        let tcp = NWProtocolTCP.Options()
+        tcp.connectionTimeout = 10
+        let parameters = NWParameters(tls: NWProtocolTLS.Options(), tcp: tcp)
+        if type != kCFProxyTypeNone as String {
+            guard let host = proxy[kCFProxyHostNameKey as String] as? String,
+                  let rawPort = proxy[kCFProxyPortNumberKey as String] as? Int,
+                  let port = UInt16(exactly: rawPort).flatMap(NWEndpoint.Port.init(rawValue:)) else { return nil }
+            let endpoint = NWEndpoint.hostPort(host: .init(host), port: port)
+            let configuration: ProxyConfiguration
+            if [kCFProxyTypeHTTP as String, kCFProxyTypeHTTPS as String].contains(type) {
+                configuration = ProxyConfiguration(httpCONNECTProxy: endpoint)
+            } else if type == kCFProxyTypeSOCKS as String {
+                configuration = ProxyConfiguration(socksv5Proxy: endpoint)
+            } else {
+                return nil
+            }
+            let privacyContext = NWParameters.PrivacyContext(description: "Simple Live Danmaku")
+            privacyContext.proxyConfigurations = [configuration]
+            parameters.setPrivacyContext(privacyContext)
+        }
+        let options = NWProtocolWebSocket.Options()
+        options.autoReplyPing = true
+        options.maximumMessageSize = maximumMessageSize
+        options.setAdditionalHeaders((request.allHTTPHeaderFields ?? [:]).map { (name: $0.key, value: $0.value) })
+        parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+        return parameters
+    }
+
+    func send(_ frame: Data) async throws {
+        switch self {
+        case let .session(task):
+            try await task.send(.data(frame))
+        case let .network(connection):
+            let context = NWConnection.ContentContext(identifier: "danmaku", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                connection.send(content: frame, contentContext: context, isComplete: true, completion: .contentProcessed { error in
+                    if let error { continuation.resume(throwing: error) }
+                    else { continuation.resume() }
+                })
+            }
+        }
+    }
+
+    func receive() async throws -> Data? {
+        switch self {
+        case let .session(task):
+            if case let .data(frame) = try await task.receive() { return frame }
+            return nil
+        case let .network(connection):
+            return try await withCheckedThrowingContinuation { continuation in
+                connection.receiveMessage { data, context, _, error in
+                    if let error { continuation.resume(throwing: error); return }
+                    let message = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
+                    if context == nil || message?.opcode == .close {
+                        continuation.resume(throwing: URLError(.networkConnectionLost))
+                    } else {
+                        continuation.resume(returning: message?.opcode == .binary ? data : nil)
+                    }
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        switch self {
+        case let .session(task): task.cancel(with: .goingAway, reason: nil)
+        case let .network(connection): connection.cancel()
         }
     }
 }
