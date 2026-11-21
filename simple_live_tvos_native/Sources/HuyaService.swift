@@ -94,8 +94,8 @@ actor HuyaService: LiveProviderService, DanmakuService {
         let stream = live["tLiveStreamInfo"]
         let uid = UInt64(live.text("lYyid")) ?? 0
         var preferred: [(url: URL, kind: StreamProtocol)] = []
-        var fallbackHLS: [(url: URL, kind: StreamProtocol)] = []
-        for (prefix, kind) in [("Hls", StreamProtocol.hls), ("Flv", .flv)] {
+        var fallbackHTTP: [(url: URL, kind: StreamProtocol)] = []
+        for (prefix, kind) in [("Flv", StreamProtocol.flv), ("Hls", .hls)] {
             for line in stream["vStreamInfo"].objects("value") {
                 let name = line.text("sStreamName")
                 let suffix = line.text("s\(prefix)UrlSuffix")
@@ -105,20 +105,19 @@ actor HuyaService: LiveProviderService, DanmakuService {
                       let scheme = url.scheme, ["https", "http"].contains(scheme), let host = url.host else { continue }
                 url.queryItems = try Self.mediaQuery(line.text("s\(prefix)AntiCode"), stream: name, uid: uid, quality: quality.id)
                 guard let resolved = url.url else { continue }
-                if kind == .hls && scheme == "http" {
-                    // HTTPS HLS uses the system player, which can sustain these live playlists on tvOS.
+                if scheme == "http" {
                     if host.lowercased().hasSuffix(".huya.com"), url.port == nil {
                         url.scheme = "https"
                         if let secureURL = url.url { preferred.append((secureURL, kind)) }
                     }
-                    fallbackHLS.append((resolved, kind))
+                    fallbackHTTP.append((resolved, kind))
                 } else {
                     preferred.append((resolved, kind))
                 }
             }
         }
         var seen = Set<URL>()
-        let candidates = (preferred + fallbackHLS).filter { seen.insert($0.url).inserted }
+        let candidates = (preferred + fallbackHTTP).filter { seen.insert($0.url).inserted }
         guard !candidates.isEmpty else { throw LiveProviderError.noPlayback }
         return candidates.enumerated().map { index, candidate in
             PlaybackResource(url: candidate.url, protocolKind: candidate.kind, headers: Self.headers,

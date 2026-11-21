@@ -26,6 +26,8 @@ final class PlaybackEngine {
     private var failover = PlaybackFailoverController()
     private var runID = UUID()
     private var nativePlayer: KSPlayerLayer?
+    @ObservationIgnored private weak var videoLayer: AVPlayerLayer?
+    @ObservationIgnored private var huyaFLVOptions: HuyaFLVOptions?
     private let defaults: UserDefaults
 
     init(initialVolume: Int? = nil, defaults: UserDefaults = .standard) {
@@ -72,13 +74,21 @@ final class PlaybackEngine {
     }
 
     private func releaseBackend() {
+        videoLayer = nil
         player?.pause()
         player?.replaceCurrentItem(with: nil)
         player = nil
+        huyaFLVOptions?.cancel()
+        huyaFLVOptions = nil
         nativePlayer?.pause()
         nativePlayer?.stop()
         nativePlayer = nil
         nativeView = nil
+    }
+
+    func attachVideoLayer(_ layer: AVPlayerLayer) {
+        guard layer.player === player, player != nil else { return }
+        videoLayer = layer
     }
 
     private func play(_ attempt: PlaybackAttempt, id: UUID) async throws {
@@ -109,15 +119,34 @@ final class PlaybackEngine {
                 player.play()
             }
         }
+        var firstPositionWithoutVideo: Double?
+        var displayedVideo = false
         try await monitor(attempt, id: id) {
             if item.status == .failed || player.status == .failed { throw LiveProviderError.noPlayback }
-            return player.currentTime().seconds
+            let position = player.currentTime().seconds
+            if !displayedVideo, let videoLayer {
+                displayedVideo = videoLayer.isReadyForDisplay
+                if !displayedVideo {
+                    if player.timeControlStatus == .playing, position.isFinite {
+                        let firstPosition = firstPositionWithoutVideo ?? position
+                        firstPositionWithoutVideo = firstPosition
+                        if position - firstPosition >= 4 { throw LiveProviderError.noPlayback }
+                    }
+                    return .nan
+                }
+            }
+            return position
         }
     }
 
     private func playNative(_ attempt: PlaybackAttempt, id: UUID) async throws {
         _ = Self.configureLogging
-        let options = KSOptions()
+        let resource = attempt.resource
+        let useHuyaStream = resource.protocolKind == .flv && resource.url.scheme == "https"
+            && resource.url.host?.lowercased().hasSuffix(".huya.com") == true
+        let huyaOptions = useHuyaStream ? HuyaFLVOptions(resource: resource) : nil
+        huyaFLVOptions = huyaOptions
+        let options: KSOptions = huyaOptions ?? KSOptions()
         let tuning = PlaybackTuning(defaults: defaults)
         options.hardwareDecode = tuning.hardwareDecode
         if let buffer = tuning.buffering.seconds {
@@ -125,10 +154,10 @@ final class PlaybackEngine {
             options.maxBufferDuration = max(buffer * 3, 10)
         }
         options.registerRemoteControll = false
-        options.appendHeader(attempt.resource.headers)
+        options.appendHeader(resource.headers)
         let previousPlayerType = KSOptions.firstPlayerType
         KSOptions.firstPlayerType = KSMEPlayer.self
-        let layer = KSPlayerLayer(url: attempt.resource.url, isAutoPlay: false, options: options)
+        let layer = KSPlayerLayer(url: resource.url, isAutoPlay: false, options: options)
         KSOptions.firstPlayerType = previousPlayerType
         nativePlayer = layer
         nativeView = layer.player.view
@@ -136,6 +165,9 @@ final class PlaybackEngine {
         if !pausedByUser { layer.play() }
         try await monitor(attempt, id: id) {
             if layer.state == .error || layer.state == .playedToTheEnd { throw LiveProviderError.noPlayback }
+            if useHuyaStream, let view = self.nativeView as? MetalPlayView, view.window != nil, view.pixelBuffer == nil {
+                return .nan
+            }
             return layer.player.currentPlaybackTime
         }
     }
@@ -228,6 +260,138 @@ struct PlaybackProgress {
         if stalledFor > .seconds(15) { throw LiveProviderError.noPlayback }
         if hasStarted && stalledFor >= .seconds(1) { return .buffering }
         return nil
+    }
+}
+
+private final class HuyaFLVOptions: KSOptions {
+    private let input: HTTPFLVInput
+
+    init(resource: PlaybackResource) {
+        input = HTTPFLVInput(resource: resource)
+        super.init()
+    }
+
+    override func process(url: URL) -> AbstractAVIOContext? {
+        input.start()
+        return input
+    }
+
+    func cancel() { input.close() }
+}
+
+private final class HTTPFLVInput: AbstractAVIOContext {
+    private let buffer: HTTPFLVBuffer
+
+    init(resource: PlaybackResource) {
+        buffer = HTTPFLVBuffer(resource: resource)
+        super.init()
+    }
+
+    func start() { buffer.start() }
+
+    override func read(buffer destination: UnsafePointer<UInt8>?, size: Int32) -> Int32 {
+        guard let destination, size > 0 else { return -EINVAL }
+        return buffer.read(into: UnsafeMutablePointer(mutating: destination), size: Int(size))
+    }
+
+    override func seek(offset: Int64, whence: Int32) -> Int64 { -1 }
+
+    override func close() { buffer.cancel() }
+}
+
+private final class HTTPFLVBuffer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let condition = NSCondition()
+    private let highWaterMark = 4 * 1024 * 1024
+    private var pending = Data()
+    private var offset = 0
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var started = false
+    private var finished = false
+    private var suspended = false
+
+    init(resource: PlaybackResource) {
+        super.init()
+        var request = URLRequest(url: resource.url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.allHTTPHeaderFields = resource.headers
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        self.session = session
+        task = session.dataTask(with: request)
+    }
+
+    func start() {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !started, !finished else { return }
+        started = true
+        task?.resume()
+    }
+
+    func read(into destination: UnsafeMutablePointer<UInt8>, size: Int) -> Int32 {
+        condition.lock()
+        defer { condition.unlock() }
+        let deadline = Date().addingTimeInterval(10)
+        while offset == pending.count && !finished {
+            if !condition.wait(until: deadline) && offset == pending.count && !finished { return -ETIMEDOUT }
+        }
+        let count = min(size, pending.count - offset)
+        guard count > 0 else { return KSPlayer.AVError.eof.code }
+        pending.copyBytes(to: destination, from: offset..<(offset + count))
+        offset += count
+        let remaining = pending.count - offset
+        if remaining == 0 {
+            pending.removeAll(keepingCapacity: true)
+            offset = 0
+        } else if offset >= highWaterMark / 4 && remaining <= offset {
+            pending = Data(pending[offset...])
+            offset = 0
+        }
+        if suspended && !finished && remaining < highWaterMark / 2 {
+            suspended = false
+            task?.resume()
+        }
+        return Int32(count)
+    }
+
+    func cancel() {
+        condition.lock()
+        finished = true
+        pending.removeAll()
+        offset = 0
+        let session = self.session
+        self.session = nil
+        task = nil
+        condition.broadcast()
+        condition.unlock()
+        session?.invalidateAndCancel()
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let response = response as? HTTPURLResponse
+        completionHandler(response?.statusCode == 200 ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !finished else { return }
+        pending.append(data)
+        if !suspended && pending.count - offset >= highWaterMark {
+            suspended = true
+            dataTask.suspend()
+        }
+        condition.signal()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        condition.lock()
+        finished = true
+        self.session = nil
+        self.task = nil
+        condition.broadcast()
+        condition.unlock()
+        session.finishTasksAndInvalidate()
     }
 }
 

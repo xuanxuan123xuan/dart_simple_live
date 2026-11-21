@@ -26,7 +26,7 @@ struct RoomVideoView: View {
     @ViewBuilder
     private var video: some View {
         if let player = engine.player {
-            HLSVideoView(player: player, gravity: aspect.videoGravity)
+            HLSVideoView(player: player, gravity: aspect.videoGravity, attachLayer: engine.attachVideoLayer)
         } else if let view = engine.nativeView {
             NativeVideoView(view: view, mode: aspect.contentMode).id(ObjectIdentifier(view))
         }
@@ -61,12 +61,14 @@ private extension PlaybackAspect {
 private struct HLSVideoView: UIViewRepresentable {
     let player: AVPlayer
     let gravity: AVLayerVideoGravity
+    let attachLayer: (AVPlayerLayer) -> Void
 
     func makeUIView(context: Context) -> Surface { Surface() }
 
     func updateUIView(_ uiView: Surface, context: Context) {
         if uiView.playerLayer.player !== player { uiView.playerLayer.player = player }
         uiView.playerLayer.videoGravity = gravity
+        attachLayer(uiView.playerLayer)
     }
 
     static func dismantleUIView(_ uiView: Surface, coordinator: Void) {

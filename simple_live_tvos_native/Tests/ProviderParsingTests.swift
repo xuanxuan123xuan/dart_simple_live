@@ -1,11 +1,13 @@
 import AVFoundation
 import Foundation
+import KSPlayer
 import SimpleLiveTVOSCore
+import SwiftUI
 import XCTest
 @testable import SimpleLiveTVOS
 
 final class ProviderParsingTests: XCTestCase {
-    func testHuyaPrefersHTTPSHLSAndKeepsOriginalLines() throws {
+    func testHuyaPrefersHTTPSFLVAndKeepsOriginalLines() throws {
         let live = JSONObject(["tLiveStreamInfo": ["vStreamInfo": ["value": [
             ["sStreamName": "live", "sHlsUrl": "http://al.hls.huya.com/stream", "sHlsUrlSuffix": "m3u8",
              "sFlvUrl": "http://al.flv.huya.com/stream", "sFlvUrlSuffix": "flv"],
@@ -14,10 +16,10 @@ final class ProviderParsingTests: XCTestCase {
         ]]]])
         let resources = try HuyaService.playbackResources(live: live, quality: LiveQuality(id: "2000", name: "超清"))
 
-        XCTAssertEqual(resources.map(\.protocolKind), [.hls, .flv, .hls, .hls])
-        XCTAssertEqual(resources.map(\.url.scheme), ["https", "http", "http", "http"])
-        XCTAssertEqual(resources.map(\.url.host), ["al.hls.huya.com", "al.flv.huya.com", "al.hls.huya.com", "backup.example"])
-        XCTAssertEqual(resources.map(\.lineIndex), [0, 1, 2, 3])
+        XCTAssertEqual(resources.map(\.protocolKind), [.flv, .hls, .flv, .hls, .hls])
+        XCTAssertEqual(resources.map(\.url.scheme), ["https", "https", "http", "http", "http"])
+        XCTAssertEqual(resources.map(\.url.host), ["al.flv.huya.com", "al.hls.huya.com", "al.flv.huya.com", "al.hls.huya.com", "backup.example"])
+        XCTAssertEqual(resources.map(\.lineIndex), [0, 1, 2, 3, 4])
         XCTAssertTrue(resources.allSatisfy { $0.url.query == "codec=264&ratio=2000" })
     }
 
@@ -475,6 +477,8 @@ final class ProviderSmokeTests: XCTestCase {
         let resources = try await service.playback(roomId: room.roomId, quality: quality)
         XCTAssertFalse(resources.isEmpty)
         let engine = PlaybackEngine()
+        let videoWindow = minimumPlaybackSeconds > 0 ? try presentRoomVideo(engine) : nil
+        defer { videoWindow?.isHidden = true }
         let playback = Task { try await engine.run(resources: resources) }
         defer { playback.cancel(); engine.stop() }
         let clock = ContinuousClock()
@@ -483,10 +487,11 @@ final class ProviderSmokeTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(150))
         }
         XCTAssertEqual(engine.state, .playing, "\(room.provider) did not advance live playback")
-        if engine.state == .playing, minimumPlaybackSeconds > 0 {
+        if engine.state == .playing, let videoWindow {
             let line = engine.currentLine
             let player = engine.player
             let position = player?.currentTime().seconds
+            let firstFrame = try await requireVisibleVideo(engine, window: videoWindow)
             try await Task.sleep(for: .seconds(minimumPlaybackSeconds))
             XCTAssertEqual(engine.state, .playing, "\(room.provider) did not sustain live playback")
             XCTAssertEqual(engine.currentLine, line, "\(room.provider) switched lines during playback")
@@ -494,6 +499,47 @@ final class ProviderSmokeTests: XCTestCase {
                 XCTAssertTrue(engine.player === player, "\(room.provider) restarted playback")
                 XCTAssertGreaterThanOrEqual(player.currentTime().seconds - position, Double(minimumPlaybackSeconds) * 0.8)
             }
+            let lastFrame = try await requireVisibleVideo(engine, window: videoWindow)
+            if let firstFrame, let lastFrame {
+                XCTAssertFalse(firstFrame === lastFrame, "\(room.provider) stopped producing new video frames")
+            }
         }
+    }
+
+    @MainActor
+    private func presentRoomVideo(_ engine: PlaybackEngine) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: RoomVideoView(engine: engine))
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    @MainActor
+    private func requireVisibleVideo(_ engine: PlaybackEngine, window: UIWindow) async throws -> PixelBufferProtocol? {
+        if let view = engine.nativeView as? MetalPlayView {
+            let frame = try XCTUnwrap(view.pixelBuffer, "KSPlayer did not produce a video frame")
+            XCTAssertTrue(view.window === window)
+            XCTAssertGreaterThan(frame.width, 0)
+            XCTAssertGreaterThan(frame.height, 0)
+            return frame
+        }
+
+        let player = try XCTUnwrap(engine.player)
+        func findPlayerLayer(in view: UIView) -> AVPlayerLayer? {
+            if let layer = view.layer as? AVPlayerLayer, layer.player === player { return layer }
+            return view.subviews.lazy.compactMap { findPlayerLayer(in: $0) }.first
+        }
+
+        let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+        var layer = findPlayerLayer(in: window)
+        while layer?.isReadyForDisplay != true && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(200))
+            layer = findPlayerLayer(in: window)
+        }
+        let installedLayer = try XCTUnwrap(layer, "RoomVideoView did not install the AVPlayer layer")
+        XCTAssertTrue(installedLayer.isReadyForDisplay, "The AVPlayer layer did not receive a video frame")
+        XCTAssertFalse(installedLayer.videoRect.isEmpty, "The AVPlayer layer has no visible video area")
+        return nil
     }
 }
