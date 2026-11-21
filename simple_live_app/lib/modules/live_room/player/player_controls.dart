@@ -1070,7 +1070,7 @@ void showQuickAccess(
   if (!openDiagnostics &&
       keys.length == 1 &&
       keys.single != "network_diagnostics") {
-    _openQuickAccessItem(controller, keys.single);
+    unawaited(_openQuickAccessItem(controller, keys.single));
     return;
   }
   final panel = LiveRoomQuickAccessPanel(
@@ -1108,15 +1108,16 @@ Future<void> _openQuickAccessItemFromPanel(
   if (controller.useBottomSheetPlayerMenus) {
     Get.back();
     await Future<void>.delayed(Duration.zero);
-    _openQuickAccessItem(controller, key);
+    await _openQuickAccessItem(controller, key);
     return;
   }
-  await Utils.switchRightDialog(() async {
-    _openQuickAccessItem(controller, key);
-  });
+  await Utils.switchRightDialog(() => _openQuickAccessItem(controller, key));
 }
 
-void _openQuickAccessItem(LiveRoomController controller, String key) {
+Future<void> _openQuickAccessItem(
+  LiveRoomController controller,
+  String key,
+) async {
   switch (key) {
     case "follow":
       showFollowUser(controller);
@@ -1125,7 +1126,7 @@ void _openQuickAccessItem(LiveRoomController controller, String key) {
       controller.openHistoryPage();
       break;
     case "recommendation":
-      controller.openCategoryRecommendation();
+      await controller.openCategoryRecommendation();
       break;
     case "contribution_rank":
       controller.showContributionRankSheet();
