@@ -232,24 +232,32 @@ class BiliBiliSite implements LiveSite {
         "room_id": detail.roomId,
         "protocol": "0,1",
         "format": "0,2",
-        "codec": "0",
+        "codec": "0,1",
         "platform": "web",
         "qn": quality.data,
       },
     );
-    var streamList = result["data"]["playurl_info"]["playurl"]["stream"];
-    for (var streamItem in streamList) {
-      var formatList = streamItem["format"];
-      for (var formatItem in formatList) {
-        var codecList = formatItem["codec"];
-        for (var codecItem in codecList) {
-          var urlList = codecItem["url_info"];
-          var baseUrl = codecItem["base_url"].toString();
-          for (var urlItem in urlList) {
-            urls.add("${urlItem["host"]}$baseUrl${urlItem["extra"]}");
+    final playUrl = _readBilibiliPlayUrl(result, detail.roomId);
+    for (final stream in _playInfoMaps(playUrl["stream"])) {
+      for (final format in _playInfoMaps(stream["format"])) {
+        for (final codec in _playInfoMaps(format["codec"])) {
+          final baseUrl = codec["base_url"];
+          if (baseUrl is! String || baseUrl.trim().isEmpty) {
+            continue;
+          }
+          for (final line in _playInfoMaps(codec["url_info"])) {
+            final host = line["host"];
+            final extra = line["extra"];
+            if (host is String && host.trim().isNotEmpty && extra is String) {
+              urls.add("$host$baseUrl$extra");
+            }
           }
         }
       }
+    }
+    if (urls.isEmpty) {
+      CoreLog.w("B站播放信息未返回可用地址：roomId=${detail.roomId}");
+      throw CoreError("B站暂时无法获取播放地址，请稍后重试");
     }
     // 对链接进行排序，包含mcdn的在后
     // 比较器需满足一致性：两个 URL 同时含或不含 mcdn 时返回 0
@@ -267,6 +275,9 @@ class BiliBiliSite implements LiveSite {
       },
     );
   }
+
+  Iterable<Map> _playInfoMaps(dynamic value) =>
+      value is List ? value.whereType<Map>() : const [];
 
   Future<dynamic> _getRoomPlayInfo({
     required Map<String, dynamic> queryParameters,
