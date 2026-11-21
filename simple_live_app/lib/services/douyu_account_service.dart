@@ -76,6 +76,22 @@ class DouyuAccountService extends GetxService {
     await setCookie('');
   }
 
+  Future<bool> applyQrCredentials(
+    DouyuPassport passport, {
+    required int expectedRevision,
+  }) async {
+    final cookie = passport.cookie;
+    if (_closed ||
+        userCookieRevision != expectedRevision ||
+        passport.did.isEmpty ||
+        passport.ltp0.isEmpty ||
+        !DouyuCookieHelper.hasAuthenticatedSession(cookie)) {
+      return false;
+    }
+    final saved = await setCookie(cookie);
+    return saved && !_closed && userCookieRevision == expectedRevision + 1;
+  }
+
   String get summary {
     cookieRevision.value;
     if (_cookie.isEmpty) return '未配置 Cookie（可选）';

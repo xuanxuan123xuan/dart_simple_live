@@ -6,6 +6,7 @@ export 'src/huya_site.dart';
 export 'src/bilibili_site.dart';
 export 'src/douyu_site.dart';
 export 'src/common/douyu_cookie_helper.dart';
+export 'src/common/douyu_passport.dart';
 export 'src/douyin_site.dart';
 export 'src/kuaishou_site.dart';
 export 'src/common/core_error.dart';

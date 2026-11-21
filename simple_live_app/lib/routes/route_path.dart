@@ -82,6 +82,7 @@ class RoutePath {
   static const kBiliBiliQRLogin = "/settings/account/bilibili/qr_login";
 
   static const kDouyuWebLogin = "/settings/account/douyu/web_login";
+  static const kDouyuQRLogin = "/settings/account/douyu/qr_login";
 
   /// 抖音 Web登录
   static const kDouyinWebLogin = "/settings/account/douyin/web_login";

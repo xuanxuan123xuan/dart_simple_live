@@ -31,6 +31,16 @@ class _DelayedStorage extends LocalStorageService {
   }
 }
 
+class _PassportCredentials extends DouyuPassport {
+  _PassportCredentials(this.cookie);
+  @override
+  final String cookie;
+  @override
+  String get did => 'device';
+  @override
+  String get ltp0 => 'refresh';
+}
+
 void main() {
   late Directory hiveDirectory;
   late Box settingsBox;
@@ -136,5 +146,42 @@ void main() {
     expect(delayed.writes, 2);
     expect(
         delayed.getValue(LocalStorageService.kDouyuCookie, 'missing'), isEmpty);
+  });
+
+  test('saves authorized QR credentials and rejects stale QR revisions',
+      () async {
+    final session = _PassportCredentials(
+      'dy_did=device; LTP0=refresh; acf_auth=fixture; acf_uid=17',
+    );
+    final initialRevision = account.userCookieRevision;
+    expect(
+        await account.applyQrCredentials(
+          session,
+          expectedRevision: initialRevision,
+        ),
+        isTrue);
+    expect(site().cookie, session.cookie);
+    expect(
+        storage.getValue(LocalStorageService.kDouyuCookie, ''), session.cookie);
+
+    await account.clearCookie();
+    expect(
+        await account.applyQrCredentials(
+          session,
+          expectedRevision: initialRevision,
+        ),
+        isFalse);
+    expect(site().cookie, isEmpty);
+  });
+
+  test('QR device and renewal cookies alone do not prove login', () async {
+    final session = _PassportCredentials('dy_did=device; LTP0=refresh');
+    expect(
+        await account.applyQrCredentials(
+          session,
+          expectedRevision: account.userCookieRevision,
+        ),
+        isFalse);
+    expect(site().cookie, isEmpty);
   });
 }

@@ -133,6 +133,14 @@ class AccountController extends GetxController {
               },
             ),
           ListTile(
+            leading: const Icon(Icons.qr_code),
+            title: const Text('扫码登录'),
+            onTap: () {
+              Get.back();
+              Get.toNamed(RoutePath.kDouyuQRLogin);
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('手动粘贴 Cookie'),
             onTap: () {
