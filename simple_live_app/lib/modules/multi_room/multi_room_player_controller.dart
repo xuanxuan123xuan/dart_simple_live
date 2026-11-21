@@ -1038,35 +1038,40 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   Future<void> _loadPlayUrls(LiveRoomDetail roomDetail) async {
+    final requestedQuality = _qualities[_qualityIndex];
     final playUrl = await item.site.liveSite.getPlayUrls(
       detail: roomDetail,
-      quality: _qualities[_qualityIndex],
+      quality: requestedQuality,
     );
+    if (_operationCancelled) return;
     if (playUrl.urls.isEmpty) {
       throw Exception("无法读取播放地址");
     }
-    _playUrls = sortLiveStreamUrlsByLatency(playUrl.urls);
-    _playHeaders = playUrl.headers;
+
+    final urls = sortLiveStreamUrlsByLatency(playUrl.urls);
     final restore = _restoreLineIndex;
-    _restoreLineIndex = null;
-    final bestLineIndices = lowestLatencyLineIndices(_playUrls);
+    final bestLineIndices = lowestLatencyLineIndices(urls);
     final autoSelect =
         AppSettingsController.instance.autoSelectFastestLine.value;
-    _lineIndex = bestLineIndices.first;
+    var lineIndex = bestLineIndices.first;
     if (!autoSelect &&
         restore != null &&
         restore >= 0 &&
-        restore < _playUrls.length &&
+        restore < urls.length &&
         bestLineIndices.contains(restore)) {
-      _lineIndex = restore;
+      lineIndex = restore;
     } else if (autoSelect && bestLineIndices.length > 1) {
-      final candidates = [
-        for (final index in bestLineIndices) _playUrls[index],
-      ];
+      final candidates = [for (final index in bestLineIndices) urls[index]];
       final fastest = await NetworkDiagnoseService.findFastestLine(candidates);
+      if (_operationCancelled) return;
       final candidateIndex = fastest.clamp(0, candidates.length - 1).toInt();
-      _lineIndex = bestLineIndices[candidateIndex];
+      lineIndex = bestLineIndices[candidateIndex];
     }
+    _restoreLineIndex = null;
+    _playUrls = urls;
+    _playHeaders = playUrl.headers;
+    _lineIndex = lineIndex;
+    qualityInfo.value = playUrl.displayQuality(requestedQuality);
     lineInfo.value = "线路${_lineIndex + 1}";
   }
 
@@ -1303,22 +1308,31 @@ class MultiRoomPlayerController extends GetxController {
         return Future<void>.value();
       }
     }
+    final requestedQuality = _qualities[index].quality;
     return _enqueue(() async {
-      if (index == _qualityIndex) {
+      if (_qualities.isEmpty) return;
+      final matchingIndex =
+          _qualities.indexWhere((quality) => quality.quality == requestedQuality);
+      final nextIndex =
+          matchingIndex >= 0 ? matchingIndex : index.clamp(0, _qualities.length - 1);
+      if (nextIndex == _qualityIndex && qualityInfo.value == requestedQuality) {
         return;
       }
-      _qualityIndex = index;
-      qualityInfo.value = _qualities[index].quality;
       final roomDetail = detail.value;
       if (roomDetail == null) return;
+      final previousIndex = _qualityIndex;
+      _qualityIndex = nextIndex;
+      var loadedUrls = false;
       try {
         await _loadPlayUrls(roomDetail);
-        if (_disposed) return;
+        if (_operationCancelled) return;
+        loadedUrls = true;
         await _openCurrentUrl(
           userOperation:
               userInitiated ? LiveLinkEventType.qualityChangedByUser : null,
         );
       } catch (e) {
+        if (!loadedUrls) _qualityIndex = previousIndex;
         Log.e(
             "多开切换清晰度失败：${item.site.id}/${item.roomId} $e", StackTrace.current);
         errorText.value = e.toString();

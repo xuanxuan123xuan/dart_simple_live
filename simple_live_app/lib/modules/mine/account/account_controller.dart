@@ -12,6 +12,7 @@ import 'package:simple_live_app/routes/account_route_target.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
+import 'package:simple_live_app/services/douyu_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_private_browser_launcher.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -114,6 +115,63 @@ class AccountController extends GetxController {
     }
     BiliBiliAccountService.instance.setCookie(cookie);
     await BiliBiliAccountService.instance.loadUserInfo();
+  }
+
+  void douyuTap() {
+    Utils.showBottomSheet(
+      title: '斗鱼账号',
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('手动粘贴 Cookie'),
+            onTap: () {
+              Get.back();
+              doDouyuCookieConfig();
+            },
+          ),
+          if (DouyuAccountService.instance.hasCookie.value)
+            ListTile(
+              leading: const Icon(Icons.logout),
+              title: const Text('退出斗鱼账号'),
+              onTap: () {
+                Get.back();
+                unawaited(clearDouyuCookie());
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> doDouyuCookieConfig() async {
+    final input = await Utils.showEditTextDialog(
+      '',
+      title: '斗鱼 Cookie',
+      hintText: '粘贴同一会话的斗鱼 Cookie',
+    );
+    if (input == null || input.trim().isEmpty) return;
+    try {
+      final saved = await DouyuAccountService.instance.setCookie(input);
+      SmartDialog.showToast(saved ? '已保存斗鱼 Cookie' : '斗鱼 Cookie 格式无效');
+    } catch (_) {
+      SmartDialog.showToast('保存斗鱼 Cookie 失败，请重试');
+    }
+  }
+
+  Future<void> clearDouyuCookie() async {
+    final confirmed = await Utils.showAlertDialog(
+      '确定要退出斗鱼账号吗？',
+      title: '退出登录',
+    );
+    if (!confirmed) return;
+    try {
+      await DouyuAccountService.instance.clearCookie();
+      SmartDialog.showToast('已退出斗鱼账号');
+    } catch (_) {
+      SmartDialog.showToast('退出斗鱼账号失败，请重试');
+    }
   }
 
   void douyinTap() async {

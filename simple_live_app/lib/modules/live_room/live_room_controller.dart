@@ -3524,9 +3524,9 @@ class LiveRoomController extends PlayerController
         currentQuality >= qualites.length) {
       return false;
     }
-    currentQualityInfo.value = qualites[currentQuality].quality;
-    var playUrl = await site.liveSite
-        .getPlayUrls(detail: detail.value!, quality: qualites[currentQuality]);
+    final requestedQuality = qualites[currentQuality];
+    final playUrl = await site.liveSite
+        .getPlayUrls(detail: detail.value!, quality: requestedQuality);
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       return false;
     }
@@ -3568,6 +3568,7 @@ class LiveRoomController extends PlayerController
     waitingForPlaybackUrl.value = false;
     playUrls.value = nextPlayUrls;
     playHeaders = playUrl.headers;
+    currentQualityInfo.value = playUrl.displayQuality(requestedQuality);
     currentLineIndex = nextLineIndex;
     currentLineInfo.value = lineDisplayName(currentLineIndex);
     return true;
