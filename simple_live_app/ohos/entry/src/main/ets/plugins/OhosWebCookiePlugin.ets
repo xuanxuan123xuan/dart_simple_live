@@ -7,6 +7,7 @@ import {
   MethodResult
 } from '@ohos/flutter_ohos';
 import web_webview from '@ohos.web.webview';
+import { BusinessError } from '@kit.BasicServicesKit';
 
 const CHANNEL_NAME = 'simple_live/ohos_web_cookie';
 
@@ -51,7 +52,12 @@ export default class OhosWebCookiePlugin implements FlutterPlugin, MethodCallHan
       web_webview.WebCookieManager.saveCookieSync();
       result.success(web_webview.WebCookieManager.fetchCookieSync(url));
     } catch (error) {
-      result.error('cookie_read_failed', `${error}`, null);
+      const cookieError = error as BusinessError;
+      if (cookieError.code === 17100002) {
+        result.success('');
+        return;
+      }
+      result.error('cookie_read_failed', 'Unable to read WebView cookies', null);
     }
   }
 }

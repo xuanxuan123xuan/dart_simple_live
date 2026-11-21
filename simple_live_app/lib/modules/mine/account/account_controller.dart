@@ -123,6 +123,15 @@ class AccountController extends GetxController {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (Utils.isOhos || Platform.isAndroid || Platform.isIOS)
+            ListTile(
+              leading: const Icon(Icons.language),
+              title: const Text('网页登录'),
+              onTap: () {
+                Get.back();
+                Get.toNamed(RoutePath.kDouyuWebLogin);
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.edit_outlined),
             title: const Text('手动粘贴 Cookie'),
