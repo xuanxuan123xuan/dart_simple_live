@@ -235,28 +235,37 @@ class DouyinSite implements LiveSite {
     final renderDataJson = _extractCategoryRenderData(result);
     final categoryData = (renderDataJson["categoryData"] as List?) ?? const [];
 
-    for (var item in categoryData) {
-      List<LiveSubCategory> subs = [];
-      var id = '${item["partition"]["id_str"]},${item["partition"]["type"]}';
-      for (var subItem in item["sub_partition"]) {
-        var subCategory = LiveSubCategory(
-          id: '${subItem["partition"]["id_str"]},${subItem["partition"]["type"]}',
-          name: asT<String?>(subItem["partition"]["title"]) ?? "",
-          parentId: id,
-          pic: _pickPartitionImageUrl(subItem["partition"]) ??
-              _pickPartitionImageUrl(item["partition"]) ??
-              _partitionImageFallback(
-                '${subItem["partition"]["id_str"]}',
-              ) ??
-              _partitionImageFallback('${item["partition"]["id_str"]}'),
-        );
-        subs.add(subCategory);
+    for (final item in categoryData) {
+      if (item is! Map || item["partition"] is! Map) continue;
+      final partition = item["partition"] as Map;
+      final idStr = partition["id_str"] ?? partition["id"];
+      final type = partition["type"];
+      final name = _partitionTitle(partition);
+      if (idStr == null || type == null || name == null) continue;
+      final id = '$idStr,$type';
+      final pic = _pickPartitionImageUrl(partition) ??
+          _partitionImageFallback('$idStr');
+      final subs = <LiveSubCategory>[];
+
+      // 递归解析所有子分类（抖音游戏分区存在三级）。
+      final children = item["sub_partition"];
+      if (children is List) {
+        for (final child in children) {
+          final subCategory = _parseSubCategory(
+            child,
+            id,
+            parentPic: _pickPartitionImageUrl(partition),
+            parentFallbackPic: _partitionImageFallback('$idStr'),
+          );
+          if (subCategory != null) subs.add(subCategory);
+        }
       }
 
       var category = LiveCategory(
         children: subs,
         id: id,
-        name: asT<String?>(item["partition"]["title"]) ?? "",
+        name: name,
+        pic: pic,
       );
       subs.insert(
         0,
@@ -264,13 +273,70 @@ class DouyinSite implements LiveSite {
           id: category.id,
           name: category.name,
           parentId: category.id,
-          pic: _pickPartitionImageUrl(item["partition"]) ??
-              _partitionImageFallback('${item["partition"]["id_str"]}'),
+          pic: category.pic,
         ),
       );
       categories.add(category);
     }
     return categories;
+  }
+
+  /// 递归解析分区；任意层级数据异常时返回 null，由调用方跳过该节点。
+  LiveSubCategory? _parseSubCategory(
+    dynamic item,
+    String parentId, {
+    String? parentPic,
+    String? parentFallbackPic,
+  }) {
+    if (item is! Map) {
+      return null;
+    }
+    final partition = item["partition"];
+    if (partition is! Map) {
+      return null;
+    }
+    final idStr = partition["id_str"] ?? partition["id"];
+    final type = partition["type"];
+    final id = '$idStr,$type';
+    final name = _partitionTitle(partition);
+    if (idStr == null || type == null || name == null) {
+      return null;
+    }
+
+    final pic = _pickPartitionImageUrl(partition) ?? parentPic;
+    final fallbackPic = _partitionImageFallback('$idStr') ?? parentFallbackPic;
+    final children = <LiveSubCategory>[];
+    final subPartitions = item["sub_partition"];
+    if (subPartitions is List) {
+      for (final subItem in subPartitions) {
+        final child = _parseSubCategory(
+          subItem,
+          id,
+          parentPic: pic,
+          parentFallbackPic: fallbackPic,
+        );
+        if (child != null) {
+          children.add(child);
+        }
+      }
+    }
+
+    return LiveSubCategory(
+      id: id,
+      name: name,
+      parentId: parentId,
+      pic: pic ?? fallbackPic,
+      children: children,
+    );
+  }
+
+  /// 分区标题，抖音不同接口用 title / name 两种字段。
+  String? _partitionTitle(dynamic partition) {
+    if (partition is! Map) {
+      return null;
+    }
+    final title = (partition["title"] ?? partition["name"])?.toString().trim();
+    return (title == null || title.isEmpty) ? null : title;
   }
 
   /// 抖音分区无官方图片，用 [douyinPartitionImages] 静态映射兜底

@@ -27,6 +27,7 @@ typedef RoomSelectionCallback = void Function(Site site, String roomId);
 class AppNavigator {
   static final Map<String, DateTime> _lastLiveRoomOpenAt = {};
   static bool _kuaishouLoginRecommendationShowing = false;
+  static int _categoryDetailSequence = 0;
 
   /// 跳转至观看记录
   static Future<dynamic> toHistory({
@@ -49,14 +50,24 @@ class AppNavigator {
       required LiveSubCategory category,
       RoomSelectionCallback? onRoomSelected,
       String? excludedRoomId}) {
-    Get.toNamed(
+    final controllerTag =
+        "${site.id}:${category.id}:${++_categoryDetailSequence}";
+    // A child category replaces the current detail route. Keeping every
+    // drill-down as a push leaves an unbounded stack of identical routes and
+    // makes the back gesture traverse stale category pages.
+    final navigate = Get.currentRoute == RoutePath.kCategoryDetail
+        ? Get.offNamed
+        : Get.toNamed;
+    navigate(
       RoutePath.kCategoryDetail,
       arguments: {
         "site": site,
         "category": category,
+        "controllerTag": controllerTag,
         if (onRoomSelected != null) "onRoomSelected": onRoomSelected,
         if (excludedRoomId != null) "excludedRoomId": excludedRoomId,
       },
+      preventDuplicates: false,
     );
   }
 

@@ -5,6 +5,12 @@ import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:test/test.dart';
 
+Map<String, dynamic> _partition(String id, int type, String title) => {
+      'id_str': id,
+      'type': type,
+      'title': title,
+    };
+
 void main() {
   group('LiveSubCategory 多级嵌套', () {
     test('三级 JSON 逐级嵌套且 parentId 指向父 id', () {
@@ -256,6 +262,43 @@ void main() {
 
     expect(categories.map((item) => item.name), ['游戏', '聊天']);
     expect(categories.every((item) => item.children.length == 1), isTrue);
+  });
+
+  test('首页目录保留三级分区和各级父 ID', () async {
+    final interceptor = InterceptorsWrapper(onRequest: (options, handler) {
+      final data = [
+        {
+          'partition': _partition('106', 3, '游戏'),
+          'sub_partition': [
+            {
+              'partition': _partition('2001', 1, '射击游戏'),
+              'sub_partition': [
+                null,
+                {'partition': _partition('2002', 2, '绝地求生')},
+              ],
+            },
+          ],
+        },
+      ];
+      handler.resolve(Response<String>(
+        requestOptions: options,
+        statusCode: 200,
+        data: jsonEncode({'categoryData': data})
+            .replaceAll('"', r'\"'),
+      ));
+    });
+    HttpClient.instance.dio.interceptors.add(interceptor);
+    addTearDown(() => HttpClient.instance.dio.interceptors.remove(interceptor));
+
+    final root = (await DouyinSite().getCategores()).single;
+    expect(root.id, '106,3');
+    expect(root.children.first.id, root.id);
+    final child = root.children[1];
+    final leaf = child.children.single;
+    expect(child.parentId, root.id);
+    expect(leaf.id, '2002,2');
+    expect(leaf.parentId, child.id);
+    expect(leaf.name, '绝地求生');
   });
 
   test('深层分区按同名平台分区匹配平替图片', () async {
