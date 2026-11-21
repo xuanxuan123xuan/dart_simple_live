@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -24,6 +25,7 @@ class SearchListController extends BasePageController<Object> {
   int _queryVersion = 0;
   int? _loadingVersion;
   CoreCancellationToken? _activeCancellation;
+  final Set<String> _seenRoomIds = <String>{};
   LiveSearchMetadata? searchMetadata;
   final RxBool paginationUnavailable = false.obs;
 
@@ -136,21 +138,23 @@ class SearchListController extends BasePageController<Object> {
       if (!_isCurrent(version)) {
         return;
       }
+      final isHuya = site.id == Constant.kHuya;
+      final uniqueItems = isHuya ? _deduplicateHuyaItems(items) : items;
       if (page == 1) {
-        list.assignAll(items);
+        list.assignAll(uniqueItems);
         searchMetadata = metadata;
       } else {
-        list.addAll(items);
+        list.addAll(uniqueItems);
       }
       paginationUnavailable.value =
           metadata.continuation == SearchContinuation.unknown;
-      if (items.isNotEmpty &&
-          metadata.continuation == SearchContinuation.more) {
+      if (metadata.continuation == SearchContinuation.more &&
+          (isHuya || uniqueItems.isNotEmpty)) {
         currentPage = page + 1;
         canLoadMore.value = true;
       } else {
         canLoadMore.value = false;
-        if (items.isEmpty && page == 1) {
+        if (list.isEmpty) {
           pageEmpty.value = true;
         }
       }
@@ -178,7 +182,21 @@ class SearchListController extends BasePageController<Object> {
     pageEmpty.value = false;
     searchMetadata = null;
     paginationUnavailable.value = false;
+    _seenRoomIds.clear();
     list.clear();
+  }
+
+  List<Object> _deduplicateHuyaItems(List<Object> items) {
+    // Each controller has one site and clear() resets the IDs for each query
+    // or search mode.
+    return items.where((item) {
+      final roomId = switch (item) {
+        LiveRoomItem value => value.roomId.trim(),
+        LiveAnchorItem value => value.roomId.trim(),
+        _ => "",
+      };
+      return roomId.isEmpty || _seenRoomIds.add(roomId);
+    }).toList();
   }
 
   bool _isCurrent(int version) => !isClosed && version == _queryVersion;
