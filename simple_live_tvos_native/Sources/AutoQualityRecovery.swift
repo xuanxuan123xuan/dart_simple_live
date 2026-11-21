@@ -4,8 +4,10 @@ enum PlaybackPreferences {
     static let autoQuality = "simple_live_tvos.playback.autoQuality"
 }
 
-/// Track distinct stalls after playback starts. A persistent stall is handled by line failover.
+/// Track stalls after playback starts and limit how often the session can lower quality.
 struct AutoQualityRecovery {
+    static let sustainedStallDelay: Duration = .seconds(6)
+
     private var warmupUntil: ContinuousClock.Instant?
     private var lastStart: ContinuousClock.Instant?
     private var lastDowngrade: ContinuousClock.Instant?
@@ -22,7 +24,7 @@ struct AutoQualityRecovery {
             guard let warmupUntil, now >= warmupUntil else { return false }
             defer { lastStart = now }
             guard let lastStart, lastStart.duration(to: now) <= .seconds(30),
-                  lastDowngrade.map({ $0.duration(to: now) >= .seconds(30) }) ?? true else { return false }
+                  canDowngrade(at: now) else { return false }
             return true
         default:
             warmupUntil = nil
@@ -30,6 +32,10 @@ struct AutoQualityRecovery {
             buffering = false
         }
         return false
+    }
+
+    func canDowngrade(at time: ContinuousClock.Instant) -> Bool {
+        lastDowngrade.map { $0.duration(to: time) >= .seconds(30) } ?? true
     }
 
     mutating func markDowngraded(at time: ContinuousClock.Instant) {

@@ -113,9 +113,20 @@ final class RoomPlaybackSession {
 
     func observeQualityRecovery(_ state: PlaybackState) {
         let now = ContinuousClock.now
-        guard qualityRecovery.observe(state, now: now), let selectedQuality,
+        if qualityRecovery.observe(state, now: now) { downgradeQuality(at: now) }
+    }
+
+    func recoverFromSustainedBuffering() {
+        let now = ContinuousClock.now
+        guard !isRetired, !Task.isCancelled, engine.state == .buffering,
+              qualityRecovery.canDowngrade(at: now) else { return }
+        downgradeQuality(at: now)
+    }
+
+    private func downgradeQuality(at time: ContinuousClock.Instant) {
+        guard let selectedQuality,
               let lower = AutoQualityRecovery.nextLower(from: selectedQuality, choices: qualities) else { return }
-        qualityRecovery.markDowngraded(at: now)
+        qualityRecovery.markDowngraded(at: time)
         selectQuality(lower, automatically: true)
     }
 
@@ -223,6 +234,7 @@ struct RoomPlaybackActivity: ViewModifier {
         let active = isEnabled && scenePhase == .active
         let playback = session.request(active: active)
         let danmaku = DanmakuRequest(active: active && showsDanmaku, refresh: session.danmakuRefresh)
+        let shouldRecoverFromBuffering = active && autoQuality && session.engine.state == .buffering
         content
             .task(id: playback) { await session.run(playback, core: core, library: library) }
             .task(id: danmaku) {
@@ -230,6 +242,15 @@ struct RoomPlaybackActivity: ViewModifier {
             }
             .onChange(of: session.engine.state) { _, state in
                 if autoQuality, active { session.observeQualityRecovery(state) }
+            }
+            .task(id: shouldRecoverFromBuffering) {
+                guard shouldRecoverFromBuffering else { return }
+                do {
+                    try await Task.sleep(for: AutoQualityRecovery.sustainedStallDelay)
+                    session.recoverFromSustainedBuffering()
+                } catch {
+                    return
+                }
             }
             .onChange(of: autoQuality) { _, _ in session.resetQualityRecovery() }
             .onDisappear { session.stop() }

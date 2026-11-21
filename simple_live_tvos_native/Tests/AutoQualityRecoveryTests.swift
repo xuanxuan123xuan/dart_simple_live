@@ -15,6 +15,8 @@ final class AutoQualityRecoveryTests: XCTestCase {
         XCTAssertFalse(recovery.observe(.playing, now: time(13)))
         XCTAssertTrue(recovery.observe(.buffering, now: time(14)))
         recovery.markDowngraded(at: time(14))
+        XCTAssertFalse(recovery.canDowngrade(at: time(43)))
+        XCTAssertTrue(recovery.canDowngrade(at: time(44)))
         XCTAssertFalse(recovery.observe(.paused, now: time(15)))
         XCTAssertFalse(recovery.observe(.playing, now: time(20)))
         XCTAssertFalse(recovery.observe(.buffering, now: time(30)))
