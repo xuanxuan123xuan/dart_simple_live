@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_core/src/common/http_client.dart' as core_http;
 import 'package:simple_live_core/src/common/web_socket_util.dart';
 import 'package:simple_live_core/src/danmaku/kuaishou_emoji_assets.dart';
 import 'package:simple_live_core/src/danmaku/kuaishou_mobile_emoji_assets.dart';
@@ -509,6 +511,107 @@ void main() {
     expect(resolverCalls, 2, reason: '冷却空转时间不应计入时长预算');
   });
 
+  group('server error frame reconnect', () {
+    late Completer<void> closeBarrier;
+    late List<_FakeConnection> connections;
+    late List<_FakeTimer> timers;
+    late List<String> closeMessages;
+    late KuaishouDanmaku danmaku;
+
+    setUpAll(() {
+      final interceptors = core_http.HttpClient.instance.dio.interceptors;
+      final emojiInterceptor =
+          InterceptorsWrapper(onRequest: (options, handler) {
+        if (options.uri.path.endsWith('/emoji/panel')) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            data: '{"data":{}}',
+            statusCode: 200,
+          ));
+        } else {
+          handler.next(options);
+        }
+      });
+      interceptors.add(emojiInterceptor);
+      addTearDown(() => interceptors.remove(emojiInterceptor));
+    });
+
+    setUp(() {
+      closeBarrier = Completer<void>();
+      connections = [];
+      timers = [];
+      closeMessages = [];
+      danmaku = KuaishouDanmaku(
+        connector: (_, __) {
+          final connection = _FakeConnection(
+            closeBarrier: connections.isEmpty ? closeBarrier.future : null,
+          );
+          connections.add(connection);
+          return connection;
+        },
+        socketRetryTimerFactory: (_, callback) {
+          final timer = _FakeTimer(callback);
+          timers.add(timer);
+          return timer;
+        },
+      )..onClose = closeMessages.add;
+    });
+
+    tearDown(() async {
+      if (!closeBarrier.isCompleted) closeBarrier.complete();
+      await danmaku.stop();
+    });
+
+    test('closes the old connection before retrying and rejoining', () async {
+      await danmaku.start(_readyCredentials());
+      final staleConnection = connections.single;
+      staleConnection.controller.add(_serverErrorFrame());
+      await _flushAsync();
+
+      expect(closeMessages.single, contains('房间已关闭'));
+      expect(danmaku.webScoketUtils!.heartBeatTimer, isNull);
+      expect(timers, isEmpty, reason: 'The old socket is still closing');
+
+      closeBarrier.complete();
+      await _flushAsync();
+      expect(staleConnection.closed, isTrue);
+      expect(timers, hasLength(1));
+
+      timers.single.fire();
+      await _flushAsync();
+      expect(connections, hasLength(2));
+      expect(connections.last.closed, isFalse);
+      expect(connections.last.sent, hasLength(1), reason: 'Rejoins the room');
+    });
+
+    test('manual stop while the old socket closes prevents a retry', () async {
+      await danmaku.start(_readyCredentials());
+      connections.single.controller.add(_serverErrorFrame());
+      await _flushAsync();
+
+      await danmaku.stop();
+      closeBarrier.complete();
+      await _flushAsync();
+
+      expect(connections.single.closed, isTrue);
+      expect(timers, isEmpty);
+    });
+
+    test('manual stop cancels a retry scheduled after the error', () async {
+      await danmaku.start(_readyCredentials());
+      connections.single.controller.add(_serverErrorFrame());
+      closeBarrier.complete();
+      await _flushAsync();
+      expect(timers.single.isActive, isTrue);
+
+      await danmaku.stop();
+      expect(timers.single.isActive, isFalse);
+      timers.single.fire();
+      await _flushAsync();
+      expect(connections, hasLength(1));
+    });
+  });
+
   group('kuaishou emoji refresh', () {
     test('移动端词库兜底：未刷新时命中内置映射', () {
       expect(
@@ -612,10 +715,24 @@ KuaishouDanmakuArgs _readyCredentials() {
   );
 }
 
+Uint8List _serverErrorFrame() {
+  final error = (_ProtoWriter()
+        ..writeVarint(1, 4001)
+        ..writeString(2, '房间已关闭'))
+      .takeBytes();
+  return (_ProtoWriter()
+        ..writeVarint(1, 103)
+        ..writeBytes(3, error))
+      .takeBytes();
+}
+
 class _FakeConnection implements WebSocketConnection {
   final StreamController<dynamic> controller = StreamController<dynamic>();
   final List<dynamic> sent = <dynamic>[];
+  final Future<void>? closeBarrier;
   bool closed = false;
+
+  _FakeConnection({this.closeBarrier});
 
   @override
   Future<void> get ready => Future<void>.value();
@@ -628,6 +745,7 @@ class _FakeConnection implements WebSocketConnection {
 
   @override
   Future<void> close() async {
+    await closeBarrier;
     closed = true;
   }
 }
