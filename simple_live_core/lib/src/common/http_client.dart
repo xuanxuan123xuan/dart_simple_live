@@ -57,6 +57,7 @@ class HttpClient {
     Map<String, dynamic>? header,
     CancelToken? cancel,
     CoreCancellation? cancellation,
+    bool redactResponse = false,
     Duration? timeout,
   }) async {
     final binding = _bindCancellation(cancellation, cancel);
@@ -78,6 +79,7 @@ class HttpClient {
         options: Options(
           responseType: ResponseType.plain,
           headers: header,
+          extra: {if (redactResponse) 'redactResponse': true},
         ),
         cancelToken: requestCancel,
       );
