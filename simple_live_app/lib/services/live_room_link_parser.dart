@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class LiveRoomLinkTarget {
@@ -9,11 +10,13 @@ class LiveRoomLinkTarget {
     required this.site,
     required this.roomId,
     this.douyinSecUserId,
+    this.xiaohongshuHostId,
   });
 
   final Site site;
   final String roomId;
   final String? douyinSecUserId;
+  final String? xiaohongshuHostId;
 }
 
 /// Parses supported live-room links without depending on widgets or navigation.
@@ -119,7 +122,11 @@ class LiveRoomLinkParser {
     }
     if (_xiaohongshuHosts.contains(host)) {
       if (!isTrustedXiaohongshuRedirectTarget(extractedUrl)) return null;
-      return _target(Constant.kXiaohongshu, _xiaohongshuRoomId(uri));
+      return _target(
+        Constant.kXiaohongshu,
+        _xiaohongshuRoomId(uri),
+        xiaohongshuHostId: _xiaohongshuHostId(uri),
+      );
     }
     if (_xiaohongshuShortHosts.contains(host)) {
       final location = _locationResolver != null
@@ -134,7 +141,11 @@ class LiveRoomLinkParser {
           !_xiaohongshuHosts.contains(destination.host.toLowerCase())) {
         return null;
       }
-      return _target(Constant.kXiaohongshu, _xiaohongshuRoomId(destination));
+      return _target(
+        Constant.kXiaohongshu,
+        _xiaohongshuRoomId(destination),
+        xiaohongshuHostId: _xiaohongshuHostId(destination),
+      );
     }
     return null;
   }
@@ -157,6 +168,18 @@ class LiveRoomLinkParser {
       return segments[2];
     }
     return '';
+  }
+
+  static String? _xiaohongshuHostId(Uri uri) {
+    final matches = uri.queryParametersAll.entries
+        .where((entry) => entry.key.toLowerCase() == 'host_id')
+        .toList(growable: false);
+    if (matches.length != 1 ||
+        matches.single.key != 'host_id' ||
+        matches.single.value.length != 1) {
+      return null;
+    }
+    return normalizeXiaohongshuHostId(matches.single.value.single);
   }
 
   static bool isTrustedXiaohongshuRedirectTarget(String url) {
@@ -184,6 +207,7 @@ class LiveRoomLinkParser {
     String siteId,
     String roomId, {
     String? douyinSecUserId,
+    String? xiaohongshuHostId,
   }) {
     final normalizedRoomId = roomId.trim();
     if (!_isValidRoomId(siteId, normalizedRoomId)) {
@@ -192,6 +216,9 @@ class LiveRoomLinkParser {
     final site = Sites.allSites[siteId];
     final normalizedDouyinSecUserId =
         siteId == Constant.kDouyin ? douyinSecUserId?.trim() : null;
+    final normalizedXiaohongshuHostId = siteId == Constant.kXiaohongshu
+        ? normalizeXiaohongshuHostId(xiaohongshuHostId)
+        : null;
     return site == null
         ? null
         : LiveRoomLinkTarget(
@@ -201,6 +228,7 @@ class LiveRoomLinkParser {
                     normalizedDouyinSecUserId.isEmpty
                 ? null
                 : normalizedDouyinSecUserId,
+            xiaohongshuHostId: normalizedXiaohongshuHostId,
           );
   }
 

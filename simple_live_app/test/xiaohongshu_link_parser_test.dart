@@ -16,6 +16,15 @@ void main() {
     }
   });
 
+  test('preserves a valid host id from direct links', () async {
+    final parser = LiveRoomLinkParser();
+    final target = await parser.parse(
+      'https://www.xiaohongshu.com/livestream/570493541297105186'
+      '?host_id=5eafa4cc0000000001005613',
+    );
+    expect(target?.xiaohongshuHostId, '5eafa4cc0000000001005613');
+  });
+
   test('resolves a trusted short link to its numeric room', () async {
     final parser = LiveRoomLinkParser(
         locationResolver: (_) async =>
