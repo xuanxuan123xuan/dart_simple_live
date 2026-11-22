@@ -4607,6 +4607,9 @@ class LiveRoomController extends PlayerController
       userName: detail.value?.userName ?? "",
       face: detail.value?.userAvatar ?? "",
       updateTime: DateTime.now(),
+      xiaohongshuHostId: detail.value?.data is XiaohongshuRoomSnapshot
+          ? (detail.value!.data as XiaohongshuRoomSnapshot).hostId
+          : null,
     );
 
     DBService.instance.addOrUpdateHistory(history);
@@ -4626,6 +4629,9 @@ class LiveRoomController extends PlayerController
         userName: detail.value?.userName ?? "",
         face: detail.value?.userAvatar ?? "",
         addTime: DateTime.now(),
+        xiaohongshuHostId: detail.value?.data is XiaohongshuRoomSnapshot
+            ? (detail.value!.data as XiaohongshuRoomSnapshot).hostId
+            : null,
       ),
     );
     followed.value = true;
