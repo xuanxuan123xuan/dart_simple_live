@@ -88,6 +88,15 @@ class XiaohongshuWebSessionService extends GetxService
 
   void receiveDiscovery(dynamic payload) => discoverySession.receive(payload);
 
+  void discoveryHostDetached(int sessionRevision) {
+    if (_closed ||
+        sessionRevision != discoveryRevision.value ||
+        discoveryPageUrl.value == null) {
+      return;
+    }
+    discoverySession.reset().ignore();
+  }
+
   @override
   Future<dynamic> requestDiscovery({
     required String path,
