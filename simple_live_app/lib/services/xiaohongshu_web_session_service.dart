@@ -13,7 +13,10 @@ import 'package:simple_live_core/simple_live_core.dart';
 /// A single, serialized browser session. The widget owns platform controllers;
 /// this service owns request deadlines and never logs cookies or response JSON.
 class XiaohongshuWebSessionService extends GetxService
-    implements XiaohongshuRequestBridge, XiaohongshuSessionLifecycle {
+    implements
+        XiaohongshuRequestBridge,
+        XiaohongshuDiscoveryRequestBridge,
+        XiaohongshuSessionLifecycle {
   XiaohongshuWebSessionService(
       {bool Function()? platformSupported,
       this.requestTimeout = const Duration(seconds: 30)})
@@ -28,6 +31,14 @@ class XiaohongshuWebSessionService extends GetxService
   final revision = 0.obs;
   Future<void> Function(String script)? evaluate;
   Completer<void>? _ready;
+  final discoveryPageUrl = RxnString();
+  final discoveryRevision = 0.obs;
+  Future<void> Function(String script)? evaluateDiscovery;
+  Completer<void>? _discoveryReady;
+  late final discoverySession = XiaohongshuDiscoverySession(
+    openPage: _openDiscoveryPage,
+    requestTimeout: requestTimeout,
+  );
   final _pending = <String, Completer<dynamic>>{};
   final _pendingRooms = <String, String>{};
   final _activeRooms = <String>{};
@@ -38,8 +49,10 @@ class XiaohongshuWebSessionService extends GetxService
 
   @override
   void onInit() {
-    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-        .requestBridge = this;
+    final site =
+        Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;
+    site.requestBridge = this;
+    site.discoveryRequestBridge = this;
     super.onInit();
   }
 
@@ -62,6 +75,55 @@ class XiaohongshuWebSessionService extends GetxService
       return;
     }
     if (_ready?.isCompleted == false) _ready!.complete();
+  }
+
+  void loadedDiscovery({String? url, int? sessionRevision}) {
+    if ((url != null && url != discoveryPageUrl.value) ||
+        (sessionRevision != null &&
+            sessionRevision != discoveryRevision.value)) {
+      return;
+    }
+    if (_discoveryReady?.isCompleted == false) _discoveryReady!.complete();
+  }
+
+  void receiveDiscovery(dynamic payload) => discoverySession.receive(payload);
+
+  @override
+  Future<dynamic> requestDiscovery({
+    required String path,
+    Map<String, dynamic> query = const <String, dynamic>{},
+  }) =>
+      discoverySession.requestDiscovery(path: path, query: query);
+
+  Future<XiaohongshuDiscoveryPage> _openDiscoveryPage(
+      void Function(dynamic) receive) async {
+    if (_closed || !_platformSupported()) {
+      throw CoreError('此设备未提供小红书网页签名能力');
+    }
+    final ready = Completer<void>();
+    _discoveryReady = ready;
+    final currentRevision = ++discoveryRevision.value;
+    evaluateDiscovery = null;
+    discoveryPageUrl.value = XiaohongshuDiscoverySession.pageUrl;
+    return XiaohongshuDiscoveryPage(
+      evaluate: (script) async {
+        await ready.future.timeout(requestTimeout);
+        if (_closed || currentRevision != discoveryRevision.value) {
+          throw CoreCancelledError();
+        }
+        final run = evaluateDiscovery;
+        if (run == null) throw CoreError('此设备无法建立小红书列表网页会话');
+        await run(script);
+      },
+      close: () async {
+        if (currentRevision != discoveryRevision.value) return;
+        discoveryRevision.value++;
+        evaluateDiscovery = null;
+        discoveryPageUrl.value = null;
+        _discoveryReady = null;
+        if (!ready.isCompleted) ready.complete();
+      },
+    );
   }
 
   void receive(dynamic payload) {
@@ -130,6 +192,9 @@ class XiaohongshuWebSessionService extends GetxService
       }
     } catch (_) {}
     if (pageUrl.value != null) await reset();
+    await discoverySession.reset();
+    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
+        .resetDiscoveryPagination();
   }
 
   Future<void> reset() async {
@@ -253,6 +318,7 @@ class XiaohongshuWebSessionService extends GetxService
     _pending.clear();
     _pendingRooms.clear();
     _activeRooms.clear();
+    discoverySession.close().ignore();
     super.onClose();
   }
 }

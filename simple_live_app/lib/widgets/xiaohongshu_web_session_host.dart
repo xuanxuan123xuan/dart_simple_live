@@ -23,8 +23,12 @@ class XiaohongshuWebSessionHost extends StatelessWidget {
     }
     final service = XiaohongshuWebSessionService.instance;
     return Obx(() {
-      final url = service.pageUrl.value;
-      final revision = service.revision.value;
+      final roomUrl = service.pageUrl.value;
+      final discoveryUrl = service.discoveryPageUrl.value;
+      final url = roomUrl ?? discoveryUrl;
+      final revision = roomUrl != null
+          ? service.revision.value
+          : service.discoveryRevision.value;
       if (url == null) return const SizedBox.shrink();
       return ExcludeSemantics(
           child: IgnorePointer(
@@ -53,6 +57,9 @@ class _SessionView extends StatefulWidget {
   final String url;
   final int revision;
   final XiaohongshuWebSessionService service;
+
+  bool get isDiscovery => url == XiaohongshuDiscoverySession.pageUrl;
+
   @override
   State<_SessionView> createState() => _SessionViewState();
 }
@@ -95,8 +102,9 @@ class _SessionViewState extends State<_SessionView> {
         await controller.setJavaScriptMode(ohos.JavaScriptMode.unrestricted);
         await controller.setUserAgent(XiaohongshuSite.defaultUserAgent);
         await controller.addJavaScriptChannel('XiaohongshuBridge',
-            onMessageReceived: (message) =>
-                widget.service.receive(message.message));
+            onMessageReceived: (message) => widget.isDiscovery
+                ? widget.service.receiveDiscovery(message.message)
+                : widget.service.receive(message.message));
         await controller.setNavigationDelegate(ohos.NavigationDelegate(
           onNavigationRequest: (request) =>
               XiaohongshuWebSessionService.isAllowedNavigation(request.url)
@@ -105,13 +113,22 @@ class _SessionViewState extends State<_SessionView> {
           onPageFinished: (_) async {
             await controller.runJavaScript(_blockMedia);
             if (mounted) {
-              widget.service
-                  .loaded(url: widget.url, sessionRevision: widget.revision);
+              if (widget.isDiscovery) {
+                widget.service.loadedDiscovery(
+                    url: widget.url, sessionRevision: widget.revision);
+              } else {
+                widget.service
+                    .loaded(url: widget.url, sessionRevision: widget.revision);
+              }
             }
           },
         ));
         if (!mounted) return;
-        widget.service.evaluate = controller.runJavaScript;
+        if (widget.isDiscovery) {
+          widget.service.evaluateDiscovery = controller.runJavaScript;
+        } else {
+          widget.service.evaluate = controller.runJavaScript;
+        }
         setState(() => _ohosController = controller);
         await controller.loadRequest(Uri.parse(widget.url));
       } else {
@@ -164,12 +181,23 @@ class _SessionViewState extends State<_SessionView> {
               controller.addJavaScriptHandler(
                   handlerName: 'XiaohongshuBridge',
                   callback: (args) {
-                    if (args.isNotEmpty) widget.service.receive(args.first);
+                    if (args.isNotEmpty) {
+                      if (widget.isDiscovery) {
+                        widget.service.receiveDiscovery(args.first);
+                      } else {
+                        widget.service.receive(args.first);
+                      }
+                    }
                     return null;
                   });
-              widget.service.evaluate = (script) async {
+              final run = (String script) async {
                 await controller.evaluateJavascript(source: script);
               };
+              if (widget.isDiscovery) {
+                widget.service.evaluateDiscovery = run;
+              } else {
+                widget.service.evaluate = run;
+              }
             },
             shouldOverrideUrlLoading: (controller, action) async =>
                 XiaohongshuWebSessionService.isAllowedNavigation(
@@ -179,8 +207,13 @@ class _SessionViewState extends State<_SessionView> {
             onLoadStop: (controller, url) async {
               await controller.evaluateJavascript(source: _blockMedia);
               if (mounted) {
-                widget.service
-                    .loaded(url: widget.url, sessionRevision: widget.revision);
+                if (widget.isDiscovery) {
+                  widget.service.loadedDiscovery(
+                      url: widget.url, sessionRevision: widget.revision);
+                } else {
+                  widget.service.loaded(
+                      url: widget.url, sessionRevision: widget.revision);
+                }
               }
             },
           );
