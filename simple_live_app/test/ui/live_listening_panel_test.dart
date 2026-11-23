@@ -5,6 +5,7 @@ import 'package:simple_live_app/modules/live_room/player/live_listening_panel.da
 LiveListeningPanel _panel({
   bool isListening = true,
   bool isChanging = false,
+  bool canToggleMode = true,
   bool isPlaying = true,
   bool isBuffering = false,
   bool isFetching = false,
@@ -22,7 +23,7 @@ LiveListeningPanel _panel({
     title: '一个较长的直播间标题，用于检查窄布局',
     isListening: isListening,
     isChanging: isChanging,
-    canToggleMode: true,
+    canToggleMode: canToggleMode,
     isPlaying: isPlaying,
     isBuffering: isBuffering,
     isFetching: isFetching,
@@ -121,5 +122,20 @@ void main() {
       _host(const Size(800, 500), _panel(isFetching: true)),
     );
     expect(find.text('正在获取播放地址'), findsOneWidget);
+  });
+
+  testWidgets('return-to-video action is disabled when track switching is gated',
+      (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const Size(800, 500),
+        _panel(canToggleMode: false),
+      ),
+    );
+
+    final button = tester.widget<TextButton>(
+      find.byKey(const ValueKey('listening-return-to-video')),
+    );
+    expect(button.onPressed, isNull);
   });
 }
