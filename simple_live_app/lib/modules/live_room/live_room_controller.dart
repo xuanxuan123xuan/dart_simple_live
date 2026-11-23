@@ -845,7 +845,9 @@ class LiveRoomController extends PlayerController
 
   String? get ohosRecordingUnavailableReason {
     if (!Utils.isOhos) return '当前平台不支持鸿蒙录制';
-    if (ohosVideoController is! MpvOhosVideoController) {
+    final controller = ohosVideoController;
+    if (controller == null) return '播放器尚未就绪，暂不能检测录制能力';
+    if (controller is! MpvOhosVideoController) {
       return '当前设备不支持录制：AVPlayer 不提供 Native 录制能力';
     }
     if (listeningMode.value) return '录制前请先恢复视频输出';
@@ -862,7 +864,7 @@ class LiveRoomController extends PlayerController
       ohosRecordingUnavailableReason == null;
 
   Future<RecordingSource> _createRecordingSource(
-    RecordingMode mode,
+    RecordingMode _mode,
     void Function(Object error, StackTrace stack) onError,
   ) async {
     final controller = ohosVideoController;
