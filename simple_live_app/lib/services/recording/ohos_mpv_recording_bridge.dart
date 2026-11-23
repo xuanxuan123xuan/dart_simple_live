@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'recording_native_command_runner.dart';
+import 'recording_models.dart';
 
 enum OhosMpvRecordingState { idle, starting, recording, stopping, failed, released }
 
@@ -96,6 +97,9 @@ class OhosMpvRecordingBridge {
     await initialize();
     return _commands.poll(generation: _generation);
   }
+  Future<RecordingCapabilities> recordingCapabilities() async =>
+      RecordingCapabilities.fromNative(await _commands.capabilities());
+
   Future<Map<String, dynamic>> capabilities() => _commands.capabilities();
 
   void _handleEvent(dynamic event) {
@@ -110,4 +114,37 @@ class OhosMpvRecordingBridge {
   void _report(Object error, StackTrace stack) {
     _onError?.call(error is PlatformException ? OhosMpvRecordingException.from(error) : error, stack);
   }
+}
+
+class OhosMpvRecordingSource
+    implements RecordingSource, RecordingSourceLifetime {
+  OhosMpvRecordingSource({
+    required this.bridge,
+    this.readMediaPosition,
+  });
+
+  final OhosMpvRecordingBridge bridge;
+  final Future<String?> Function()? readMediaPosition;
+
+  @override
+  Future<void> start(String path) => bridge.start(path);
+
+  @override
+  Future<void> stop() => bridge.stop();
+
+  @override
+  Future<Duration> mediaPosition() async {
+    final value = await readMediaPosition?.call();
+    final seconds = double.tryParse(value?.trim() ?? '');
+    if (seconds == null || !seconds.isFinite || seconds < 0) {
+      return Duration.zero;
+    }
+    return Duration(milliseconds: (seconds * 1000).round());
+  }
+
+  @override
+  Future<RecordingTimeline?> timeline() async => null;
+
+  @override
+  Future<void> release() => bridge.release();
 }

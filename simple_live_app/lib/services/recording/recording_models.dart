@@ -36,6 +36,51 @@ enum RecordingErrorCode {
   unknown,
 }
 
+class RecordingCapabilities {
+  const RecordingCapabilities({
+    required this.supported,
+    required this.reason,
+    this.streamRecord = false,
+    this.nativeAbi = false,
+  });
+
+  final bool supported;
+  final String reason;
+  final bool streamRecord;
+  final bool nativeAbi;
+
+  factory RecordingCapabilities.fromNative(Map<String, dynamic> values) {
+    final nativeAbi = values['nativeRecording'] == true ||
+        values['nativeAbi'] == true ||
+        values['recordingAbi'] == true;
+    final streamRecord = values['streamRecord'] == true;
+    if (!nativeAbi) {
+      return RecordingCapabilities(
+        supported: false,
+        reason: values['reason']?.toString().trim().isNotEmpty == true
+            ? values['reason'].toString()
+            : '当前设备不支持录制：鸿蒙 Native 录制组件未提供',
+        streamRecord: streamRecord,
+      );
+    }
+    if (!streamRecord) {
+      return RecordingCapabilities(
+        supported: false,
+        reason: values['reason']?.toString().trim().isNotEmpty == true
+            ? values['reason'].toString()
+            : '当前设备不支持录制：Native 录制未启用',
+        nativeAbi: true,
+      );
+    }
+    return RecordingCapabilities(
+      supported: true,
+      reason: '',
+      streamRecord: true,
+      nativeAbi: true,
+    );
+  }
+}
+
 class RecordingError {
   const RecordingError({
     required this.code,

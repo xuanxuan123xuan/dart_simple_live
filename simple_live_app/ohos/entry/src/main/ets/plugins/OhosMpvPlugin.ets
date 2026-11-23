@@ -148,24 +148,13 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         this.recordingGeneration = call.argument('generation') as number;
         this.recordingActive = false;
         this.recordingPath = '';
-        result.success({'generation': this.recordingGeneration, 'streamRecord': true});
+        result.success({'generation': this.recordingGeneration,
+          'streamRecord': false, 'nativeRecording': false,
+          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'recordingStartJob':
-        if (this.recordingActive) {
-          result.error('recording_busy', 'Recording is already active.', null);
-          break;
-        }
-        const recordingPath = call.argument('path') as string;
-        const recordingGeneration = call.argument('generation') as number;
-        mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
-          .then(() => {
-            this.recordingActive = true;
-            this.recordingGeneration = recordingGeneration;
-            this.recordingPath = recordingPath;
-            result.success({'path': recordingPath, 'generation': recordingGeneration});
-          })
-          .catch((error: Error) =>
-            result.error('mpv_recording_failed', String(error), null));
+        result.error('recording_unsupported',
+          '当前设备不支持录制：鸿蒙 Native 录制组件未提供', null);
         break;
       case 'recordingCancelJob':
         if (!this.recordingActive) {
@@ -196,8 +185,10 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         });
         break;
       case 'getRecordingCapabilities':
-        result.success({'streamRecord': true, 'mkvMuxer': false,
-          'recordingTimeline': false, 'recordingArguments': false});
+        result.success({'streamRecord': false, 'nativeRecording': false,
+          'mkvMuxer': false, 'recordingTimeline': false,
+          'recordingArguments': false,
+          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'verifyRecordingTimeline':
         result.success({'supported': false, 'confirmed': false});
