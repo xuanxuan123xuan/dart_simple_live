@@ -25,10 +25,10 @@ class XiaohongshuWebSessionHost extends StatelessWidget {
     return Obx(() {
       final roomUrl = service.pageUrl.value;
       final discoveryUrl = service.discoveryPageUrl.value;
-      final url = roomUrl ?? discoveryUrl;
-      final revision = roomUrl != null
-          ? service.revision.value
-          : service.discoveryRevision.value;
+      final url = discoveryUrl ?? roomUrl;
+      final revision = discoveryUrl != null
+          ? service.discoveryRevision.value
+          : service.revision.value;
       if (url == null) return const SizedBox.shrink();
       return ExcludeSemantics(
           child: IgnorePointer(
