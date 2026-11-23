@@ -969,6 +969,15 @@ class MpvOhosVideoController extends VideoPlayerController {
     await _setProperty('volume', (clamped * 100).toStringAsFixed(1));
   }
 
+  /// Enables or disables only the native video track.
+  ///
+  /// mpv keeps the audio clock running when `vid=no`, which is the required
+  /// listening-mode behavior. This must never be implemented with [pause].
+  Future<void> setVideoEnabled(bool enabled) async {
+    if (_mpvDisposed) return;
+    await _setProperty('vid', enabled ? 'auto' : 'no');
+  }
+
   @override
   Future<void> setPlaybackSpeed(double speed) async {
     if (_mpvDisposed) return;
