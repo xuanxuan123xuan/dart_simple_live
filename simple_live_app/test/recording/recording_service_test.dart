@@ -1,0 +1,77 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_live_app/services/recording/recording_backend.dart';
+import 'package:simple_live_app/services/recording/recording_models.dart';
+import 'package:simple_live_app/services/recording/recording_service.dart';
+
+class _Source implements RecordingSource {
+  const _Source();
+  @override
+  Future<void> start(String path) => File(path).writeAsBytes([1, 2, 3]);
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<Duration> mediaPosition() async => const Duration(seconds: 1);
+  @override
+  Future<RecordingTimeline?> timeline() async => const RecordingTimeline(
+        mediaStart: Duration.zero,
+        confirmed: true,
+      );
+}
+
+class _Backend implements RecordingBackend {
+  const _Backend();
+  @override
+  Future<RecordingMediaInfo> probe(String path) async =>
+      const RecordingMediaInfo(
+        duration: Duration(seconds: 1),
+        width: 16,
+        height: 16,
+        videoCodec: 'h264',
+        audioCodec: 'aac',
+      );
+  @override
+  Future<void> remux(String input, String output,
+      {Duration? duration, Duration start = Duration.zero}) async {
+    await File(input).copy(output);
+  }
+  @override
+  Future<void> transcode(String input, String output) => remux(input, output);
+  @override
+  Future<void> burn(RecordingSession session, String output,
+      bool Function() cancelled,
+      {void Function(double progress)? onProgress}) async {
+    await remux(session.rawPath, output);
+    onProgress?.call(1);
+  }
+  @override
+  Future<void> cancel() async {}
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('service persists a session and serializes file actions', () async {
+    final root = await Directory.systemTemp.createTemp('simple-live-recording-');
+    final service = RecordingService(backend: const _Backend());
+    addTearDown(() async {
+      await service.shutdown();
+      await root.delete(recursive: true);
+    });
+    await service.initialize(root.path);
+    await service.start(const RecordingStartRequest(
+      roomId: 'room',
+      roomTitle: '测试房间',
+      platform: 'test',
+      mode: RecordingMode.videoOnly,
+      source: _Source(),
+    ));
+    final id = service.activeSession!.id;
+    await service.stop();
+    expect(service.sessions.single.id, id);
+    expect(await File(service.sessions.single.rawPath).exists(), isTrue);
+    await service.withSessionFiles(id, (session) async {
+      expect(session.id, id);
+    });
+  });
+}
