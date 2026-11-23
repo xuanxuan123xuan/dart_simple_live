@@ -3,12 +3,13 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('mine page exposes the seven agreed first-level entries', () {
+  test('mine page exposes the agreed first-level entries', () {
     final mine = File('lib/modules/mine/mine_page.dart').readAsStringSync();
 
     for (final label in <String>[
       'Simple Live',
       '观看记录',
+      '录制文件',
       '账号管理',
       '数据与同步',
       '清理缓存',
