@@ -6,7 +6,7 @@ abstract interface class RecordingNativeCommandRunner {
   Future<void> stop({required int generation});
   Future<void> release({required int generation});
   Future<Map<String, dynamic>> poll({required int generation});
-  Future<Map<String, dynamic>> capabilities();
+  Future<Map<String, dynamic>> capabilities({required int generation});
 }
 
 class MethodChannelRecordingNativeCommandRunner
@@ -44,8 +44,12 @@ class MethodChannelRecordingNativeCommandRunner
         return _map(value);
       });
   @override
-  Future<Map<String, dynamic>> capabilities() => _enqueue(() async {
-        final value = await _channel.invokeMethod<Object?>('getRecordingCapabilities');
+  Future<Map<String, dynamic>> capabilities({required int generation}) =>
+      _enqueue(() async {
+        final value = await _channel.invokeMethod<Object?>(
+          'getRecordingCapabilities',
+          {'generation': generation},
+        );
         return _map(value);
       });
 

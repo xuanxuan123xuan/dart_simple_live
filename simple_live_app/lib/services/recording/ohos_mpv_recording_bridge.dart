@@ -98,16 +98,36 @@ class OhosMpvRecordingBridge {
     return _commands.poll(generation: _generation);
   }
   Future<RecordingCapabilities> recordingCapabilities() async =>
-      RecordingCapabilities.fromNative(await _commands.capabilities());
+      RecordingCapabilities.fromNative(
+        await _commands.capabilities(generation: _generation),
+      );
 
-  Future<Map<String, dynamic>> capabilities() => _commands.capabilities();
+  Future<Map<String, dynamic>> capabilities() =>
+      _commands.capabilities(generation: _generation);
 
   void _handleEvent(dynamic event) {
     if (event is! Map) return;
     final generation = event['gen'];
-    if (generation is int && generation != _generation) return;
-    if (event['kind'] == 'recording' && event['name'] == 'recording-error') {
-      _report(OhosMpvRecordingException('native_recording_failed', event['text']?.toString() ?? 'native recording failed'), StackTrace.current);
+    if (generation is! int || generation != _generation) return;
+    final kind = event['kind'];
+    final name = event['name'];
+    if (kind == 'recording' &&
+        (name == 'recording-error' || name == 'nativeRecordingError')) {
+      final category = event['category']?.toString();
+      final nativeCode = event['code'];
+      final text = event['text']?.toString().trim();
+      final details = <String>[
+        if (category != null && category.isNotEmpty) category,
+        if (nativeCode is int) 'code=$nativeCode',
+        if (text != null && text.isNotEmpty) text,
+      ];
+      _report(
+        OhosMpvRecordingException(
+          'native_recording_failed',
+          details.isEmpty ? 'native recording failed' : details.join(': '),
+        ),
+        StackTrace.current,
+      );
       if (_state != OhosMpvRecordingState.released) _state = OhosMpvRecordingState.failed;
     }
   }

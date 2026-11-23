@@ -153,7 +153,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'recordingStartJob':
-        result.error('recording_unsupported',
+        result.error('recording_unavailable',
           '当前设备不支持录制：鸿蒙 Native 录制组件未提供', null);
         break;
       case 'recordingCancelJob':
@@ -161,13 +161,8 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           result.success(null);
           break;
         }
-        mpvNapi.setPropertyString('stream-record', '', call.argument('generation') as number)
-          .then(() => {
-            this.recordingActive = false;
-            this.recordingPath = '';
-            result.success(null);
-          })
-          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
+        result.error('recording_unavailable',
+          '当前设备不支持录制：鸿蒙 Native 录制组件未提供', null);
         break;
       case 'recordingReleaseJob':
         if (this.recordingActive) {
@@ -188,6 +183,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         result.success({'streamRecord': false, 'nativeRecording': false,
           'mkvMuxer': false, 'recordingTimeline': false,
           'recordingArguments': false,
+          'code': 'recording_unavailable',
           'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'verifyRecordingTimeline':
