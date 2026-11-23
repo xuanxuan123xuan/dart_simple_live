@@ -3,10 +3,11 @@
 ## 文档状态
 
 - 审计分支：harmonyos
-- 审计提交：a6d73ece
+- 初始审计提交：a6d73ece
+- 复检 HEAD：29513eb0
 - 真实 HAP：/Users/xuan/Downloads/SimpleLive_26.4.3.hap
 - HAP SHA-256：84311b2be02cd3dcf80505af00ba46d34bedffeb46177e969081255d126d115b
-- 当前文档状态：已完成审计，修复尚未开始
+- 当前文档状态：已完成初始审计和复检，源码修复仍需完成 HAP 对齐
 - 本次审计不修改源码，不合并 dev，不创建 PR，不 push
 
 用户已有的版本号修改必须保留：
@@ -14,6 +15,211 @@
 - simple_live_app/lib/generated/app_version.g.dart
 - simple_live_app/ohos/AppScope/app.json5
 - simple_live_app/pubspec.yaml
+
+## 2026-11-24 最终收口复核
+
+### 最终提交和工作树
+
+- 最终 HEAD：`7c75be50`，提交信息为 `fix(ohos): label unavailable recording capabilities`。
+- 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`。
+- Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`。
+- 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
+- 源码清理提交：`7c3973e0`、`cbcd29cd`。
+- 所有上述提交均已在 `harmonyos` 的祖先链中。当前未提交的源码改动只有三个用户版本号文件，审计文档由本次单独提交。
+- 已检查无冲突标记，`mpv_ohos_controller.dart` 中录制桥字段和初始化方法仅保留一份。
+
+### 最终业务接线
+
+- `LiveRoomController` 在构造时创建 `LiveRoomRecordingCoordinator`，并在 `closePlayerResources`、`onClose` 中停止和关闭录制协调器。
+- `RecordingsPage` 已通过 `RoutePath.kRecordings` 注册到 `app_pages.dart`。
+- 应用退出流程 `_closeAppGracefully` 已调用 `RecordingService.instance.shutdown`。
+- 听播和录制互斥。听播入口检查 `listeningPlaybackAvailable`，录制能力检测检查 `recordingCoordinator.requested` 和 `listeningMode`，来源切换由 `LiveListeningSession` 串行化。
+- AVPlayer 实现 `AvPlayerListeningPlayer.supportsVideoTrackSwitch == false`，入口和切换操作会被禁用。
+- libmpv 实现 `MpvListeningPlayer`，调用 `MpvOhosVideoController.setVideoEnabled`。当前直播间默认构建入口仍是 `OhosVideoPlayer`，因此听播只对真实挂接的 libmpv 控制器开放。
+- 后台播放由 `PlayerController.attachOhosVideoController` 把实际控制器交给 `BackgroundPlaybackService`，再连接 OHOS AVSession、后台任务和 WantAgent。
+- PIP 通过 `PipSurfaceRegistry` 和 `OhosMpvPlugin` 的 `PipPlaybackTarget` 管理输出曲面。源码已完成注册表接线，但默认直播入口是 AVPlayer，PIP 与默认播放器的曲面一致性仍需真机验证。
+
+### 听播和录制状态
+
+- 听播源码状态：已完成。AVPlayer 路径明确不可用，libmpv 路径具备视频轨道开关，入口已按能力门控。
+- 录制 Dart 业务层、状态机、路由、协调器和错误门控：已完成。
+- Native 录制真实可用性：不可用。当前 ArkTS 录制协议 fail-closed，`getRecordingCapabilities` 返回 `recording_unavailable`，C++ 播放桥没有真实录制实现。
+- 当前 `OhosRecordingBackend` 只负责已有录制文件的探测、复制和导出，不提供 FFmpeg 编码。
+
+### 验证结果
+
+- `flutter analyze`：失败。Flutter 分析服务器输出截断的 LSP JSON，退出码 255，错误为 `FormatException: Unexpected end of input`。
+- `flutter test test/playback test/recording`：通过，24 项测试全部通过。
+- `flutter test test/ui/live_listening_panel_test.dart test/ui/live_room_entry_gate_test.dart`：通过，6 项测试全部通过。
+- `flutter test test/playback test/ui test/recording`：35 项通过，`test/ui/category_detail_navigation_test.dart` 因既有的 `Constant` getter 缺失编译失败，涉及 `home_list_view.dart`、`search_aggregate_view.dart` 和 `search_list_view.dart`。
+- `git diff --check`：仅报告三个用户版本号文件原有的 CRLF 尾随空白，未修改这些文件。
+
+### HAP 复检和阻塞
+
+- 当前标准 Flutter CLI 不包含 OHOS 的 `build hap` 子命令，按最终源码重新构建时 `flutter build hap --release --target-platform ohos-arm64 --no-codesign` 直接失败，提示不支持 `--release`，帮助信息也没有 `hap` 子命令。因此没有产生可归属最终 HEAD 的新 HAP。
+- 构建目录中的 `simple-live-26.4.4-44ebf0c-arm64-release-unsigned.hap` 时间为 2026-11-21，早于本次最终提交，且其 `module.json` 是 26.4.4。该旧产物不含 `libmpv.so`、`libmpv_napi.so` 和录制字符串，不能代表最终 `harmonyos` HEAD。
+- 真实 HAP `/Users/xuan/Downloads/SimpleLive_26.4.3.hap` 的版本为 26.4.3+26403，包含 `libmpv.so`、`libmpv_napi.so`。`libmpv_napi.so` 的 `RPATH` 为 `$ORIGIN`，依赖播放器、NAPI、窗口、日志和 C++ 运行库，只导出 `RegisterMpvNapiModule`。字符串中存在录制方法名和 `libsimplelive_recording.so` 可选加载痕迹，但包内没有 `libsimplelive_recording.so`、独立 FFmpeg 或 FFprobe。
+- 因为没有最终 HEAD 的新 HAP，未完成最终设备安装、真实录制、PIP 曲面一致性、后台播放系统行为和最终 Native ABI 验证。旧 HAP 不能推断这些行为。
+
+### 阶段状态
+
+| 阶段 | 状态 | 说明 |
+|---|---|---|
+| A 依赖最少 | 已完成 | 纯 Dart 听播、录制模型、诊断和相关测试已通过。 |
+| B 原生桥 | 阻塞 | 协议和能力门控已完成，真实 Native 录制库和最终 HAP 尚不可验证。 |
+| C 播放器 | 阻塞 | AVPlayer/libmpv 能力门控已完成，PIP 与默认播放器曲面及设备行为待验证。 |
+| D 直播间控制器 | 已完成 | 协调器、互斥、房间退出和应用退出清理已接线。 |
+| E UI | 已完成 | 听播面板、录制页面和路由已接线，录制不可用状态有明确反馈。 |
+
+### 剩余阻塞项
+
+1. 为最终 HEAD 提供可用的 Flutter OHOS、Hvigor、HarmonyOS SDK 和 JDK 构建链，重新生成 HAP。
+2. 提供并验证 `libsimplelive_recording.so` 及其 ABI，完成真实 Native 录制编码、轮询、取消、释放和时间轴校验。
+3. 在真实设备验证 libmpv 听播、AVPlayer 禁用、PIP 输出曲面、后台播放、线路切换和退出生命周期。
+4. 修复已有 UI 测试中的 `Constant` getter 编译问题，再运行完整测试命令。
+
+当前可以进入源码审查和模拟器级回归，不能进入真实设备最终验收。
+
+## 复检更新
+
+复检时间：2026-11-23。复检快照为 HEAD 29513eb0，较初始审计提交 a6d73ece 新增 35 个提交。真实 HAP 文件和 SHA-256 未变化，仍为 26.4.3 包。后续其他对话如果继续提交，应重新运行本节命令并更新快照哈希。
+
+本节优先于下面初始审计中的“缺失”结论。下面的旧结论保留作为差异基线。
+
+### 当前源码已经新增的听播能力
+
+当前源码已包含：
+
+- simple_live_app/lib/modules/live_room/player/live_listening_session.dart
+- simple_live_app/lib/modules/live_room/player/live_listening_panel.dart
+- simple_live_app/lib/modules/live_room/player/ohos_listening_player.dart
+- simple_live_app/lib/modules/live_room/player/player_controller.dart
+- simple_live_app/lib/modules/live_room/live_room_page.dart
+- simple_live_app/lib/modules/live_room/live_room_controller.dart
+
+相关提交包括：
+
+- 75d09d91
+- 2c8778b4
+- 318fe179
+- fb1b80cf
+
+当前依赖关系已经变为：
+
+    PlayerController
+      -> LiveListeningSession
+      -> OhosListeningPlayer
+      -> MpvOhosVideoController.setVideoEnabled
+
+AvPlayerListeningPlayer 在 simple_live_app/lib/modules/live_room/player/ohos_listening_player.dart 中明确报告不支持视频轨道切换。普通 OhosVideoPlayer 路径不能直接提供听播，libmpv 路径才具备 setVideoEnabled 能力。
+
+因此听播不再属于“源码缺失”，当前状态是“源码已具备，AVPlayer 默认入口仍不具备，libmpv 入口需要运行验证”。
+
+### 当前源码已经新增的录制业务层和 UI
+
+当前源码已包含：
+
+- simple_live_app/lib/services/recording/recording_models.dart
+- simple_live_app/lib/services/recording/recording_service.dart
+- simple_live_app/lib/services/recording/recording_backend.dart
+- simple_live_app/lib/services/recording/recording_mpv_bridge.dart
+- simple_live_app/lib/services/recording/recording_native_command_runner.dart
+- simple_live_app/lib/services/recording/ohos_mpv_recording_bridge.dart
+- simple_live_app/lib/services/recording/mpv_recording_source.dart
+- simple_live_app/lib/services/recording/recording_diagnostics.dart
+- simple_live_app/lib/services/recording/recording_viewport.dart
+- simple_live_app/lib/modules/recordings/recordings_page.dart
+- simple_live_app/lib/modules/recordings/recording_player_page.dart
+- simple_live_app/lib/modules/recordings/recording_session_tile.dart
+- simple_live_app/lib/modules/recordings/recording_menu_tile.dart
+- simple_live_app/lib/modules/recordings/recording_preferences.dart
+- simple_live_app/lib/modules/live_room/live_room_recording_coordinator.dart
+
+当前 RecordingService 默认使用 OhosRecordingBackend。该后端在 simple_live_app/lib/services/recording/recording_backend.dart 中只执行本地文件探测、复制和导出，不包含 FFmpeg 编码。
+
+当前直播间实际控制器仍然使用：
+
+- simple_live_app/lib/modules/live_room/live_room_controller.dart
+- simple_live_app/lib/services/recording/live_stream_recording.dart
+- simple_live_app/lib/services/recording/ohos_recording_directory.dart
+
+复检未发现 LiveRoomRecordingCoordinator 被 live_room_controller.dart、live_room_page.dart 或 routes/app_pages.dart 接入。复检也未发现 RecordingsPage 或 kRecordings 路由注册。因此录制服务和录制 UI 已进入源码，但直播间录制主路径和应用路由仍未完成接线。
+
+### 当前源码已经新增的 Native 录制方法协议
+
+simple_live_app/ohos/entry/src/main/ets/plugins/OhosMpvPlugin.ets 当前处理：
+
+- recordingInit
+- recordingStartJob
+- recordingCancelJob
+- recordingReleaseJob
+- recordingPollJob
+- getRecordingCapabilities
+- verifyRecordingTimeline
+
+simple_live_app/lib/services/recording/recording_native_command_runner.dart 当前通过 simple_live/ohos_mpv 调用上述方法。
+
+当前 OhosMpvPlugin 的 recordingStartJob 实现是调用：
+
+    mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
+
+当前 getRecordingCapabilities 返回：
+
+- streamRecord：true
+- mkvMuxer：false
+- recordingTimeline：false
+- recordingArguments：false
+
+复检 simple_live_app/ohos/entry/src/main/cpp/mpv_napi.cpp 未发现 recordingStartJob、sl_recording_run、libsimplelive_recording.so、dlopen 或 dlsym。当前 Native C++ 仍只提供普通 mpv 播放桥，录制方法是 ArkTS 层对 stream-record 属性的协议封装。
+
+因此当前录制状态应标记为：
+
+- Dart 业务层：已具备
+- ArkTS MethodChannel 协议：已具备
+- Native C++ 录制实现：未具备
+- HAP 真实录制 ABI：HAP 中有字符串和错误协议，但当前源码未复现
+
+### 当前源码中的复检阻塞项
+
+simple_live_app/lib/modules/live_room/player/mpv_ohos_controller.dart 当前出现重复的 _recordingBridge 字段和重复的 initializeRecordingBridge 方法声明。复检位置包括约第 103-104 行和第 172-221 行。该问题需要在后续代码修复中先消除，才能判断录制桥是否可以通过编译。
+
+### 当前源码与真实 HAP 的新差异
+
+真实 HAP AOT 仍包含：
+
+- OhosMpvRecordingBridge
+- OhosControllerRecordingBridge
+- OhosRecordingFFmpeg
+- RecordingNativeCommandRunner
+- package:simple_live_app/services/recording/recording_ffmpeg.dartr
+- recordingStartJob
+- recordingCancelJob
+- verifyRecordingTimeline
+
+当前源码包含 OhosMpvRecordingBridge 和 RecordingNativeCommandRunner，但没有：
+
+- OhosControllerRecordingBridge
+- OhosRecordingFFmpeg
+- recording_ffmpeg.dart
+- 真实 Native C++ 录制实现
+
+这说明当前源码已经从“完全缺失”推进到“协议和 Dart 适配层已存在”，但仍未达到真实 HAP 的录制实现级别。
+
+### 复检后的分类修正
+
+| 功能 | 复检后的状态 |
+|---|---|
+| LiveListeningSession | 当前源码已具备，AVPlayer 路径不支持，libmpv 路径待验证 |
+| LiveListeningPanel | 当前源码已具备，直播间页面已引用 |
+| RecordingSession / RecordingService | 当前源码已具备，实际直播间协调器未接入 |
+| RecordingPlayerPage / RecordingsPage | 当前源码已具备，路由和主入口未发现接线 |
+| RecordingNativeCommandRunner | 当前源码已具备 MethodChannel 适配 |
+| OhosMpvRecordingBridge | 当前源码已具备 Dart 状态机 |
+| OhosControllerRecordingBridge | 当前源码缺失，HAP 有对应字符串 |
+| OhosRecordingFFmpeg | 当前源码缺失，HAP 有对应字符串 |
+| recordingStartJob 等 ArkTS 方法 | 当前源码已具备协议外壳 |
+| recordingStartJob 等 Native C++ 实现 | 当前源码缺失 |
+| 小红书发现和签名 WebView | 当前源码和 HAP 均已具备 |
 
 ## 2026-11-24 Native 录制桥复检
 
@@ -40,6 +246,7 @@ HAP 字符串能确认的方法名包括 `recordingStartJob`、`recordingCancelJ
 事件桥只接受 `kind=recording` 且 `name=recording-error` 或 `nativeRecordingError` 的事件，并要求 `gen` 精确匹配当前播放器 generation。错误解析保留 `category`、`code` 和 `text`，过期或缺失 generation 的事件会被忽略。当前 C++ 播放桥没有产生录制事件，也没有录制方法、命令类型或 NAPI 导出。
 
 阻塞证据是 HAP 包内缺少 `libsimplelive_recording.so`，而源码也没有 HAP 中可见的 `dlopen`/`dlsym` 包装和 ABI 函数签名。基于现有证据不能安全恢复 FFmpeg、MKV、Native 时间轴校验或真实部分媒体写入逻辑，因此本阶段保留最小安全协议并返回 unsupported。
+
 
 ## 一、审计证据
 
