@@ -18,6 +18,21 @@ void main() {
       expect(writes, isEmpty);
     });
 
+    test('rejects listening while recording owns the player', () async {
+      final writes = <bool>[];
+      var recordingBusy = true;
+      final session = LiveListeningSession(
+        writeVideoEnabled: (enabled) async => writes.add(enabled),
+        canChange: () => !recordingBusy,
+      );
+
+      expect(await session.setListening(true), isFalse);
+      expect(writes, isEmpty);
+      recordingBusy = false;
+      expect(await session.setListening(true), isTrue);
+      expect(writes, [false]);
+    });
+
     test('listening toggles video independently of paused playback', () async {
       final writes = <bool>[];
       var playbackPaused = true;

@@ -1,9 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/recordings/recording_session_tile.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 
 void main() {
+  test('recordings page is registered in the application routes', () {
+    final routePath = File('lib/routes/route_path.dart').readAsStringSync();
+    final pages = File('lib/routes/app_pages.dart').readAsStringSync();
+
+    expect(routePath, contains('kRecordings'));
+    expect(pages, contains('RoutePath.kRecordings'));
+    expect(pages, contains('RecordingsPage'));
+  });
+
   testWidgets('recording tile exposes export action', (tester) async {
     final session = RecordingSession(
       id: 'session',

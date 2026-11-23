@@ -44,4 +44,18 @@ void main() {
     await bridge.release();
     expect(runner.calls.last, 'release:7');
   });
+
+  test('does not treat stream-record without a native ABI as supported',
+      () async {
+    final bridge = OhosMpvRecordingBridge(
+      generation: 8,
+      commands: _Runner(),
+      events: const Stream.empty(),
+    );
+
+    final capabilities = await bridge.recordingCapabilities();
+
+    expect(capabilities.supported, isFalse);
+    expect(capabilities.reason, contains('Native'));
+  });
 }

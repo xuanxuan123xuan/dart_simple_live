@@ -5,12 +5,16 @@ import 'package:simple_live_app/services/recording/recording_backend.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 import 'package:simple_live_app/services/recording/recording_service.dart';
 
-class _Source implements RecordingSource {
+class _Source implements RecordingSource, RecordingSourceLifetime {
   const _Source();
+  static var stopCalls = 0;
+  static var releaseCalls = 0;
   @override
   Future<void> start(String path) => File(path).writeAsBytes([1, 2, 3]);
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async {
+    stopCalls++;
+  }
   @override
   Future<Duration> mediaPosition() async => const Duration(seconds: 1);
   @override
@@ -18,6 +22,11 @@ class _Source implements RecordingSource {
         mediaStart: Duration.zero,
         confirmed: true,
       );
+
+  @override
+  Future<void> release() async {
+    releaseCalls++;
+  }
 }
 
 class _Backend implements RecordingBackend {
@@ -52,6 +61,8 @@ class _Backend implements RecordingBackend {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test('service persists a session and serializes file actions', () async {
+    _Source.stopCalls = 0;
+    _Source.releaseCalls = 0;
     final root = await Directory.systemTemp.createTemp('simple-live-recording-');
     final service = RecordingService(backend: const _Backend());
     addTearDown(() async {
@@ -77,6 +88,8 @@ void main() {
     }
     expect(service.sessions.single.id, id);
     expect(await File(service.sessions.single.rawPath).exists(), isTrue);
+    expect(_Source.stopCalls, 1);
+    expect(_Source.releaseCalls, 1);
     await service.withSessionFiles(id, (session) async {
       expect(session.id, id);
     });
