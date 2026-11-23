@@ -145,8 +145,16 @@ mixin PlayerMixin {
         player.isInitialized;
   }
 
+  bool get listeningRecordingBusy => false;
+
   bool get canToggleListeningMode =>
-      listeningPlaybackAvailable && !listeningModeChanging.value;
+      listeningPlaybackAvailable &&
+      !listeningModeChanging.value &&
+      !listeningRecordingBusy;
+
+  Future<void> prepareListeningPlayback() async {}
+
+  void onListeningModeChanged() {}
 
   bool get videoPresentationEnabled =>
       !listeningMode.value && !listeningModeChanging.value;
@@ -162,11 +170,13 @@ mixin PlayerMixin {
           }
           await player.setVideoEnabled(enabled);
         },
-        canChange: () => listeningPlaybackAvailable,
+        canChange: () => listeningPlaybackAvailable && !listeningRecordingBusy,
+        prepareToListen: prepareListeningPlayback,
         onChanged: () {
           listeningMode.value = _listeningSession!.listening;
           listeningModeChanging.value = _listeningSession!.changing;
           _setKeepScreenAwake(_ohosListeningPlayer?.isPlaying ?? false);
+          onListeningModeChanged();
         },
       );
 
