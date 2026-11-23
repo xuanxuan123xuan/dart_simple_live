@@ -23,7 +23,7 @@ abstract interface class OhosListeningPlayer {
   bool get isBuffering;
 
   /// Whether [setVideoEnabled] can change the native video track.
-  bool get supportsVideoTrackSwitch;
+  bool get supportsVideoTrackSwitch => true;
 }
 
 /// Adapter for the HarmonyOS AVPlayer-backed [VideoPlayerController].
