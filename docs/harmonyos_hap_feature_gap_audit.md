@@ -15,6 +15,32 @@
 - simple_live_app/ohos/AppScope/app.json5
 - simple_live_app/pubspec.yaml
 
+## 2026-11-24 Native 录制桥复检
+
+本次复检重新执行了 HAP 的 `unzip`、`strings`、`objdump -p` 和 `objdump -T`。HAP 中仍只有 `libmpv.so`、`libmpv_napi.so` 等播放器库，没有 `libsimplelive_recording.so`、独立 FFmpeg 或 FFprobe 库。`module.json` 没有录制库依赖。
+
+`libmpv_napi.so` 的动态依赖只有播放器、NAPI、窗口、日志和 C++ 运行库。动态符号表只确认 `RegisterMpvNapiModule` 对外导出，未导出 `sl_recording_run`、`sl_recording_free` 或其他录制 ABI 符号。库的导入表和字符串同时出现 `dlopen`、`dlsym`、`dlclose`、`libsimplelive_recording.so`、`sl_recording_abi`、`sl_recording_run` 和 `sl_recording_free`。这能确认 HAP 的 `libmpv_napi.so` 内置了可选外部录制库加载包装，不能确认外部库在设备上的实现、ABI 版本或函数签名。
+
+HAP 字符串能确认的方法名包括 `recordingStartJob`、`recordingCancelJob`、`recordingPollJob`、`recordingReleaseJob`、`getRecordingCapabilities` 和 `verifyRecordingTimeline`。HAP 没有确认 `recordingInit` 的 Native 方法字符串。错误和状态字符串包括 `recording_unavailable`、`recording_missing`、`recording_busy`、`Recording output could not be opened`、`Recording worker limit reached` 和 `Native recording write failed; partial media retained`。这些字符串足以约束错误分类和部分媒体保留语义，不能恢复完整录制实现。
+
+当前源码的对应关系如下：
+
+| 能力 | Dart | ArkTS | C++ |
+|---|---|---|---|
+| 初始化 | `RecordingNativeCommandRunner.initialize` -> `recordingInit` | `OhosMpvPlugin` fail-closed 占位 | 未实现 |
+| 开始 | `start` -> `recordingStartJob`，带 `path`、`generation` | 返回 `recording_unavailable` | 未实现 |
+| 取消 | `stop` -> `recordingCancelJob`，带 `generation` | 空闲时幂等成功，活动时返回 `recording_unavailable` | 未实现 |
+| 轮询 | `poll` -> `recordingPollJob`，带 `generation` | 返回本地占位状态 | 未实现 |
+| 释放 | `release` -> `recordingReleaseJob`，带 `generation` | 活动时返回 `recording_busy` | 未实现 |
+| 能力 | `capabilities` -> `getRecordingCapabilities`，带 `generation` | 返回所有录制能力 false 和 `recording_unavailable` | 未实现 |
+| 时间轴 | 当前 Dart/C++ 无映射 | `verifyRecordingTimeline` 仅有 unsupported 占位 | 未实现 |
+
+当前 `OhosMpvPlugin` 不再把 `stream-record` 属性作为录制启动后端。录制启动始终 fail-closed，能力检测同时要求 `nativeRecording` 和 `streamRecord`，因此当前结果为 unsupported。`OhosRecordingBackend` 仍只负责已存在文件的探测、复制和导出，不能描述为真实录制编码后端。
+
+事件桥只接受 `kind=recording` 且 `name=recording-error` 或 `nativeRecordingError` 的事件，并要求 `gen` 精确匹配当前播放器 generation。错误解析保留 `category`、`code` 和 `text`，过期或缺失 generation 的事件会被忽略。当前 C++ 播放桥没有产生录制事件，也没有录制方法、命令类型或 NAPI 导出。
+
+阻塞证据是 HAP 包内缺少 `libsimplelive_recording.so`，而源码也没有 HAP 中可见的 `dlopen`/`dlsym` 包装和 ABI 函数签名。基于现有证据不能安全恢复 FFmpeg、MKV、Native 时间轴校验或真实部分媒体写入逻辑，因此本阶段保留最小安全协议并返回 unsupported。
+
 ## 一、审计证据
 
 本次使用了以下本地工具：
