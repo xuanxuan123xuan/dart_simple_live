@@ -12,7 +12,7 @@ import 'package:simple_live_app/services/recording/recording_service.dart';
 /// The coordinator deliberately accepts the source through an interface. The
 /// HarmonyOS MPV adapter can be supplied later without coupling this binding
 /// to [live_room_controller.dart] or to a particular native player package.
-typedef RecordingSourceFactory = RecordingSource Function(
+typedef RecordingSourceFactory = FutureOr<RecordingSource> Function(
     RecordingMode mode, void Function(Object error, StackTrace stack));
 
 /// Room-independent recording binding used by the More menu.
@@ -91,7 +91,7 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
       if (directory == null || _disposed || !canRecord()) return;
       await _service.initialize(directory.path);
       await rememberRecordingDirectory(directory);
-      final source = factory(mode, (error, stack) {
+      final source = await factory(mode, (error, stack) {
         RecordingDiagnostics.instance.write('ui.source.error',
             error: error, stackTrace: stack);
         if (active) {

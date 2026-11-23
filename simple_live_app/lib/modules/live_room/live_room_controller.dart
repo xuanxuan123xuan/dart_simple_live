@@ -28,6 +28,8 @@ import 'package:simple_live_app/modules/live_room/player/ohos_playback_signal_ad
 import 'package:simple_live_app/modules/live_room/player/ohos_line_failover_policy.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_playback_profile_policy.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/mpv_ohos_controller.dart';
+import 'package:simple_live_app/modules/live_room/live_room_recording_coordinator.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/live_room_hold_preview.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
@@ -53,8 +55,8 @@ import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_app/services/ohos_network_service.dart';
 import 'package:simple_live_app/services/ohos_document_service.dart';
-import 'package:simple_live_app/services/recording/live_stream_recording.dart';
-import 'package:simple_live_app/services/recording/ohos_recording_directory.dart';
+import 'package:simple_live_app/services/recording/ohos_mpv_recording_bridge.dart';
+import 'package:simple_live_app/services/recording/recording_models.dart';
 import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
@@ -579,8 +581,7 @@ class LiveRoomController extends PlayerController
 
   @override
   bool get listeningRecordingBusy =>
-      _ohosRecording != null ||
-      ohosRecordingState.value != OhosRecordingState.idle;
+      recordingCoordinator.requested;
 
   @override
   String get liveLinkHealthTarget => '${rxSite.value.id}/${rxRoomId.value}';
@@ -606,7 +607,18 @@ class LiveRoomController extends PlayerController
       roomId: pRoomId,
       douyinSecUserId: douyinSecUserId,
     );
+    recordingCoordinator = LiveRoomRecordingCoordinator(
+      roomId: () => roomId,
+      roomTitle: () => detail.value?.title ?? detail.value?.userName ?? roomId,
+      platform: () => site.id,
+      canRecord: _canStartRecording,
+      sourceFactory: _createRecordingSource,
+    )..addListener(_syncRecordingState);
   }
+
+  late final LiveRoomRecordingCoordinator recordingCoordinator;
+  RecordingCapabilities? _recordingCapabilities;
+  final recordingCapabilitiesRevision = 0.obs;
 
   late Rx<Site> rxSite;
   Site get site => rxSite.value;
@@ -830,77 +842,99 @@ class LiveRoomController extends PlayerController
       _ohosPlaybackSource.value;
 
   final ohosRecordingState = OhosRecordingState.idle.obs;
-  LiveStreamRecording? _ohosRecording;
-
-  Uri? get _ohosRecordingUri {
-    final source = ohosPlaybackSource;
-    if (source == null || showOfflineOverlay) return null;
-    final url = AppSettingsController.instance.playerForceHttps.value
-        ? source.url.replaceAll('http://', 'https://')
-        : source.url;
-    return Uri.tryParse(url);
-  }
 
   String? get ohosRecordingUnavailableReason {
-    final uri = _ohosRecordingUri;
-    if (uri == null) return '直播播放后可开始录制';
-    if (!LiveStreamRecording.supportsSource(uri)) {
-      return '当前线路无法录制，请切换线路';
+    if (!Utils.isOhos) return '当前平台不支持鸿蒙录制';
+    if (ohosVideoController is! MpvOhosVideoController) {
+      return '当前设备不支持录制：AVPlayer 不提供 Native 录制能力';
     }
-    return null;
+    if (listeningMode.value) return '录制前请先恢复视频输出';
+    final capabilities = _recordingCapabilities;
+    if (capabilities == null) return '正在检测 Native 录制能力';
+    return capabilities.supported ? null : capabilities.reason;
   }
 
-  void startOhosRecording() {
-    if (!Utils.isOhos ||
-        _roomDisposed ||
-        isPlayerClosing ||
-        _ohosRecording != null) {
-      return;
-    }
-    final uri = _ohosRecordingUri;
-    if (uri == null || !LiveStreamRecording.supportsSource(uri)) return;
+  bool _canStartRecording() =>
+      Utils.isOhos &&
+      !_roomDisposed &&
+      !isPlayerClosing &&
+      ohosPlaybackSource != null &&
+      ohosRecordingUnavailableReason == null;
 
-    ohosRecordingState.value = OhosRecordingState.starting;
-    final recording = LiveStreamRecording(
-      source: uri,
-      directory: getOhosRecordingDirectory(),
-      roomName: detail.value?.userName ?? roomId,
-      headers: ohosPlaybackSource?.headers ?? const {},
-      onStarted: () {
-        if (ohosRecordingState.value == OhosRecordingState.starting) {
-          ohosRecordingState.value = OhosRecordingState.recording;
-        }
-      },
+  Future<RecordingSource> _createRecordingSource(
+    RecordingMode mode,
+    void Function(Object error, StackTrace stack) onError,
+  ) async {
+    final controller = ohosVideoController;
+    if (controller is! MpvOhosVideoController) {
+      throw UnsupportedError('当前设备不支持录制：AVPlayer 不提供 Native 录制能力');
+    }
+    final bridge = await controller.initializeRecordingBridge(onError: onError);
+    final capabilities = await bridge.recordingCapabilities();
+    _recordingCapabilities = capabilities;
+    recordingCapabilitiesRevision.value++;
+    if (!capabilities.supported) throw UnsupportedError(capabilities.reason);
+    return OhosMpvRecordingSource(
+      bridge: bridge,
+      readMediaPosition: () => controller.readProperty('time-pos'),
     );
-    _ohosRecording = recording;
-    unawaited(_reportOhosRecordingResult(recording));
   }
 
-  Future<void> stopOhosRecording() async {
-    final recording = _ohosRecording;
-    if (recording == null) return;
-    ohosRecordingState.value = OhosRecordingState.stopping;
-    await recording.stop();
+  Future<void> toggleOhosRecording(BuildContext context) =>
+      recordingCoordinator.toggle(context);
+
+  Future<void> stopOhosRecording({String reason = '手动停止'}) =>
+      recordingCoordinator.stop(reason: reason);
+
+  void _syncRecordingState() {
+    final state = recordingCoordinator.active
+        ? OhosRecordingState.recording
+        : recordingCoordinator.busy
+            ? OhosRecordingState.starting
+            : OhosRecordingState.idle;
+    if (ohosRecordingState.value != state) ohosRecordingState.value = state;
   }
 
-  Future<void> _reportOhosRecordingResult(LiveStreamRecording recording) async {
-    final result = await recording.completed;
-    _ohosRecording = null;
-    ohosRecordingState.value = OhosRecordingState.idle;
+  @override
+  void attachOhosVideoController(VideoPlayerController controller) {
+    super.attachOhosVideoController(controller);
+    _recordingCapabilities = null;
+    recordingCapabilitiesRevision.value++;
+    recordingCoordinator.notifyListeners();
+    if (controller is MpvOhosVideoController) {
+      unawaited(_probeRecordingCapabilities(controller));
+    }
+  }
 
-    final saved = result.file != null;
-    final message = switch (result.reason) {
-      LiveRecordingEnd.storageError =>
-        saved ? '存储异常，已保存可用片段' : '录制保存失败，请检查存储空间',
-      LiveRecordingEnd.unsupported =>
-        saved ? '线路格式已变化，已保存可用片段' : '当前线路格式不支持录制',
-      LiveRecordingEnd.interrupted =>
-        saved ? '录制已中断，已保存可用片段' : '录制失败，请检查网络或切换线路',
-      LiveRecordingEnd.ended =>
-        saved ? '直播流已结束，录制已保存' : '直播流已结束，没有可保存的录制',
-      LiveRecordingEnd.stopped => saved ? '录制已保存' : '没有可保存的录制',
-    };
-    SmartDialog.showToast(message);
+  @override
+  void detachOhosVideoController(VideoPlayerController controller) {
+    super.detachOhosVideoController(controller);
+    if (identical(ohosVideoController, controller)) return;
+    _recordingCapabilities = null;
+    recordingCapabilitiesRevision.value++;
+  }
+
+  Future<void> _probeRecordingCapabilities(
+      MpvOhosVideoController controller) async {
+    try {
+      final bridge = await controller.initializeRecordingBridge();
+      final capabilities = await bridge.recordingCapabilities();
+      if (identical(ohosVideoController, controller) && !_roomDisposed) {
+        _recordingCapabilities = capabilities;
+        recordingCapabilitiesRevision.value++;
+        recordingCoordinator.notifyListeners();
+      }
+    } on Object catch (error, stack) {
+      if (identical(ohosVideoController, controller) && !_roomDisposed) {
+        _recordingCapabilities = const RecordingCapabilities(
+          supported: false,
+          reason: '当前设备不支持录制：Native 录制能力检测失败',
+        );
+        recordingCapabilitiesRevision.value++;
+        recordingCoordinator.notifyListeners();
+      }
+      Log.d('检测鸿蒙录制能力失败: $error\n$stack');
+    }
   }
 
   /// Room generation passed to the OHOS player profile and line-selection
@@ -3197,18 +3231,18 @@ class LiveRoomController extends PlayerController
 
   @override
   Future<void> closePlayerResources() async {
-    final stopRecording = stopOhosRecording();
+    final stopRecording = stopOhosRecording(reason: '播放器销毁');
     if (!_roomDisposed) {
       await closeFollowHoldPreview();
     }
-    await super.closePlayerResources();
     await stopRecording;
+    await super.closePlayerResources();
   }
 
   @override
   void onClose() async {
     _roomDisposed = true;
-    unawaited(stopOhosRecording());
+    await recordingCoordinator.close();
     _roomDetailLoadingGeneration = null;
     _categoryRecommendationState.invalidate();
     await closeFollowHoldPreview();
@@ -3250,6 +3284,7 @@ class LiveRoomController extends PlayerController
       await player.stop();
     }
     await liveDanmaku.stop();
+    recordingCoordinator.removeListener(_syncRecordingState);
     super.onClose();
   }
 
@@ -3894,6 +3929,7 @@ class LiveRoomController extends PlayerController
     bool persist = true,
     LiveReconnectReason? reconnectReason,
   }) async {
+    await stopOhosRecording(reason: '切换线路');
     final loadGeneration = _loadGeneration;
     final reconnectHostChanged = reconnectReason == null
         ? null
@@ -4014,6 +4050,7 @@ class LiveRoomController extends PlayerController
     if (currentLineIndex < 0 || currentLineIndex >= playUrls.length) {
       return;
     }
+    await stopOhosRecording(reason: '重连直播线路');
     // Stop the shared lightweight sampler before either backend changes
     // source. Its generation gate prevents an older native read from being
     // accepted after this point.
@@ -6636,7 +6673,7 @@ class LiveRoomController extends PlayerController
       while (true) {
         final currentSite = site;
         final currentRoomId = roomId;
-        unawaited(stopOhosRecording());
+        await stopOhosRecording(reason: '切换直播间');
         rxSite.value = currentSite;
         rxRoomId.value = currentRoomId;
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
@@ -6720,6 +6757,7 @@ ${errorStackTrace ?? ""}''');
 
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
+      unawaited(stopOhosRecording(reason: '应用进入后台'));
       unawaited(closeFollowHoldPreview());
       Log.d("进入后台:$state");
       unawaited(
