@@ -150,6 +150,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         this.recordingPath = '';
         result.success({'generation': this.recordingGeneration,
           'streamRecord': false, 'nativeRecording': false,
+          'code': 'recording_unavailable',
           'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'recordingStartJob':
@@ -187,7 +188,9 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'verifyRecordingTimeline':
-        result.success({'supported': false, 'confirmed': false});
+        result.success({'supported': false, 'confirmed': false,
+          'code': 'recording_unavailable',
+          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'getProperty':
         result.success(mpvNapi.getPropertyString(call.argument('name') as string));
