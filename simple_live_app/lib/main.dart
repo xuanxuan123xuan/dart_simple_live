@@ -29,6 +29,7 @@ import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/other/debug_log_page.dart';
+import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/app_pages.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -49,6 +50,7 @@ import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
+import 'package:simple_live_app/services/recording/recording_service.dart';
 import 'package:simple_live_app/services/sync_service.dart';
 import 'package:simple_live_app/widgets/guide_overlay.dart';
 import 'package:simple_live_app/widgets/glass/glass_route_background.dart';
@@ -530,6 +532,16 @@ class _DesktopWindowLifecycle with WindowListener {
         }
       },
       timeout: const Duration(milliseconds: 900),
+    );
+    await _closeStep(
+      "关闭录制回放",
+      RecordingPlayerPage.closeAll,
+      timeout: const Duration(milliseconds: 900),
+    );
+    await _closeStep(
+      "关闭录制服务",
+      RecordingService.instance.shutdown,
+      timeout: const Duration(milliseconds: 1200),
     );
     _closeStepSync("关闭同步服务", () {
       if (Get.isRegistered<SyncService>()) {
