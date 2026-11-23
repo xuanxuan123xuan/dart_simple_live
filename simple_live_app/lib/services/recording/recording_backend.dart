@@ -27,8 +27,7 @@ class OhosRecordingBackend implements RecordingBackend {
       duration: Duration(milliseconds: 1),
       width: 1,
       height: 1,
-      videoCodec: 'h264',
-      audioCodec: 'aac',
+      videoCodec: 'ohos-capture',
     );
   }
 
