@@ -572,6 +572,17 @@ enum OhosRecordingState { idle, starting, recording, stopping }
 class LiveRoomController extends PlayerController
     with WidgetsBindingObserver, WindowListener {
   @override
+  bool get listeningPlaybackAvailable =>
+      !_roomDisposed &&
+      (liveStatus.value || listeningMode.value) &&
+      super.listeningPlaybackAvailable;
+
+  @override
+  bool get listeningRecordingBusy =>
+      _ohosRecording != null ||
+      ohosRecordingState.value != OhosRecordingState.idle;
+
+  @override
   String get liveLinkHealthTarget => '${rxSite.value.id}/${rxRoomId.value}';
 
   static const volumeSliderDialogTag = "live_room_volume_slider";

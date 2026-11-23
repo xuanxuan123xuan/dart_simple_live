@@ -17,6 +17,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
+import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_sheet.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -770,6 +771,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             mediaQuery.viewPadding.right,
             mediaQuery.viewPadding.bottom,
           );
+          if (controller.listeningMode.value) {
+            return _buildOhosListeningPanel(
+              context,
+              fullScreen: fullScreen,
+            );
+          }
           if (controller.showOfflineOverlay) {
             return Stack(
               fit: StackFit.expand,
@@ -928,6 +935,34 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
+  Widget _buildOhosListeningPanel(
+    BuildContext context, {
+    required bool fullScreen,
+  }) {
+    final detail = controller.detail.value;
+    final error = controller.errorMsg.value.trim();
+    return LiveListeningPanel(
+      avatarUrl: detail?.userAvatar ?? '',
+      userName: detail?.userName ?? '',
+      title: detail?.title ?? '',
+      isListening: controller.listeningMode.value,
+      isChanging: controller.listeningModeChanging.value,
+      canToggleMode: controller.canToggleListeningMode,
+      isPlaying: controller.ohosPlaying.value,
+      isBuffering: controller.ohosBuffering.value,
+      isFetching: controller.waitingForPlaybackUrl.value,
+      isOffline: controller.showOfflineOverlay,
+      errorMessage: error.isEmpty ? controller.error?.toString() : error,
+      volume: controller.ohosVolume.value,
+      onTogglePlayback: controller.toggleOhosPlayback,
+      onVolumeChanged: (value) =>
+          controller.setSessionPlayerVolume(value * 100, persist: true),
+      onReturnToVideo: controller.toggleListeningMode,
+      showFullscreenExit: fullScreen,
+      onExitFullscreen: controller.exitFull,
+    );
+  }
+
   Widget _buildOhosTopBarOverlay(
     BuildContext context, {
     required bool controlsVisible,
@@ -1078,6 +1113,19 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
+              if (!compact)
+                IconButton(
+                  tooltip: controller.listeningMode.value ? '返回视频' : '听直播',
+                  onPressed: controller.canToggleListeningMode
+                      ? controller.toggleListeningMode
+                      : null,
+                  icon: Icon(
+                    controller.listeningMode.value
+                        ? Icons.videocam_outlined
+                        : Icons.headphones,
+                    color: Colors.white,
+                  ),
+                ),
               const Spacer(),
               if (!compact || fullScreen)
                 IconButton(
@@ -1143,6 +1191,26 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: ListView(
         shrinkWrap: true,
         children: [
+          ListTile(
+            key: const ValueKey('live-listening-mode-entry'),
+            leading: Icon(
+              controller.listeningMode.value
+                  ? Icons.videocam_outlined
+                  : Icons.headphones,
+            ),
+            title: Text(
+              controller.listeningMode.value ? '返回视频' : '听直播',
+            ),
+            enabled: controller.canToggleListeningMode ||
+                controller.listeningMode.value,
+            onTap: controller.canToggleListeningMode ||
+                    controller.listeningMode.value
+                ? () {
+                    Get.back();
+                    controller.toggleListeningMode();
+                  }
+                : null,
+          ),
           ListTile(
             leading: Icon(
               controller.mutedState.value ? Icons.volume_off : Icons.volume_up,
