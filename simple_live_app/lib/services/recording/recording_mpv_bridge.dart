@@ -29,7 +29,12 @@ abstract interface class RecordingNativeCommand {
 /// Abstract seam for a future native MPV/command implementation. The OHOS
 /// recording manager can be tested without loading a native library.
 abstract interface class RecordingNativeCommandRunner {
-  Future<RecordingNativeCommand> run(
+  Future<RecordingNativeCommand> runFfmpeg(
+    List<String> arguments,
+    void Function(RecordingNativeResult result) onComplete,
+  );
+
+  Future<RecordingNativeCommand> runFfprobe(
     List<String> arguments,
     void Function(RecordingNativeResult result) onComplete,
   );
@@ -47,13 +52,19 @@ class UnsupportedRecordingNativeCommandRunner
   const UnsupportedRecordingNativeCommandRunner();
 
   @override
-  Future<RecordingNativeCommand> run(
+  Future<RecordingNativeCommand> runFfmpeg(
     List<String> arguments,
     void Function(RecordingNativeResult result) onComplete,
   ) async {
     onComplete(const RecordingNativeResult(success: false));
     return const UnsupportedRecordingNativeCommand();
   }
+
+  @override
+  Future<RecordingNativeCommand> runFfprobe(
+    List<String> arguments,
+    void Function(RecordingNativeResult result) onComplete,
+  ) => runFfmpeg(arguments, onComplete);
 }
 
 /// Bridge used when a player does not expose a native recording client.
