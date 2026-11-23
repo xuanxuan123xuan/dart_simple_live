@@ -15,6 +15,47 @@ abstract interface class RecordingMpvBridge {
   Future<void> close();
 }
 
+class RecordingNativeResult {
+  const RecordingNativeResult({required this.success, this.output = ''});
+
+  final bool success;
+  final String output;
+}
+
+abstract interface class RecordingNativeCommand {
+  Future<void> cancel();
+}
+
+/// Abstract seam for a future native MPV/command implementation. The OHOS
+/// recording manager can be tested without loading a native library.
+abstract interface class RecordingNativeCommandRunner {
+  Future<RecordingNativeCommand> run(
+    List<String> arguments,
+    void Function(RecordingNativeResult result) onComplete,
+  );
+}
+
+class UnsupportedRecordingNativeCommand implements RecordingNativeCommand {
+  const UnsupportedRecordingNativeCommand();
+
+  @override
+  Future<void> cancel() async {}
+}
+
+class UnsupportedRecordingNativeCommandRunner
+    implements RecordingNativeCommandRunner {
+  const UnsupportedRecordingNativeCommandRunner();
+
+  @override
+  Future<RecordingNativeCommand> run(
+    List<String> arguments,
+    void Function(RecordingNativeResult result) onComplete,
+  ) async {
+    onComplete(const RecordingNativeResult(success: false));
+    return const UnsupportedRecordingNativeCommand();
+  }
+}
+
 /// Bridge used when a player does not expose a native recording client.
 class UnsupportedRecordingMpvBridge implements RecordingMpvBridge {
   const UnsupportedRecordingMpvBridge();
