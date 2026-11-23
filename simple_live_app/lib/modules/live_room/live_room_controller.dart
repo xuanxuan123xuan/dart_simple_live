@@ -578,6 +578,11 @@ class LiveRoomController extends PlayerController
       super.listeningPlaybackAvailable;
 
   @override
+  bool get listeningRecordingBusy =>
+      _ohosRecording != null ||
+      ohosRecordingState.value != OhosRecordingState.idle;
+
+  @override
   String get liveLinkHealthTarget => '${rxSite.value.id}/${rxRoomId.value}';
 
   static const volumeSliderDialogTag = "live_room_volume_slider";
