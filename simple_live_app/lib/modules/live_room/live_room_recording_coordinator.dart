@@ -76,7 +76,7 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
     if (_disposed || active || !canRecord()) return;
     final factory = sourceFactory;
     if (factory == null) {
-      const error = StateError('Recording source is not connected');
+      final error = StateError('Recording source is not connected');
       RecordingDiagnostics.instance.write('ui.start.blocked',
           data: {'reason': error.toString()});
       showMessage('当前播放器尚未提供录制接口');
