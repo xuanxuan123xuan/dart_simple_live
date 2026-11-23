@@ -3,6 +3,9 @@ export interface MpvEvent {
   name: string;
   value: string;
   text: string;
+  level: string;
+  category: string;
+  code: number;
   gen: number;
 }
 

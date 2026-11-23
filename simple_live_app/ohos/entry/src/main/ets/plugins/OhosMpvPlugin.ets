@@ -24,6 +24,9 @@ interface MpvEvent {
   name: string;
   value: string;
   text: string;
+  level: string;
+  category: string;
+  code: number;
   gen: number;
 }
 
@@ -45,6 +48,9 @@ class MpvStreamHandler implements StreamHandler {
           'name': event.name,
           'value': event.value,
           'text': event.text,
+          'level': event.level,
+          'category': event.category,
+          'code': event.code,
           'gen': event.gen
         });
       }
@@ -76,6 +82,9 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
   // Monotonic token handed to each Dart controller on create(); used by
   // dispose() to ignore stale controllers whose room has already switched.
   private createSeq: number = 0;
+  private recordingActive: boolean = false;
+  private recordingGeneration: number = 0;
+  private recordingPath: string = '';
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -134,6 +143,64 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         ).then(() => result.success(null)).catch((error: Error) => {
           result.error('mpv_property_failed', `${error}`, null);
         });
+        break;
+      case 'recordingInit':
+        this.recordingGeneration = call.argument('generation') as number;
+        this.recordingActive = false;
+        this.recordingPath = '';
+        result.success({'generation': this.recordingGeneration, 'streamRecord': true});
+        break;
+      case 'recordingStartJob':
+        if (this.recordingActive) {
+          result.error('recording_busy', 'Recording is already active.', null);
+          break;
+        }
+        const recordingPath = call.argument('path') as string;
+        const recordingGeneration = call.argument('generation') as number;
+        mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
+          .then(() => {
+            this.recordingActive = true;
+            this.recordingGeneration = recordingGeneration;
+            this.recordingPath = recordingPath;
+            result.success({'path': recordingPath, 'generation': recordingGeneration});
+          })
+          .catch((error: Error) =>
+            result.error('mpv_recording_failed', String(error), null));
+        break;
+      case 'recordingCancelJob':
+        if (!this.recordingActive) {
+          result.success(null);
+          break;
+        }
+        mpvNapi.setPropertyString('stream-record', '', call.argument('generation') as number)
+          .then(() => {
+            this.recordingActive = false;
+            this.recordingPath = '';
+            result.success(null);
+          })
+          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
+        break;
+      case 'recordingReleaseJob':
+        if (this.recordingActive) {
+          result.error('recording_busy', 'Stop recording before release.', null);
+        } else {
+          result.success(null);
+        }
+        break;
+      case 'recordingPollJob':
+        result.success({
+          'initialized': this.recordingGeneration === (call.argument('generation') as number),
+          'active': this.recordingActive,
+          'generation': this.recordingGeneration,
+          'path': this.recordingPath
+        });
+        break;
+      case 'getRecordingCapabilities':
+        result.success({'streamRecord': true, 'mkvMuxer': false,
+          'recordingTimeline': false, 'recordingArguments': false});
+        break;
+      case 'verifyRecordingTimeline':
+        result.success({'supported': false, 'confirmed': false});
         break;
       case 'getProperty':
         result.success(mpvNapi.getPropertyString(call.argument('name') as string));
