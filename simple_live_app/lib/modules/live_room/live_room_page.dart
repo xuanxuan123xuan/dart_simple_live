@@ -1113,7 +1113,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
-              if (!compact)
+              if (!compact && controller.listeningPlaybackAvailable)
                 IconButton(
                   tooltip: controller.listeningMode.value ? '返回视频' : '听直播',
                   onPressed: controller.canToggleListeningMode
@@ -1191,26 +1191,25 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: ListView(
         shrinkWrap: true,
         children: [
-          ListTile(
-            key: const ValueKey('live-listening-mode-entry'),
-            leading: Icon(
-              controller.listeningMode.value
-                  ? Icons.videocam_outlined
-                  : Icons.headphones,
+          if (controller.listeningPlaybackAvailable)
+            ListTile(
+              key: const ValueKey('live-listening-mode-entry'),
+              leading: Icon(
+                controller.listeningMode.value
+                    ? Icons.videocam_outlined
+                    : Icons.headphones,
+              ),
+              title: Text(
+                controller.listeningMode.value ? '返回视频' : '听直播',
+              ),
+              enabled: controller.canToggleListeningMode,
+              onTap: controller.canToggleListeningMode
+                  ? () {
+                      Get.back();
+                      controller.toggleListeningMode();
+                    }
+                  : null,
             ),
-            title: Text(
-              controller.listeningMode.value ? '返回视频' : '听直播',
-            ),
-            enabled: controller.canToggleListeningMode ||
-                controller.listeningMode.value,
-            onTap: controller.canToggleListeningMode ||
-                    controller.listeningMode.value
-                ? () {
-                    Get.back();
-                    controller.toggleListeningMode();
-                  }
-                : null,
-          ),
           ListTile(
             leading: Icon(
               controller.mutedState.value ? Icons.volume_off : Icons.volume_up,
