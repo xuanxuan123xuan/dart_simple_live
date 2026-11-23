@@ -51,10 +51,13 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, Future<void>> _saves = {};
   Future<void> _materialWrites = Future.value();
   Future<void> _captureOperations = Future.value();
+  StreamSubscription<FileSystemEvent>? _directoryWatch;
+  bool _directoryRefreshScheduled = false;
   List<RecordingSession> get sessions => List.unmodifiable(_sessions);
   RecordingSession? get activeSession => _active;
   bool get isRecording => _active != null;
   bool get isScanningDirectory => _scanningRoot;
+  String? get directoryPath => _root;
 
   /// Whether this service still owns source-side work for the player.
   /// Call [stop] and wait for success before disposing or replacing that player.
@@ -174,11 +177,66 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       _sessions
         ..clear()
         ..addAll(loaded);
+      _watchDirectory(root);
       notifyListeners();
     } finally {
       _scanningRoot = false;
       notifyListeners();
     }
+  }
+
+  Future<void> scan() async {
+    final root = _root;
+    if (root == null) {
+      throw StateError('Recording storage is not initialized');
+    }
+    await _captureOperation(() => _initializeRoot(root));
+  }
+
+  Future<List<File>> scanRecordingFiles() async {
+    final root = _root;
+    if (root == null) {
+      throw StateError('Recording storage is not initialized');
+    }
+    final files = <File>[];
+    const extensions = {'mkv', 'mp4', 'flv', 'ts', 'm3u8'};
+    await for (final entry in Directory(root).list(recursive: true)) {
+      if (entry is! File) continue;
+      final extension = p.extension(entry.path).toLowerCase();
+      if (extensions.contains(extension.replaceFirst('.', ''))) {
+        files.add(entry);
+      }
+    }
+    files.sort((left, right) => right.path.compareTo(left.path));
+    return files;
+  }
+
+  void _watchDirectory(String root) {
+    unawaited(_directoryWatch?.cancel());
+    _directoryWatch = Directory(root).watch(recursive: true).listen((_) {
+      _scheduleDirectoryRefresh();
+    }, onError: (Object error, StackTrace stack) {
+      RecordingDiagnostics.instance.write('service.directory.watchFailed',
+          data: {'directory': root}, error: error, stackTrace: stack);
+    });
+  }
+
+  void _scheduleDirectoryRefresh() {
+    if (_directoryRefreshScheduled || _shuttingDown) return;
+    _directoryRefreshScheduled = true;
+    unawaited(Future<void>.delayed(const Duration(milliseconds: 250), () async {
+      _directoryRefreshScheduled = false;
+      final root = _root;
+      if (root == null || _shuttingDown || _scanningRoot || _active != null) {
+        return;
+      }
+      try {
+        await scan();
+      } on Object catch (error, stack) {
+        RecordingDiagnostics.instance.write('service.directory.refreshFailed',
+            data: {'directory': root}, error: error, stackTrace: stack);
+      }
+    }));
   }
 
   Future<void> _recoverOutputReplacement(RecordingSession session) async {
@@ -950,6 +1008,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _finishShutdown() async {
+    await _directoryWatch?.cancel();
+    _directoryWatch = null;
     await _initializationTail;
     final worker = _workerFinished?.future;
     if (_workerRunning) {
@@ -1008,6 +1068,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    unawaited(_directoryWatch?.cancel());
+    _directoryWatch = null;
     if (_observingLifecycle) WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
