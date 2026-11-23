@@ -182,7 +182,14 @@ mixin PlayerMixin {
 
   Future<void> toggleListeningMode() async {
     if (!canToggleListeningMode) return;
-    await listeningSession.setListening(!listeningMode.value);
+    try {
+      await listeningSession.setListening(!listeningMode.value);
+    } catch (error, stackTrace) {
+      Log.e('切换听播失败: $error', stackTrace);
+      if (!_listeningClosed) {
+        SmartDialog.showToast('切换听播失败，请重试');
+      }
+    }
   }
 
   /// Serializes a source mutation with listening track changes.
