@@ -9,6 +9,8 @@
 // This is a single-target registry: the app now has exactly one player backend
 // (libmpv), so the AVPlayer-era slot that could be overwritten by the platform
 // video_player is gone.
+import { PipSurfaceRegistry as VideoPlayerPipSurfaceRegistry } from 'video_player_ohos';
+
 export interface PipPlaybackTarget {
   play(): void;
   pause(): void;
@@ -61,7 +63,11 @@ export class PipSurfaceRegistry {
   }
 
   static getController(): XComponentController | undefined {
-    return PipSurfaceRegistry.controller;
+    // Index.ets is supplied by the video_player_ohos package and registers
+    // the PiP XComponent with that package's registry. Read it here so the
+    // mpv manager and the page use the same controller instance.
+    return VideoPlayerPipSurfaceRegistry.getController() ??
+      PipSurfaceRegistry.controller;
   }
 
   static registerPlaybackTarget(target: PipPlaybackTarget): void {
