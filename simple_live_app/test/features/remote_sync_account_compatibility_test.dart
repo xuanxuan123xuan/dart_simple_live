@@ -19,69 +19,45 @@ RoomUser _user({
     );
 
 void main() {
-  group('new account credential target compatibility', () {
-    test('allows only rooms whose receivers are supported TV versions', () {
+  group('remote account credential target compatibility', () {
+    test('allows every current client platform as a receiver', () {
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
+        RemoteSyncRoomController.hasAccountTargets([
           _user(version: '1.8.0'),
           _user(connectionId: 'receiver-2', version: '1.9.2'),
         ]),
         isTrue,
       );
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
+        RemoteSyncRoomController.hasAccountTargets([
           _user(platform: 'windows', version: '1.8.0'),
         ]),
         isTrue,
       );
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets(
-          [_user(version: '1.7.99')],
-        ),
-        isFalse,
-      );
-      expect(
-        RemoteSyncRoomController.supportsNewAccountTargets(
-          [_user(version: '')],
-        ),
-        isFalse,
+        RemoteSyncRoomController.hasAccountTargets([
+          _user(platform: 'android', app: 'Simple Live'),
+        ]),
+        isTrue,
       );
     });
 
-    test('rejects non-TV receivers and does not count the sending device', () {
+    test('does not count the sending device as a receiver', () {
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
+        RemoteSyncRoomController.hasAccountTargets([
           _user(isSelf: true),
           _user(),
         ]),
         isTrue,
       );
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
-          _user(platform: 'android', app: 'Simple Live'),
+        RemoteSyncRoomController.hasAccountTargets([
+          _user(isSelf: true),
         ]),
         isFalse,
       );
       expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
-          _user(platform: 'android', app: 'Simple Live TV'),
-        ]),
-        isFalse,
-      );
-      expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
-          _user(platform: 'linux', app: 'Simple Live TV'),
-        ]),
-        isFalse,
-      );
-      expect(
-        RemoteSyncRoomController.supportsNewAccountTargets([
-          _user(app: 'Simple Live'),
-        ]),
-        isFalse,
-      );
-      expect(
-        RemoteSyncRoomController.supportsNewAccountTargets(const []),
+        RemoteSyncRoomController.hasAccountTargets(const []),
         isFalse,
       );
     });

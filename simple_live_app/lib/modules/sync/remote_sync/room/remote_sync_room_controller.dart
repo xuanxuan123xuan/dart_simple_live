@@ -46,12 +46,12 @@ class RemoteSyncRoomController extends BaseController {
   bool get hasValidRoomId =>
       currentRoomId.value.trim().length == SignalRService.kRoomIdLength;
 
-  bool get canSendNewAccountCredentials => supportsNewAccountTargets(
+  bool get canSendAccountCredentials => hasAccountTargets(
         roomUsers,
         selfConnectionId: signalR.hubConnection.connectionId,
       );
 
-  static bool supportsNewAccountTargets(
+  static bool hasAccountTargets(
     Iterable<RoomUser> users, {
     String? selfConnectionId,
   }) {
@@ -62,46 +62,7 @@ class RemoteSyncRoomController extends BaseController {
       }
       return true;
     }).toList();
-    return receivers.isNotEmpty &&
-        receivers.every(
-          (user) =>
-              const {"tv", "windows"}
-                  .contains(user.platform.trim().toLowerCase()) &&
-              user.app.trim() == "Simple Live TV" &&
-              _isVersionAtLeast(user.version, "1.8.0"),
-        );
-  }
-
-  static bool _isVersionAtLeast(String version, String minimum) {
-    List<int>? parse(String value) {
-      final numbers = <int>[];
-      for (final part in value.trim().split(".").take(3)) {
-        final match = RegExp(r"^\d+").firstMatch(part);
-        if (match == null) {
-          return null;
-        }
-        numbers.add(int.parse(match.group(0)!));
-      }
-      if (numbers.length < 2) {
-        return null;
-      }
-      while (numbers.length < 3) {
-        numbers.add(0);
-      }
-      return numbers;
-    }
-
-    final current = parse(version);
-    final required = parse(minimum);
-    if (current == null || required == null) {
-      return false;
-    }
-    for (var index = 0; index < current.length; index++) {
-      if (current[index] != required[index]) {
-        return current[index] > required[index];
-      }
-    }
-    return true;
+    return receivers.isNotEmpty;
   }
 
   Timer? _timer;
@@ -609,177 +570,104 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void syncBiliAccount() async {
-    try {
-      if (roomUsers.length <= 1) {
-        SmartDialog.showToast("无设备连接");
-        return;
-      }
-      if (!BiliBiliAccountService.instance.logined.value) {
-        SmartDialog.showToast("未登录哔哩哔哩");
-        return;
-      }
-      SyncProgressDialog.show(const SyncProgress(stage: "发送哔哩哔哩账号"));
-
-      var resp = await signalR.sendContent(
-        roomName: currentRoomId.value,
-        action: "SendBiliAccount",
-        overlay: true,
-        content: json.encode({
-          "cookie": BiliBiliAccountService.instance.cookie,
-        }),
-      );
-      if (resp.isSuccess) {
-        SmartDialog.showToast("已发送哔哩哔哩账号");
-      } else {
-        SmartDialog.showToast("发送失败:${resp.message}");
-      }
-    } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
-    } finally {
-      SyncProgressDialog.dismiss();
-    }
-  }
-
-  void syncDouyinAccount() async {
-    try {
-      if (roomUsers.length <= 1) {
-        SmartDialog.showToast("无设备连接");
-        return;
-      }
-      if (!DouyinAccountService.instance.hasCookie.value) {
-        SmartDialog.showToast("未配置抖音 Cookie");
-        return;
-      }
-      SyncProgressDialog.show(const SyncProgress(stage: "发送抖音账号"));
-
-      var resp = await signalR.sendContent(
-        roomName: currentRoomId.value,
-        action: "SendDouyinAccount",
-        overlay: true,
-        content: json.encode({
-          "accountType": "douyin",
-          "cookie": DouyinAccountService.instance.cookie,
-        }),
-      );
-      if (resp.isSuccess) {
-        SmartDialog.showToast("已发送抖音账号");
-      } else {
-        SmartDialog.showToast("发送失败:${resp.message}");
-      }
-    } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
-    } finally {
-      SyncProgressDialog.dismiss();
-    }
-  }
-
-  void syncKuaishouAccount() async {
-    try {
-      if (roomUsers.length <= 1) {
-        SmartDialog.showToast("无设备连接");
-        return;
-      }
-      final hasKuaishouCookie =
-          KuaishouAccountService.instance.primary.isConfigured ||
-              KuaishouAccountService.instance.secondary.isConfigured;
-      if (!hasKuaishouCookie) {
-        SmartDialog.showToast("未配置快手 Cookie");
-        return;
-      }
-      SyncProgressDialog.show(const SyncProgress(stage: "发送快手账号"));
-
-      var resp = await signalR.sendContent(
-        roomName: currentRoomId.value,
-        action: "SendKuaishouAccount",
-        overlay: true,
-        content: json.encode({
-          ...KuaishouAccountService.instance.exportBackupMap(),
-          "accountType": "kuaishou",
-        }),
-      );
-      if (resp.isSuccess) {
-        SmartDialog.showToast("已发送快手账号");
-      } else {
-        SmartDialog.showToast("发送失败:${resp.message}");
-      }
-    } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
-    } finally {
-      SyncProgressDialog.dismiss();
-    }
-  }
-
-  void syncDouyuAccount() async {
-    if (!canSendNewAccountCredentials) {
-      SmartDialog.showToast("需所有已连接设备均为 Simple Live TV 1.8.0 或更新版本");
+  Future<void> syncAllAccounts() async {
+    if (!canSendAccountCredentials) {
+      SmartDialog.showToast("无设备连接");
       return;
     }
-    final account = DouyuAccountService.instance;
-    if (!account.hasCookie.value) {
-      SmartDialog.showToast("未配置斗鱼 Cookie");
-      return;
-    }
-    await _sendNewAccountCredentials(
-      accountType: SyncAccountType.douyu,
-      cookie: account.cookie,
-      action: "SendDouyuAccount",
-      label: "斗鱼",
-    );
-  }
-
-  void syncXiaohongshuAccount() async {
-    if (!canSendNewAccountCredentials) {
-      SmartDialog.showToast("需所有已连接设备均为 Simple Live TV 1.8.0 或更新版本");
-      return;
-    }
-    final account = XiaohongshuAccountService.instance;
-    if (!account.hasCookie.value) {
-      SmartDialog.showToast("未配置小红书 Cookie");
-      return;
-    }
-    await _sendNewAccountCredentials(
-      accountType: SyncAccountType.xiaohongshu,
-      cookie: account.cookie,
-      action: "SendXiaohongshuAccount",
-      label: "小红书",
-    );
-  }
-
-  Future<void> _sendNewAccountCredentials({
-    required String accountType,
-    required String cookie,
-    required String action,
-    required String label,
-  }) async {
-    try {
-      if (roomUsers.length <= 1) {
-        SmartDialog.showToast("无设备连接");
-        return;
-      }
-      SyncProgressDialog.show(SyncProgress(stage: "发送$label账号"));
-      final response = await signalR.sendContent(
-        roomName: currentRoomId.value,
-        action: action,
-        overlay: true,
-        content: json.encode(
-          SyncAccountType.credentialsEnvelope(
-            accountType: accountType,
-            cookie: cookie,
+    final items = <_AccountSyncItem>[
+      if (BiliBiliAccountService.instance.logined.value)
+        _AccountSyncItem(
+          label: "哔哩哔哩",
+          action: "SendBiliAccount",
+          content: {"cookie": BiliBiliAccountService.instance.cookie},
+        ),
+      if (DouyinAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "抖音",
+          action: "SendDouyinAccount",
+          content: {
+            "accountType": SyncAccountType.douyin,
+            "cookie": DouyinAccountService.instance.cookie,
+          },
+        ),
+      if (KuaishouAccountService.instance.primary.isConfigured ||
+          KuaishouAccountService.instance.secondary.isConfigured)
+        _AccountSyncItem(
+          label: "快手",
+          action: "SendKuaishouAccount",
+          content: {
+            ...KuaishouAccountService.instance.exportBackupMap(),
+            "accountType": SyncAccountType.kuaishou,
+          },
+        ),
+      if (DouyuAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "斗鱼",
+          action: "SendDouyuAccount",
+          content: SyncAccountType.credentialsEnvelope(
+            accountType: SyncAccountType.douyu,
+            cookie: DouyuAccountService.instance.cookie,
           ),
         ),
+      if (XiaohongshuAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "小红书",
+          action: "SendXiaohongshuAccount",
+          content: SyncAccountType.credentialsEnvelope(
+            accountType: SyncAccountType.xiaohongshu,
+            cookie: XiaohongshuAccountService.instance.cookie,
+          ),
+        ),
+    ];
+    if (items.isEmpty) {
+      SmartDialog.showToast("本机没有已配置的登录信息");
+      return;
+    }
+
+    final failed = <String>[];
+    try {
+      SyncProgressDialog.show(
+        SyncProgress(stage: "发送登录信息", current: 0, total: items.length),
       );
-      if (response.isSuccess) {
-        SmartDialog.showToast("已发送$label账号");
+      for (var index = 0; index < items.length; index++) {
+        final item = items[index];
+        SyncProgressDialog.update(SyncProgress(
+          stage: "发送登录信息",
+          current: index,
+          total: items.length,
+          message: "正在发送${item.label}",
+        ));
+        try {
+          final response = await signalR.sendContent(
+            roomName: currentRoomId.value,
+            action: item.action,
+            overlay: true,
+            content: json.encode(item.content),
+          );
+          if (!response.isSuccess) {
+            failed.add("${item.label}（${response.message}）");
+          }
+        } catch (e) {
+          failed.add(item.label);
+          Log.w("房间${item.label}账号发送失败：${e.runtimeType}");
+        }
+      }
+      SyncProgressDialog.update(SyncProgress(
+        stage: "发送登录信息",
+        current: items.length,
+        total: items.length,
+      ));
+      if (failed.isEmpty) {
+        SmartDialog.showToast("已发送 ${items.length} 个平台的登录信息");
       } else {
-        SmartDialog.showToast("发送失败：${response.message}");
+        SmartDialog.showToast(
+          "已发送 ${items.length - failed.length} 个平台，失败：${failed.join("、")}",
+        );
       }
     } catch (e) {
-      SmartDialog.showToast("同步$label账号失败：${exceptionToString(e)}");
-      Log.w("房间$label账号发送失败：${e.runtimeType}");
+      SmartDialog.showToast("同步登录信息失败：${exceptionToString(e)}");
+      Log.logPrint(e);
     } finally {
       SyncProgressDialog.dismiss();
     }
@@ -833,4 +721,16 @@ class RemoteSyncRoomController extends BaseController {
     signalR.dispose();
     super.onClose();
   }
+}
+
+class _AccountSyncItem {
+  const _AccountSyncItem({
+    required this.label,
+    required this.action,
+    required this.content,
+  });
+
+  final String label;
+  final String action;
+  final Map<String, Object?> content;
 }

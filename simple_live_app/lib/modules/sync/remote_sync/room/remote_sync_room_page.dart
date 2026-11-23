@@ -192,65 +192,19 @@ class RemoteSyncRoomPage extends GetView<RemoteSyncRoomController> {
                   },
                 ),
                 AppStyle.divider,
-                ListTile(
-                  leading: const Icon(Remix.account_circle_line),
-                  title: const Text("发送哔哩哔哩账号"),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    controller.syncBiliAccount();
-                  },
-                ),
-                AppStyle.divider,
-                ListTile(
-                  leading: const Icon(Icons.music_note),
-                  title: const Text("发送抖音账号"),
-                  subtitle: const Text("同步当前保存的抖音 Cookie"),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    controller.syncDouyinAccount();
-                  },
-                ),
-                AppStyle.divider,
-                ListTile(
-                  leading: const Icon(Icons.shopping_bag_outlined),
-                  title: const Text("发送快手账号"),
-                  subtitle: const Text("同步快手主副账号备份"),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () {
-                    controller.syncKuaishouAccount();
-                  },
-                ),
-                AppStyle.divider,
                 Obx(
                   () => ListTile(
-                    enabled: controller.canSendNewAccountCredentials,
-                    leading: const Icon(Icons.sports_esports_outlined),
-                    title: const Text("发送斗鱼账号"),
+                    enabled: controller.canSendAccountCredentials,
+                    leading: const Icon(Remix.account_circle_line),
+                    title: const Text("同步所有平台登录信息"),
                     subtitle: Text(
-                      controller.canSendNewAccountCredentials
-                          ? "同步当前保存的斗鱼 Cookie"
-                          : "需所有其他设备均为 Simple Live TV 1.8.0 或更新版本",
+                      controller.canSendAccountCredentials
+                          ? "一键同步已配置的哔哩哔哩、抖音、快手、斗鱼和小红书 Cookie"
+                          : "请先连接其他设备",
                     ),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: controller.canSendNewAccountCredentials
-                        ? controller.syncDouyuAccount
-                        : null,
-                  ),
-                ),
-                AppStyle.divider,
-                Obx(
-                  () => ListTile(
-                    enabled: controller.canSendNewAccountCredentials,
-                    leading: const Icon(Icons.shopping_bag_outlined),
-                    title: const Text("发送小红书账号"),
-                    subtitle: Text(
-                      controller.canSendNewAccountCredentials
-                          ? "同步当前保存的小红书 Cookie"
-                          : "需所有其他设备均为 Simple Live TV 1.8.0 或更新版本",
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: controller.canSendNewAccountCredentials
-                        ? controller.syncXiaohongshuAccount
+                    onTap: controller.canSendAccountCredentials
+                        ? controller.syncAllAccounts
                         : null,
                   ),
                 ),
