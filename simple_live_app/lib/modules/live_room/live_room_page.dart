@@ -1113,6 +1113,19 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
+              if (!compact)
+                IconButton(
+                  tooltip: controller.listeningMode.value ? '返回视频' : '听直播',
+                  onPressed: controller.canToggleListeningMode
+                      ? controller.toggleListeningMode
+                      : null,
+                  icon: Icon(
+                    controller.listeningMode.value
+                        ? Icons.videocam_outlined
+                        : Icons.headphones,
+                    color: Colors.white,
+                  ),
+                ),
               const Spacer(),
               if (!compact || fullScreen)
                 IconButton(
