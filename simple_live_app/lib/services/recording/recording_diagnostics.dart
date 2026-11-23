@@ -64,6 +64,33 @@ class RecordingDiagnostics {
 
   Future<void> flush() => _tail;
 
+  void startupFailure(Object error, {Map<String, Object?> data = const {}}) =>
+      write('recording.startup.failure', data: data, error: error);
+
+  void nativeError(Object error, {Map<String, Object?> data = const {}}) =>
+      write('recording.native.error', data: data, error: error);
+
+  void fileSaveError(Object error, {Map<String, Object?> data = const {}}) =>
+      write('recording.file_save.error', data: data, error: error);
+
+  void sessionCleanupError(Object error,
+          {Map<String, Object?> data = const {}}) =>
+      write('recording.session_cleanup.error', data: data, error: error);
+
+  void timelineVerification({
+    required bool confirmed,
+    Duration? mediaStart,
+    Duration? fileStart,
+    Map<String, Object?> data = const {},
+  }) {
+    write('recording.timeline.verify', data: {
+      ...data,
+      'confirmed': confirmed,
+      if (mediaStart != null) 'mediaStartMs': mediaStart.inMilliseconds,
+      if (fileStart != null) 'fileStartMs': fileStart.inMilliseconds,
+    });
+  }
+
   static Object? _safe(Object? value) {
     if (value == null || value is bool || value is int) return value;
     if (value is double && value.isFinite) return value;
