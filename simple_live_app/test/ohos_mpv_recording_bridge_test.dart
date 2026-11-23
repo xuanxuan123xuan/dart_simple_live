@@ -35,7 +35,7 @@ class _StaleStartRunner extends _Runner {
   @override
   Future<void> start({required int generation, required String path}) {
     return Future<void>.error(
-      const PlatformException(code: 'stale_player'),
+      PlatformException(code: 'stale_player'),
     );
   }
 }
@@ -44,7 +44,7 @@ class _BusyReleaseRunner extends _Runner {
   @override
   Future<void> release({required int generation}) {
     return Future<void>.error(
-      const PlatformException(code: 'recording_busy'),
+      PlatformException(code: 'recording_busy'),
     );
   }
 }
