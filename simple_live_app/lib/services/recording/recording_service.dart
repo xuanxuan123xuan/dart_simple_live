@@ -157,6 +157,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
           continue;
         }
         await _recoverOutputReplacement(session);
+        await _refreshFileState(session);
         if ({
           RecordingStatus.recording,
           RecordingStatus.exporting,
@@ -258,6 +259,28 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       session.outputPath = output.path;
     } on Object {
       // The service can still recover the raw recording if replacement fails.
+    }
+  }
+
+  Future<void> _refreshFileState(RecordingSession session) async {
+    final output = session.outputPath == null || session.outputPath!.isEmpty
+        ? null
+        : File(session.outputPath!);
+    if (output != null && await output.exists()) {
+      session.fileState = session.status == RecordingStatus.complete
+          ? RecordingFileState.playable
+          : RecordingFileState.raw;
+      return;
+    }
+    if (await File(session.rawPath).exists()) {
+      session.fileState = RecordingFileState.raw;
+      return;
+    }
+    if (session.status == RecordingStatus.recording ||
+        session.status == RecordingStatus.interrupted) {
+      session.fileState = RecordingFileState.partial;
+    } else {
+      session.fileState = RecordingFileState.missing;
     }
   }
 
@@ -371,6 +394,13 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
             stackTrace: stack);
       }
       session.status = RecordingStatus.failed;
+      session.fileState = RecordingFileState.failed;
+      session.failure = RecordingError(
+        code: RecordingErrorCode.startup,
+        message: '录制启动失败',
+        cause: releaseError?.toString(),
+        occurredAt: DateTime.now(),
+      );
       session.error = releaseError == null
           ? '无法启动录制'
           : '录制启动失败且资源未能完全释放：$releaseError；原始文件与素材已保留';
@@ -595,11 +625,18 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       if (_materialError != null) throw StateError('Material write failed');
       if (info.valid && await File(session.rawPath).exists()) {
         session.outputPath = session.rawPath;
+        session.fileState = RecordingFileState.raw;
       }
       session.stopReason = reason;
       session.status = RecordingStatus.ready;
+      session.failure = null;
     } on Object {
       session.status = RecordingStatus.failed;
+      session.fileState = RecordingFileState.failed;
+      session.failure = const RecordingError(
+        code: RecordingErrorCode.native,
+        message: '录制停止时发生错误',
+      );
       session.captureFailed = session.captureFailed || _materialError != null;
       session.error = session.captureFailed
           ? '弹幕素材捕获失败，原始视频已保留，可单独播放或无损导出'
@@ -644,6 +681,11 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         await _save(session);
       } on Object {
         session.status = RecordingStatus.failed;
+      session.fileState = RecordingFileState.failed;
+      session.failure = const RecordingError(
+        code: RecordingErrorCode.fileSave,
+        message: '无法保存录制状态',
+      );
         session.error = '无法保存录制状态，请检查剩余存储空间；原始文件已保留';
       }
       notifyListeners();
@@ -701,6 +743,11 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (!rawExists) {
       session.status = RecordingStatus.failed;
+      session.fileState = RecordingFileState.missing;
+      session.failure = const RecordingError(
+        code: RecordingErrorCode.fileSave,
+        message: '原始录制文件不存在',
+      );
       session.error = '原始录制文件不存在';
       await _save(session);
       notifyListeners();
@@ -718,6 +765,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         session.mode == RecordingMode.burnDanmaku;
     session.exportProgress = 0;
     session.status = RecordingStatus.queued;
+    session.fileState = RecordingFileState.exporting;
+    session.failure = null;
     session.error = null;
     _queue.add(id);
     try {
@@ -725,6 +774,11 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     } on Object {
       _queue.remove(id);
       session.status = RecordingStatus.failed;
+      session.fileState = RecordingFileState.failed;
+      session.failure = const RecordingError(
+        code: RecordingErrorCode.fileSave,
+        message: '无法保存导出任务',
+      );
       session.error = '无法保存导出任务，请检查剩余存储空间';
       notifyListeners();
       return;
@@ -744,6 +798,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         final session = _find(id);
         final foregroundGeneration = _foregroundGeneration;
         session.status = RecordingStatus.exporting;
+        session.fileState = RecordingFileState.exporting;
         await _save(session);
         notifyListeners();
         final temporary = p.join(session.directory, 'export.partial.mp4');
@@ -804,6 +859,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
           if (retainedRaw) {
             session.outputPath = session.rawPath;
             session.status = RecordingStatus.complete;
+            session.fileState = RecordingFileState.exported;
             session.exportProgress = 1;
             session.error = 'MP4无法无损封装，已保留原始MKV（含录制缓存尾部）';
             developer.log('stage=exported mode=raw',
@@ -825,6 +881,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
                 () => _ensureExportCanContinue(session, foregroundGeneration));
             session.outputPath = output.path;
             session.status = RecordingStatus.complete;
+            session.fileState = RecordingFileState.playable;
             session.durationMs = result.duration.inMilliseconds;
             session.exportProgress = 1;
             session.error = session.mode != RecordingMode.videoOnly &&
@@ -837,13 +894,16 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         } on Object catch (error) {
           if (_shuttingDown) {
             session.status = RecordingStatus.ready;
+            session.fileState = RecordingFileState.raw;
             session.error = '应用关闭前已停止导出，原始文件与素材已保留';
           } else if (foregroundGeneration != _foregroundGeneration &&
               !_cancelled.contains(session.id)) {
             session.status = RecordingStatus.queued;
+            session.fileState = RecordingFileState.exporting;
             if (!_queue.contains(session.id)) _queue.insert(0, session.id);
           } else {
             session.status = RecordingStatus.failed;
+            session.fileState = RecordingFileState.failed;
             session.error = _cancelled.contains(session.id)
                 ? '已取消导出，原始文件与素材已保留'
                 : session.captureFailed && session.exportBurnDanmaku
@@ -966,6 +1026,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       await _backend.cancel();
     } else if (session.status == RecordingStatus.queued) {
       session.status = RecordingStatus.ready;
+      session.fileState = RecordingFileState.raw;
       await _save(session);
       notifyListeners();
     }
@@ -1038,6 +1099,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         continue;
       }
       session.status = RecordingStatus.ready;
+      session.fileState = RecordingFileState.raw;
       session.error = '应用关闭前已停止导出，原始文件与素材已保留';
       try {
         await _save(session);
