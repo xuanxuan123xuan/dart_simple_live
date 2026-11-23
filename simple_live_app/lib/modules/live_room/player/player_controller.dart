@@ -22,6 +22,9 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/modules/live_room/live_room_auto_quality_buffer_tracker.dart';
+import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
+import 'package:simple_live_app/modules/live_room/player/mpv_ohos_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/ohos_listening_player.dart';
 import 'package:simple_live_app/modules/live_room/player/player_volume_session_policy.dart';
 import 'package:simple_live_app/services/background_playback_service.dart';
 import 'package:simple_live_app/services/live_latency_telemetry_service.dart';
@@ -126,6 +129,73 @@ class _DanmakuReplayEntry {
 const int _kDanmakuReplayLimit = 300;
 
 mixin PlayerMixin {
+  /// Listening mode only changes the native video track. Playback keeps its
+  /// audio clock and is never paused as a substitute for track switching.
+  final RxBool listeningMode = false.obs;
+  final RxBool listeningModeChanging = false.obs;
+  LiveListeningSession? _listeningSession;
+  OhosListeningPlayer? _ohosListeningPlayer;
+  bool _listeningClosed = false;
+
+  bool get listeningPlaybackAvailable {
+    final player = _ohosListeningPlayer;
+    return !_listeningClosed &&
+        player != null &&
+        player.supportsVideoTrackSwitch &&
+        player.isInitialized;
+  }
+
+  bool get canToggleListeningMode =>
+      listeningPlaybackAvailable && !listeningModeChanging.value;
+
+  OhosListeningPlayer? get ohosListeningPlayer => _ohosListeningPlayer;
+
+  LiveListeningSession get listeningSession => _listeningSession ??=
+      LiveListeningSession(
+        writeVideoEnabled: (enabled) async {
+          final player = _ohosListeningPlayer;
+          if (player == null || !player.supportsVideoTrackSwitch) {
+            throw UnsupportedError('当前鸿蒙播放器不支持视频轨道切换');
+          }
+          await player.setVideoEnabled(enabled);
+        },
+        canChange: () => listeningPlaybackAvailable,
+        onChanged: () {
+          listeningMode.value = _listeningSession!.listening;
+          listeningModeChanging.value = _listeningSession!.changing;
+          _setKeepScreenAwake(_ohosListeningPlayer?.isPlaying ?? false);
+        },
+      );
+
+  Future<void> toggleListeningMode() async {
+    if (!canToggleListeningMode) return;
+    await listeningSession.setListening(!listeningMode.value);
+  }
+
+  /// Serializes a source mutation with listening track changes.
+  Future<void> withListeningSource(Future<void> Function() operation) {
+    if (_listeningClosed) return Future<void>.value();
+    return listeningSession.withSource(operation);
+  }
+
+  /// Desktop compatibility entry point. OHOS source changes are owned by the
+  /// room's revisioned native widget and therefore do not call media_kit.
+  Future<void> openListeningMedia(
+    Media media, {
+    bool Function()? isCurrent,
+  }) {
+    if (_listeningClosed || !(isCurrent?.call() ?? true)) {
+      return Future<void>.value();
+    }
+    if (Utils.isOhos) return Future<void>.value();
+    return withListeningSource(() => player.open(media));
+  }
+
+  Future<void> closeListeningSession() async {
+    _listeningClosed = true;
+    await _listeningSession?.close();
+  }
+
   bool _playerInitialized = false;
   GlobalKey<VideoState> globalPlayerKey = GlobalKey<VideoState>();
   GlobalKey globalDanmuKey = GlobalKey();
@@ -139,7 +209,9 @@ mixin PlayerMixin {
   }
 
   void _setKeepScreenAwake(bool enabled) {
-    _playbackDisplayLease?.setKeepScreenAwake(enabled);
+    _playbackDisplayLease?.setKeepScreenAwake(
+      enabled && !listeningMode.value && !listeningModeChanging.value,
+    );
   }
 
   void setPlaybackKeepScreenAwake(bool enabled) {
@@ -798,6 +870,9 @@ mixin PlayerMixin {
 
   void attachOhosVideoController(VideoPlayerController controller) {
     _ohosVideoController = controller;
+    _ohosListeningPlayer = controller is MpvOhosVideoController
+        ? MpvListeningPlayer(controller)
+        : AvPlayerListeningPlayer(controller);
     BackgroundPlaybackService.instance.attachOhosController(controller);
     updateOhosVideoState(controller.value);
     if (_livePlaybackSource != null && _liveLinkHealthCollector.isActive) {
@@ -809,6 +884,7 @@ mixin PlayerMixin {
     if (identical(_ohosVideoController, controller)) {
       BackgroundPlaybackService.instance.detachOhosController(controller);
       _ohosVideoController = null;
+      _ohosListeningPlayer = null;
       _liveLatencyChaseSamplingLoop.stop();
       ohosPlaying.value = false;
       ohosBuffering.value = false;
@@ -3799,6 +3875,7 @@ class PlayerController extends BaseController
   String get ohosPlaybackProfileDiagnostic => 'stable';
 
   Future<void> closePlayerResources() async {
+    await closeListeningSession();
     if (_playerClosing) {
       return;
     }
