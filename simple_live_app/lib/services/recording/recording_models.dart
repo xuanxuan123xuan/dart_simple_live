@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 enum RecordingMode { videoOnly, videoWithDanmaku, burnDanmaku }
@@ -10,6 +11,64 @@ enum RecordingStatus {
   exporting,
   complete,
   failed
+}
+
+/// Durable file stages are independent from the high-level session status.
+/// A failed export can retain a usable raw capture for a later retry.
+enum RecordingFileState {
+  missing,
+  partial,
+  raw,
+  playable,
+  exporting,
+  exported,
+  deleted,
+  failed,
+}
+
+enum RecordingErrorCode {
+  startup,
+  native,
+  fileSave,
+  sessionCleanup,
+  timeline,
+  unsupported,
+  unknown,
+}
+
+class RecordingError {
+  const RecordingError({
+    required this.code,
+    required this.message,
+    this.nativeCode,
+    this.cause,
+    this.occurredAt,
+  });
+
+  final RecordingErrorCode code;
+  final String message;
+  final int? nativeCode;
+  final String? cause;
+  final DateTime? occurredAt;
+
+  Map<String, dynamic> toJson() => {
+        'code': code.name,
+        'message': message,
+        if (nativeCode != null) 'nativeCode': nativeCode,
+        if (cause != null) 'cause': cause,
+        if (occurredAt != null) 'occurredAt': occurredAt!.toIso8601String(),
+      };
+
+  factory RecordingError.fromJson(Map<String, dynamic> json) => RecordingError(
+        code: RecordingErrorCode.values.firstWhere(
+          (code) => code.name == json['code'],
+          orElse: () => RecordingErrorCode.unknown,
+        ),
+        message: json['message'] as String? ?? '录制失败',
+        nativeCode: (json['nativeCode'] as num?)?.toInt(),
+        cause: json['cause'] as String?,
+        occurredAt: DateTime.tryParse(json['occurredAt'] as String? ?? ''),
+      );
 }
 
 typedef RecordingState = RecordingStatus;
@@ -78,7 +137,9 @@ class RecordingSession {
       this.fileStartMs = 0,
       this.exportBurnDanmaku = false,
       this.captureFailed = false,
-      this.exportProgress = 0});
+      this.exportProgress = 0,
+      this.fileState = RecordingFileState.partial,
+      this.failure});
   final String id;
   final String directory;
   final String roomId;
@@ -98,6 +159,8 @@ class RecordingSession {
   bool exportBurnDanmaku;
   bool captureFailed;
   double exportProgress;
+  RecordingFileState fileState;
+  RecordingError? failure;
   String get rawPath => '$directory/raw.mkv';
   Map<String, dynamic> toJson() => {
         'version': 1,
@@ -119,6 +182,8 @@ class RecordingSession {
         'exportBurnDanmaku': exportBurnDanmaku,
         'captureFailed': captureFailed,
         'exportProgress': exportProgress,
+        'fileState': fileState.name,
+        if (failure != null) 'failure': failure!.toJson(),
       };
   factory RecordingSession.fromJson(
           Map<String, dynamic> json, String directory) =>
@@ -141,7 +206,21 @@ class RecordingSession {
           fileStartMs: (json['fileStartMs'] as num?)?.toInt() ?? 0,
           exportBurnDanmaku: json['exportBurnDanmaku'] == true,
           captureFailed: json['captureFailed'] == true,
-          exportProgress: (json['exportProgress'] as num?)?.toDouble() ?? 0);
+          exportProgress: (json['exportProgress'] as num?)?.toDouble() ?? 0,
+          fileState: _fileStateFromJson(json['fileState'] as String?),
+          failure: json['failure'] is Map
+              ? RecordingError.fromJson(
+                  Map<String, dynamic>.from(json['failure'] as Map),
+                )
+              : null);
+
+  static RecordingFileState _fileStateFromJson(String? value) {
+    if (value == null) return RecordingFileState.partial;
+    return RecordingFileState.values.firstWhere(
+      (state) => state.name == value,
+      orElse: () => RecordingFileState.partial,
+    );
+  }
 }
 
 class RecordingOverlayItem {
@@ -227,6 +306,99 @@ class RecordingMediaInfo {
   bool get mp4Compatible =>
       (videoCodec == 'h264' || videoCodec == 'hevc') &&
       (audioCodec == null || audioCodec == 'aac');
+}
+
+/// One decoded frame fingerprint paired with its media PTS.
+class RecordingFingerprint {
+  const RecordingFingerprint(this.position, this.fingerprint);
+
+  final Duration position;
+  final String fingerprint;
+}
+
+/// Parse the compact metadata emitted by the native fingerprint filter.
+List<RecordingFingerprint> parseRecordingFingerprints(String metadata) {
+  try {
+    final map = jsonDecode(metadata) as Map<String, dynamic>;
+    final frames = <RecordingFingerprint>[];
+    for (var i = 0; i < 10; i++) {
+      final pts = double.tryParse('${map['fp$i.pts']}');
+      final hex = map['fp$i.hex'];
+      if (pts != null &&
+          pts.isFinite &&
+          hex is String &&
+          RegExp(r'^[0-9a-f]{512}$').hasMatch(hex)) {
+        frames.add(RecordingFingerprint(
+          Duration(microseconds: (pts * 1000000).round()),
+          hex,
+        ));
+      }
+    }
+    return frames;
+  } on Object {
+    return const [];
+  }
+}
+
+/// Recover the media-to-file offset from independent decoded frames.
+RecordingTimeline? matchRecordingTimeline(
+  Iterable<RecordingFingerprint> source,
+  Iterable<RecordingFingerprint> recorded,
+) {
+  Map<String, Set<int>> index(Iterable<RecordingFingerprint> frames) {
+    final result = <String, Set<int>>{};
+    for (final frame in frames) {
+      result
+          .putIfAbsent(frame.fingerprint, () => <int>{})
+          .add(frame.position.inMicroseconds);
+    }
+    return result;
+  }
+
+  final sourceIndex = index(source);
+  final recordedIndex = index(recorded);
+  final offsets = <int>[];
+  for (final entry in recordedIndex.entries) {
+    final original = sourceIndex[entry.key];
+    if (entry.value.length == 1 && original?.length == 1) {
+      offsets.add(original!.single - entry.value.single);
+    }
+  }
+  if (offsets.length < 3) return null;
+  offsets.sort();
+  final median = offsets[offsets.length ~/ 2];
+  if (offsets.any((offset) => (offset - median).abs() > 35000)) return null;
+  return RecordingTimeline(
+    mediaStart: Duration(microseconds: median),
+    confirmed: true,
+  );
+}
+
+/// Validate an offset and retain the first decoded frame timestamp.
+RecordingTimeline? verifyRecordingTimeline(
+  Iterable<RecordingFingerprint> source,
+  Iterable<RecordingFingerprint> recorded, {
+  Duration fileStart = Duration.zero,
+  Duration tolerance = const Duration(microseconds: 35000),
+}) {
+  final matched = matchRecordingTimeline(source, recorded);
+  if (matched == null || tolerance < Duration.zero) return null;
+  final sourceFrames = source.toList(growable: false);
+  final recordedFrames = recorded.toList(growable: false);
+  if (sourceFrames.isEmpty || recordedFrames.isEmpty) return null;
+  final offset = matched.mediaStart;
+  for (final sourceFrame in sourceFrames) {
+    for (final recordedFrame in recordedFrames) {
+      if (sourceFrame.fingerprint != recordedFrame.fingerprint) continue;
+      final error = sourceFrame.position - recordedFrame.position - offset;
+      if (error.abs() > tolerance) return null;
+    }
+  }
+  return RecordingTimeline(
+    mediaStart: offset + fileStart,
+    confirmed: true,
+    fileStart: fileStart,
+  );
 }
 
 abstract interface class RecordingBackend {
