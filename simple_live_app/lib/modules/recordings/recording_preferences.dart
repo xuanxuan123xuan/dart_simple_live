@@ -11,6 +11,22 @@ import 'package:simple_live_app/services/recording/recording_models.dart';
 const _recordingModeKey = 'RecordingMode';
 const _recordingDirectoryKey = 'RecordingDirectory';
 
+abstract final class RecordingPreferences {
+  static Future<RecordingMode?> chooseMode(BuildContext context) =>
+      chooseRecordingMode(context);
+
+  static Future<Directory?> chooseDirectory() => chooseRecordingDirectory();
+
+  static Future<Directory?> resolveOrChooseDirectory() =>
+      resolveOrChooseRecordingDirectory();
+
+  static Future<Directory> resolveDirectory({bool create = false}) =>
+      resolveRecordingDirectory(create: create);
+
+  static Future<void> rememberDirectory(Directory directory) =>
+      rememberRecordingDirectory(directory);
+}
+
 String recordingModeLabel(RecordingMode mode) => switch (mode) {
       RecordingMode.videoOnly => '仅视频',
       RecordingMode.videoWithDanmaku => '视频＋弹幕数据',
