@@ -68,6 +68,13 @@ void main() {
     ));
     final id = service.activeSession!.id;
     await service.stop();
+    for (var attempt = 0; attempt < 20; attempt++) {
+      if (service.sessions.single.status != RecordingStatus.exporting &&
+          service.sessions.single.status != RecordingStatus.queued) {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
     expect(service.sessions.single.id, id);
     expect(await File(service.sessions.single.rawPath).exists(), isTrue);
     await service.withSessionFiles(id, (session) async {
