@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
+import 'package:simple_live_app/services/recording/ohos_mpv_recording_bridge.dart';
 import 'package:simple_live_app/modules/live_room/player/mpv_ohos_decoder_policy.dart';
 import 'package:video_player/video_player.dart';
 
@@ -98,6 +99,7 @@ class MpvOhosVideoController extends VideoPlayerController {
   Timer? _hwdecConfirmationTimer;
   Future<void> _decoderTransition = Future<void>.value();
   StreamSubscription? _eventSub;
+  OhosMpvRecordingBridge? _recordingBridge;
 
   // Raw mpv state used to synthesize VideoPlayerValue.
   bool _paused = false;
@@ -162,6 +164,34 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   @override
   int get textureId => _mpvTextureId;
+
+  int get mpvGeneration => _generation;
+
+  Future<OhosMpvRecordingBridge> initializeRecordingBridge({
+    void Function(Object error, StackTrace stackTrace)? onError,
+  }) async {
+    if (_mpvDisposed || _generation <= 0) {
+      throw StateError('鸿蒙播放器尚未创建');
+    }
+    final existing = _recordingBridge;
+    if (existing != null) {
+      await existing.initialize();
+      return existing;
+    }
+    final bridge = OhosMpvRecordingBridge(
+      generation: _generation,
+      events: _events.receiveBroadcastStream(),
+      onError: onError,
+    );
+    _recordingBridge = bridge;
+    try {
+      await bridge.initialize();
+      return bridge;
+    } on Object {
+      _recordingBridge = null;
+      rethrow;
+    }
+  }
 
   /// True after native mpv reports that a video frame was presented for the
   /// current stream. This is deliberately driven by the native
@@ -1019,6 +1049,9 @@ class MpvOhosVideoController extends VideoPlayerController {
     _fileLoadedWaiter = null;
     _eventSub?.cancel();
     _eventSub = null;
+    final recordingBridge = _recordingBridge;
+    _recordingBridge = null;
+    await recordingBridge?.release();
     try {
       await _method.invokeMethod('dispose', {'generation': _generation});
     } on PlatformException {
