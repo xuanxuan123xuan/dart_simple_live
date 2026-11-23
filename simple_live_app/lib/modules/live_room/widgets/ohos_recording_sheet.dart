@@ -35,9 +35,13 @@ class _OhosRecordingSheet extends StatelessWidget {
                     : Icons.fiber_manual_record_outlined,
                 color: active ? Colors.redAccent : null,
               ),
-              title: Text(active ? '停止并保存' : '开始录制'),
+              title: Text(
+                busy ? '正在处理录制' : active ? '停止并保存' : '开始录制',
+              ),
               subtitle: Text(
-                active
+                busy
+                    ? '请等待播放器 source 完成切换'
+                    : active
                     ? '关闭录制后由播放器 Native source 完成收尾'
                     : unavailable ?? '按当前播放器线路录制，离开直播间时自动保存',
               ),
