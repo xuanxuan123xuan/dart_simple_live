@@ -21,11 +21,11 @@ class UnsupportedRecordingMpvBridge implements RecordingMpvBridge {
 
   @override
   Future<void> command(List<String> command) =>
-      Future<void>.error(const UnsupportedError('OHOS MPV bridge unavailable'));
+      Future<void>.error(UnsupportedError('OHOS MPV bridge unavailable'));
 
   @override
   Future<String> getProperty(String name) =>
-      Future<String>.error(const UnsupportedError('OHOS MPV bridge unavailable'));
+      Future<String>.error(UnsupportedError('OHOS MPV bridge unavailable'));
 
   @override
   Future<void> drain() async {}
