@@ -148,6 +148,9 @@ mixin PlayerMixin {
   bool get canToggleListeningMode =>
       listeningPlaybackAvailable && !listeningModeChanging.value;
 
+  bool get videoPresentationEnabled =>
+      !listeningMode.value && !listeningModeChanging.value;
+
   OhosListeningPlayer? get ohosListeningPlayer => _ohosListeningPlayer;
 
   LiveListeningSession get listeningSession => _listeningSession ??=
@@ -210,7 +213,7 @@ mixin PlayerMixin {
 
   void _setKeepScreenAwake(bool enabled) {
     _playbackDisplayLease?.setKeepScreenAwake(
-      enabled && !listeningMode.value && !listeningModeChanging.value,
+      enabled && videoPresentationEnabled,
     );
   }
 
