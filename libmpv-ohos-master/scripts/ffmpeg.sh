@@ -76,6 +76,8 @@ cd .build
   --enable-demuxer=flv,live_flv,hls,mpegts,mov,matroska \
   --enable-demuxer=ogg,aac,mp3,flac,wav \
   \
+  --enable-muxer=matroska \
+  \
   --enable-protocol=file,http,https,tcp,tls,udp \
   --enable-protocol=rtmp,rtmps,rtmpt,rtmpts,rtmpe \
   --enable-protocol=hls,crypto,data,pipe,fd \
