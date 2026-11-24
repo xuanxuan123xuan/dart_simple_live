@@ -20,10 +20,10 @@
 
 ### 最终提交和工作树
 
-- 最终 HEAD：`db28c41b`，提交信息为 `fix(ohos): wait for mpv before probing recording`。
+- 最终 HEAD：`1fc57a4e`，提交信息为 `fix(ohos): align mpv readiness timeout`。
 - 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`、`bbd33710`、`a5ad6a8c`。
 - Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`、`89c39fb2`。
-- Native 构建配置和录制契约提交：`4583c817`、`89c39fb2`、`9114727d`、`46ccb437`、`db28c41b`。
+- Native 构建配置和录制契约提交：`4583c817`、`89c39fb2`、`9114727d`、`46ccb437`、`db28c41b`、`7a7649d9`、`1fc57a4e`。
 - 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
 - 源码清理提交：`7c3973e0`、`cbcd29cd`。
 - 所有上述提交均已在 `harmonyos` 的祖先链中。当前未提交的源码改动只有三个用户版本号文件，审计文档由本次单独提交。
