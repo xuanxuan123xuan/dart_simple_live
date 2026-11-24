@@ -410,12 +410,12 @@ HAP 为 stripped AArch64 ELF。AOT 和 ABC 只能确认编译、链接、模块�
 
 HAP 已打包 libmpv.so、libmpv_napi.so 和 OhosMpvPlugin。
 
-当前直播间页面的实际构建入口是 simple_live_app/lib/modules/live_room/live_room_page.dart:840，该入口使用：
+当前直播间页面的实际构建入口是 `simple_live_app/lib/modules/live_room/live_room_page.dart`，默认使用：
 
-- simple_live_app/lib/modules/live_room/player/ohos_video_player.dart
-- video_player_ohos
+- simple_live_app/lib/modules/live_room/player/mpv_ohos_player.dart
+- simple_live_app/ohos/entry/src/main/ets/plugins/OhosMpvPlugin.ets
 
-当前源码同时保留 AVPlayer 和 libmpv 两条路径。HAP 证明 OhosMpvPlugin 已编译进包，但不能仅凭源码确认它是否是默认直播播放链路。
+当前源码仍保留 AVPlayer 兼容实现，默认直播播放链路已经是 libmpv。`video_player_ohos` 仅保留用于 PIP surface registry 和兼容测试，最终 HAP 和设备行为仍需重新验证。
 
 ### 后台播放
 
@@ -458,7 +458,7 @@ HAP 中存在 activateAudioFocus、configureAudioSession、prepareAudioSession�
 
 HAP 中存在 enter、prepareAuto、cancelAuto、restorePlayerSurface、useOutputSurface、pipAvailable、pipAutoOnLeaveSupported、pipCanHideDanmaku。
 
-PIP 代码和原生模块已具备，但当前直播间页面使用 OhosVideoPlayer，而 PIP 播放目标由 OhosMpvPlugin 提供，需要真机验证 AVPlayer 入口和 PIP 输出是否一致。
+PIP 代码和原生模块已具备，直播间默认播放器和 PIP 播放目标都由 OhosMpvPlugin 提供，仍需真机验证输出曲面切换时序。
 
 ### 通知
 
