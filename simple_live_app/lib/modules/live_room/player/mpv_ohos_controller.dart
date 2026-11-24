@@ -169,6 +169,21 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   int get mpvGeneration => _generation;
 
+  Future<void> waitUntilCreated({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (_generation <= 0 && !_mpvDisposed) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw TimeoutException('鸿蒙播放器创建超时');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    if (_generation <= 0) {
+      throw StateError('鸿蒙播放器已经释放');
+    }
+  }
+
   Future<OhosMpvRecordingBridge> initializeRecordingBridge({
     void Function(Object error, StackTrace stackTrace)? onError,
   }) async {

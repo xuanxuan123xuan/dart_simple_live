@@ -30,4 +30,12 @@ void main() {
     expect(controller, contains('events: _eventFanout.stream'));
     expect(controller, contains('_eventFanout.add(event)'));
   });
+
+  test('recording capability probing waits for the native mpv generation', () {
+    final roomController = File(
+      'lib/modules/live_room/live_room_controller.dart',
+    ).readAsStringSync();
+
+    expect(roomController, contains('await controller.waitUntilCreated();'));
+  });
 }

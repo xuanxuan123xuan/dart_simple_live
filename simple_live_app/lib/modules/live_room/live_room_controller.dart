@@ -919,6 +919,7 @@ class LiveRoomController extends PlayerController
   Future<void> _probeRecordingCapabilities(
       MpvOhosVideoController controller) async {
     try {
+      await controller.waitUntilCreated();
       final bridge = await controller.initializeRecordingBridge();
       final capabilities = await bridge.recordingCapabilities();
       if (identical(ohosVideoController, controller) && !_roomDisposed) {
