@@ -20,9 +20,10 @@
 
 ### 最终提交和工作树
 
-- 最终 HEAD：`bbd33710`，提交信息为 `fix(ohos): label libmpv playback diagnostics`。
+- 最终 HEAD：`9114727d`，提交信息为 `test(ohos): cover staged stream recording contract`。
 - 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`、`bbd33710`。
-- Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`。
+- Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`、`89c39fb2`。
+- Native 构建配置和录制契约提交：`4583c817`、`9114727d`。
 - 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
 - 源码清理提交：`7c3973e0`、`cbcd29cd`。
 - 所有上述提交均已在 `harmonyos` 的祖先链中。当前未提交的源码改动只有三个用户版本号文件，审计文档由本次单独提交。
@@ -44,7 +45,7 @@
 
 - 听播源码状态：已完成。AVPlayer 路径明确不可用，libmpv 路径具备视频轨道开关，入口已按能力门控。
 - 录制 Dart 业务层、状态机、路由、协调器和错误门控：已完成。
-- Native 录制真实可用性：不可用。当前 ArkTS 录制协议 fail-closed，`getRecordingCapabilities` 返回 `recording_unavailable`，C++ 播放桥没有真实录制实现。
+- Native 录制真实可用性：不可用。ArkTS 已准备 `stream-record` start/stop 协议，能力开关仍 fail-closed，必须先生成包含 Matroska muxer 的新 libmpv 二进制。
 - 当前 `OhosRecordingBackend` 只负责已有录制文件的探测、复制和导出，不提供 FFmpeg 编码。
 
 ### 验证结果
@@ -67,7 +68,7 @@
 | 阶段 | 状态 | 说明 |
 |---|---|---|
 | A 依赖最少 | 已完成 | 纯 Dart 听播、录制模型、诊断和相关测试已通过。 |
-| B 原生桥 | 阻塞 | 协议和能力门控已完成，真实 Native 录制库和最终 HAP 尚不可验证。 |
+| B 原生桥 | 阻塞 | Matroska 构建配置和 stream-record 协议已准备，能力开关等待新 libmpv 和最终 HAP。 |
 | C 播放器 | 已完成 | 默认入口已切换到 libmpv，PIP 与默认播放器源码路径一致，设备行为待验证。 |
 | D 直播间控制器 | 已完成 | 协调器、互斥、房间退出和应用退出清理已接线。 |
 | E UI | 已完成 | 听播面板、录制页面和路由已接线，录制不可用状态有明确反馈。 |
@@ -75,9 +76,10 @@
 ### 剩余阻塞项
 
 1. 为最终 HEAD 提供可用的 Flutter OHOS、Hvigor、HarmonyOS SDK 和 JDK 构建链，重新生成 HAP。
-2. 提供并验证 `libsimplelive_recording.so` 及其 ABI，完成真实 Native 录制编码、轮询、取消、释放和时间轴校验。
-3. 在真实设备验证 libmpv 听播、AVPlayer 禁用、PIP 输出曲面、后台播放、线路切换和退出生命周期。
-4. 修复已有 UI 测试中的 `Constant` getter 编译问题，再运行完整测试命令。
+2. 使用更新后的 FFmpeg/libmpv 构建生成 Matroska muxer，并将 `STREAM_RECORD_BACKEND_ENABLED` 切换为 true。
+3. 验证 stream-record 的 start、stop、文件完整性、录制错误事件和时间轴行为。
+4. 在真实设备验证 libmpv 听播、AVPlayer 禁用、PIP 输出曲面、后台播放、线路切换和退出生命周期。
+5. 修复已有 UI 测试中的 `Constant` getter 编译问题，再运行完整测试命令。
 
 当前可以进入源码审查和模拟器级回归，不能进入真实设备最终验收。
 
