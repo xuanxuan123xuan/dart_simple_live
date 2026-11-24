@@ -20,8 +20,8 @@
 
 ### 最终提交和工作树
 
-- 最终 HEAD：`7c75be50`，提交信息为 `fix(ohos): label unavailable recording capabilities`。
-- 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`。
+- 最终 HEAD：`ece52852`，提交信息为 `fix(ohos): use libmpv as default live player`。
+- 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`。
 - Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`。
 - 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
 - 源码清理提交：`7c3973e0`、`cbcd29cd`。
@@ -35,9 +35,10 @@
 - 应用退出流程 `_closeAppGracefully` 已调用 `RecordingService.instance.shutdown`。
 - 听播和录制互斥。听播入口检查 `listeningPlaybackAvailable`，录制能力检测检查 `recordingCoordinator.requested` 和 `listeningMode`，来源切换由 `LiveListeningSession` 串行化。
 - AVPlayer 实现 `AvPlayerListeningPlayer.supportsVideoTrackSwitch == false`，入口和切换操作会被禁用。
-- libmpv 实现 `MpvListeningPlayer`，调用 `MpvOhosVideoController.setVideoEnabled`。当前直播间默认构建入口仍是 `OhosVideoPlayer`，因此听播只对真实挂接的 libmpv 控制器开放。
+- libmpv 实现 `MpvListeningPlayer`，调用 `MpvOhosVideoController.setVideoEnabled`。当前直播间默认构建入口已切换为 `MpvOhosPlayer`，听播和录制能力检查使用同一个真实 libmpv 控制器。
+- `EntryAbility` 已注册 `OhosMpvPlugin`，`simple_live/ohos_mpv`、事件桥、Texture/NAPI 和 PIP 管理器具备运行时入口。
 - 后台播放由 `PlayerController.attachOhosVideoController` 把实际控制器交给 `BackgroundPlaybackService`，再连接 OHOS AVSession、后台任务和 WantAgent。
-- PIP 通过 `PipSurfaceRegistry` 和 `OhosMpvPlugin` 的 `PipPlaybackTarget` 管理输出曲面。源码已完成注册表接线，但默认直播入口是 AVPlayer，PIP 与默认播放器的曲面一致性仍需真机验证。
+- PIP 通过 `PipSurfaceRegistry` 和 `OhosMpvPlugin` 的 `PipPlaybackTarget` 管理输出曲面。默认直播入口已切换为 libmpv，源码路径已经一致，仍需真机验证曲面切换时序。
 
 ### 听播和录制状态
 
@@ -67,7 +68,7 @@
 |---|---|---|
 | A 依赖最少 | 已完成 | 纯 Dart 听播、录制模型、诊断和相关测试已通过。 |
 | B 原生桥 | 阻塞 | 协议和能力门控已完成，真实 Native 录制库和最终 HAP 尚不可验证。 |
-| C 播放器 | 阻塞 | AVPlayer/libmpv 能力门控已完成，PIP 与默认播放器曲面及设备行为待验证。 |
+| C 播放器 | 已完成 | 默认入口已切换到 libmpv，PIP 与默认播放器源码路径一致，设备行为待验证。 |
 | D 直播间控制器 | 已完成 | 协调器、互斥、房间退出和应用退出清理已接线。 |
 | E UI | 已完成 | 听播面板、录制页面和路由已接线，录制不可用状态有明确反馈。 |
 
