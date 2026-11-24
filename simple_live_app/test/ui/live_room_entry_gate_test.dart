@@ -7,9 +7,9 @@ void main() {
       .readAsStringSync()
       .replaceAll('\r\n', '\n');
 
-  test('HarmonyOS live room uses the AVPlayer widget by default', () {
-    expect(page, contains('child: OhosVideoPlayer('));
-    expect(page, isNot(contains('child: MpvOhosPlayer(')));
+  test('HarmonyOS live room uses the libmpv widget by default', () {
+    expect(page, contains('child: MpvOhosPlayer('));
+    expect(page, isNot(contains('child: OhosVideoPlayer(')));
   });
 
   test('listening controls are rendered only for a capable player', () {
