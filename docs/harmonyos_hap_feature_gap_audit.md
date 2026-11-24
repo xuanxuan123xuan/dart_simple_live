@@ -4,10 +4,10 @@
 
 - 审计分支：harmonyos
 - 初始审计提交：a6d73ece
-- 复检 HEAD：29513eb0
+- 最终代码 HEAD：616e0a9f
 - 真实 HAP：/Users/xuan/Downloads/SimpleLive_26.4.3.hap
 - HAP SHA-256：84311b2be02cd3dcf80505af00ba46d34bedffeb46177e969081255d126d115b
-- 当前文档状态：已完成初始审计和复检，源码修复仍需完成 HAP 对齐
+- 当前文档状态：已完成最终收口复核，默认播放器和插件注册已更新，Native 录制库仍阻塞
 - 本次审计不修改源码，不合并 dev，不创建 PR，不 push
 
 用户已有的版本号修改必须保留：
