@@ -20,7 +20,7 @@
 
 ### 最终提交和工作树
 
-- 最终 HEAD：`ece52852`，提交信息为 `fix(ohos): use libmpv as default live player`。
+- 最终 HEAD：`616e0a9f`，提交信息为 `fix(ohos): register libmpv playback plugin`。
 - 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`。
 - Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`。
 - 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
