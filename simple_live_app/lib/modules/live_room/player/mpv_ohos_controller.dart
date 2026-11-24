@@ -170,7 +170,7 @@ class MpvOhosVideoController extends VideoPlayerController {
   int get mpvGeneration => _generation;
 
   Future<void> waitUntilCreated({
-    Duration timeout = const Duration(seconds: 5),
+    Duration timeout = const Duration(seconds: 20),
   }) async {
     final deadline = DateTime.now().add(timeout);
     while (_generation <= 0 && !_mpvDisposed) {
