@@ -1,0 +1,23 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('OHOS build enables the Matroska muxer for the staged recorder', () {
+    final ffmpeg = File(
+      '../libmpv-ohos-master/scripts/ffmpeg.sh',
+    ).readAsStringSync();
+
+    expect(ffmpeg, contains('--enable-muxer=matroska'));
+  });
+
+  test('ArkTS keeps stream-record fail-closed until the rebuilt libmpv lands', () {
+    final plugin = File(
+      'ohos/entry/src/main/ets/plugins/OhosMpvPlugin.ets',
+    ).readAsStringSync();
+
+    expect(plugin, contains('const STREAM_RECORD_BACKEND_ENABLED = false;'));
+    expect(plugin, contains("setPropertyString('stream-record', recordingPath"));
+    expect(plugin, contains("setPropertyString('stream-record', ''"));
+  });
+}
