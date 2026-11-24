@@ -20,10 +20,10 @@
 
 ### 最终提交和工作树
 
-- 最终 HEAD：`9114727d`，提交信息为 `test(ohos): cover staged stream recording contract`。
-- 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`、`bbd33710`。
+- 最终 HEAD：`db28c41b`，提交信息为 `fix(ohos): wait for mpv before probing recording`。
+- 播放器和听播任务提交：`618a9671`、`efb980be`、`c3be94f5`、`1ef3c530`、`a1a3dfde`、`ece52852`、`616e0a9f`、`bbd33710`、`a5ad6a8c`。
 - Native 录制桥任务提交：`76d11ee2`、`0faf1d34`、`2601f58a`、`7c75be50`、`89c39fb2`。
-- Native 构建配置和录制契约提交：`4583c817`、`9114727d`。
+- Native 构建配置和录制契约提交：`4583c817`、`89c39fb2`、`9114727d`、`46ccb437`、`db28c41b`。
 - 录制业务接线提交：`e8c2fb65`、`bcb1e581`、`f7796b15`、`5b56c660`、`171929fa`、`8c7bc6ff`、`aee2f8e0`、`cb73da91`。
 - 源码清理提交：`7c3973e0`、`cbcd29cd`。
 - 所有上述提交均已在 `harmonyos` 的祖先链中。当前未提交的源码改动只有三个用户版本号文件，审计文档由本次单独提交。
@@ -38,6 +38,8 @@
 - AVPlayer 实现 `AvPlayerListeningPlayer.supportsVideoTrackSwitch == false`，入口和切换操作会被禁用。
 - libmpv 实现 `MpvListeningPlayer`，调用 `MpvOhosVideoController.setVideoEnabled`。当前直播间默认构建入口已切换为 `MpvOhosPlayer`，听播和录制能力检查使用同一个真实 libmpv 控制器。
 - `EntryAbility` 已注册 `OhosMpvPlugin`，`simple_live/ohos_mpv`、事件桥、Texture/NAPI 和 PIP 管理器具备运行时入口。
+- 听播模式使用 `Offstage` 隐藏视频层并保留 libmpv 控制器，返回视频不会销毁音频播放实例。
+- 录制桥复用播放器的 Dart 事件广播，能力探测等待原生 mpv generation，避免覆盖播放器事件或过早失败。
 - 后台播放由 `PlayerController.attachOhosVideoController` 把实际控制器交给 `BackgroundPlaybackService`，再连接 OHOS AVSession、后台任务和 WantAgent。
 - PIP 通过 `PipSurfaceRegistry` 和 `OhosMpvPlugin` 的 `PipPlaybackTarget` 管理输出曲面。默认直播入口已切换为 libmpv，源码路径已经一致，仍需真机验证曲面切换时序。
 
