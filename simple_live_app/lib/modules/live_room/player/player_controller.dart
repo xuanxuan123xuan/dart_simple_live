@@ -3849,7 +3849,7 @@ class PlayerController extends BaseController
                         ? "播放中"
                         : "已暂停";
     return <MapEntry<String, String>>[
-      const MapEntry("Backend", "HarmonyOS AVPlayer"),
+      const MapEntry("Backend", "HarmonyOS libmpv"),
       MapEntry("State", state),
       MapEntry(
         "Resolution",
