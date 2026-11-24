@@ -23,4 +23,11 @@ void main() {
     );
     expect(page, contains('enabled: controller.canToggleListeningMode'));
   });
+
+  test('listening mode keeps the libmpv controller alive under the panel', () {
+    expect(page, contains('child: Offstage('));
+    expect(page, contains('offstage: controller.listeningMode.value'));
+    expect(page, contains('Positioned.fill('));
+    expect(page, contains('child: _buildOhosListeningPanel('));
+  });
 }

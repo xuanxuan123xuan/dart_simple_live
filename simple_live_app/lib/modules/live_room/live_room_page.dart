@@ -771,12 +771,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             mediaQuery.viewPadding.right,
             mediaQuery.viewPadding.bottom,
           );
-          if (controller.listeningMode.value) {
-            return _buildOhosListeningPanel(
-              context,
-              fullScreen: fullScreen,
-            );
-          }
           if (controller.showOfflineOverlay) {
             return Stack(
               fit: StackFit.expand,
@@ -844,27 +838,30 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             children: [
               RepaintBoundary(
                 key: controller.ohosScreenshotKey,
-                child: MpvOhosPlayer(
-                  key: controller.ohosPlayerWidgetKey,
-                  url: url,
-                  revision: revision,
-                  sessionGeneration: controller.ohosPlaybackSessionGeneration,
-                  requestedPlaybackProfile:
-                      AppSettingsController.instance.ohosPlaybackProfile.value,
-                  headers: source.headers,
-                  onError: controller.mediaError,
-                  onControllerReady: controller.attachOhosVideoController,
-                  onControllerDisposed: controller.detachOhosVideoController,
-                  onGenerationValueChanged:
-                      controller.updateOhosVideoStateForGeneration,
-                  onTelemetry: controller.updateOhosTelemetryForGeneration,
-                  onFirstFrame: controller.updateOhosFirstFrameForGeneration,
-                  onPlaybackProfileChanged:
-                      controller.updateOhosPlaybackProfileDecision,
-                  onCompleted: controller.mediaEnd,
-                  initialVolume: controller.ohosVolume.value,
-                  fit: fit,
-                  forcedAspectRatio: forcedAspectRatio,
+                child: Offstage(
+                  offstage: controller.listeningMode.value,
+                  child: MpvOhosPlayer(
+                    key: controller.ohosPlayerWidgetKey,
+                    url: url,
+                    revision: revision,
+                    sessionGeneration: controller.ohosPlaybackSessionGeneration,
+                    requestedPlaybackProfile:
+                        AppSettingsController.instance.ohosPlaybackProfile.value,
+                    headers: source.headers,
+                    onError: controller.mediaError,
+                    onControllerReady: controller.attachOhosVideoController,
+                    onControllerDisposed: controller.detachOhosVideoController,
+                    onGenerationValueChanged:
+                        controller.updateOhosVideoStateForGeneration,
+                    onTelemetry: controller.updateOhosTelemetryForGeneration,
+                    onFirstFrame: controller.updateOhosFirstFrameForGeneration,
+                    onPlaybackProfileChanged:
+                        controller.updateOhosPlaybackProfileDecision,
+                    onCompleted: controller.mediaEnd,
+                    initialVolume: controller.ohosVolume.value,
+                    fit: fit,
+                    forcedAspectRatio: forcedAspectRatio,
+                  ),
                 ),
               ),
               if (!controller.ohosScreenshotInProgress.value)
@@ -928,6 +925,13 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   child: buildLockButton(controller),
                 ),
               buildGestureTip(controller),
+              if (controller.listeningMode.value)
+                Positioned.fill(
+                  child: _buildOhosListeningPanel(
+                    context,
+                    fullScreen: fullScreen,
+                  ),
+                ),
             ],
           );
         }),
