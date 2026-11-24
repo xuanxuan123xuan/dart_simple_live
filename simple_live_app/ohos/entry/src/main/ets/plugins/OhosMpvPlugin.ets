@@ -18,6 +18,9 @@ import mpvNapi from 'libmpv_napi.so';
 const TAG = 'OhosMpvPlugin';
 const METHOD_CHANNEL = 'simple_live/ohos_mpv';
 const EVENT_CHANNEL = 'simple_live/ohos_mpv_events';
+// Keep the Dart protocol ready for the rebuilt libmpv artifact, but do not
+// advertise recording until that artifact contains the Matroska muxer.
+const STREAM_RECORD_BACKEND_ENABLED = false;
 
 interface MpvEvent {
   kind: string;
@@ -149,21 +152,45 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         this.recordingActive = false;
         this.recordingPath = '';
         result.success({'generation': this.recordingGeneration,
-          'streamRecord': false, 'nativeRecording': false,
+          'streamRecord': STREAM_RECORD_BACKEND_ENABLED,
+          'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
           'code': 'recording_unavailable',
-          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
+          'reason': STREAM_RECORD_BACKEND_ENABLED
+            ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
         break;
       case 'recordingStartJob':
-        result.error('recording_unavailable',
-          '当前设备不支持录制：鸿蒙 Native 录制组件未提供', null);
+        if (!STREAM_RECORD_BACKEND_ENABLED) {
+          result.error('recording_unavailable',
+            '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建', null);
+          break;
+        }
+        if (this.recordingActive) {
+          result.error('recording_busy', 'Recording is already active.', null);
+          break;
+        }
+        const recordingPath = call.argument('path') as string;
+        const recordingGeneration = call.argument('generation') as number;
+        mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
+          .then(() => {
+            this.recordingActive = true;
+            this.recordingGeneration = recordingGeneration;
+            this.recordingPath = recordingPath;
+            result.success({'path': recordingPath, 'generation': recordingGeneration});
+          })
+          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
         break;
       case 'recordingCancelJob':
         if (!this.recordingActive) {
           result.success(null);
           break;
         }
-        result.error('recording_unavailable',
-          '当前设备不支持录制：鸿蒙 Native 录制组件未提供', null);
+        mpvNapi.setPropertyString('stream-record', '', call.argument('generation') as number)
+          .then(() => {
+            this.recordingActive = false;
+            this.recordingPath = '';
+            result.success(null);
+          })
+          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
         break;
       case 'recordingReleaseJob':
         if (this.recordingActive) {
@@ -181,11 +208,13 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         });
         break;
       case 'getRecordingCapabilities':
-        result.success({'streamRecord': false, 'nativeRecording': false,
-          'mkvMuxer': false, 'recordingTimeline': false,
+        result.success({'streamRecord': STREAM_RECORD_BACKEND_ENABLED,
+          'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
+          'mkvMuxer': STREAM_RECORD_BACKEND_ENABLED, 'recordingTimeline': false,
           'recordingArguments': false,
           'code': 'recording_unavailable',
-          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
+          'reason': STREAM_RECORD_BACKEND_ENABLED
+            ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
         break;
       case 'verifyRecordingTimeline':
         result.success({'supported': false, 'confirmed': false,
