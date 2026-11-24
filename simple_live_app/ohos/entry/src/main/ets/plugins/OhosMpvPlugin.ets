@@ -154,7 +154,8 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         result.success({'generation': this.recordingGeneration,
           'streamRecord': STREAM_RECORD_BACKEND_ENABLED,
           'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
-          'code': 'recording_unavailable',
+          'code': STREAM_RECORD_BACKEND_ENABLED
+            ? 'mpv_stream_record' : 'recording_unavailable',
           'reason': STREAM_RECORD_BACKEND_ENABLED
             ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
         break;
@@ -212,7 +213,8 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
           'mkvMuxer': STREAM_RECORD_BACKEND_ENABLED, 'recordingTimeline': false,
           'recordingArguments': false,
-          'code': 'recording_unavailable',
+          'code': STREAM_RECORD_BACKEND_ENABLED
+            ? 'mpv_stream_record' : 'recording_unavailable',
           'reason': STREAM_RECORD_BACKEND_ENABLED
             ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
         break;
