@@ -20,4 +20,14 @@ void main() {
     expect(plugin, contains("setPropertyString('stream-record', recordingPath"));
     expect(plugin, contains("setPropertyString('stream-record', ''"));
   });
+
+  test('Dart recording bridge reuses the player event fan-out', () {
+    final controller = File(
+      'lib/modules/live_room/player/mpv_ohos_controller.dart',
+    ).readAsStringSync();
+
+    expect(controller, contains('StreamController<dynamic>.broadcast()'));
+    expect(controller, contains('events: _eventFanout.stream'));
+    expect(controller, contains('_eventFanout.add(event)'));
+  });
 }

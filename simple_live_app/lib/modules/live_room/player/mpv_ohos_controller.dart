@@ -99,6 +99,8 @@ class MpvOhosVideoController extends VideoPlayerController {
   Timer? _hwdecConfirmationTimer;
   Future<void> _decoderTransition = Future<void>.value();
   StreamSubscription? _eventSub;
+  final StreamController<dynamic> _eventFanout =
+      StreamController<dynamic>.broadcast();
   OhosMpvRecordingBridge? _recordingBridge;
 
   // Raw mpv state used to synthesize VideoPlayerValue.
@@ -180,7 +182,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     }
     final bridge = OhosMpvRecordingBridge(
       generation: _generation,
-      events: _events.receiveBroadcastStream(),
+      events: _eventFanout.stream,
       onError: onError,
     );
     _recordingBridge = bridge;
@@ -470,7 +472,12 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   void startEventListening() {
     _eventSub?.cancel();
-    _eventSub = _events.receiveBroadcastStream().listen(_handleEvent,
+    _eventSub = _events.receiveBroadcastStream().listen((dynamic event) {
+      if (!_eventFanout.isClosed) {
+        _eventFanout.add(event);
+      }
+      _handleEvent(event);
+    },
         onError: (dynamic e) {
       // The channel dies with the player; dispose paths cancel this
       // subscription explicitly.
@@ -1061,6 +1068,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     final recordingBridge = _recordingBridge;
     _recordingBridge = null;
     await recordingBridge?.release();
+    await _eventFanout.close();
     try {
       await _method.invokeMethod('dispose', {'generation': _generation});
     } on PlatformException {
