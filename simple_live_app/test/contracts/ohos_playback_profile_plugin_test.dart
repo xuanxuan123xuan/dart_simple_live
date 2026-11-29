@@ -75,8 +75,18 @@ void main() {
       ),
     );
     expect(strategy, contains('return {};'));
-    expect(strategy, contains('preferredBufferDuration: 1'));
-    expect(strategy, isNot(contains('preferredBufferDurationForPlaying')));
+    // preferredBufferDuration 是「总缓冲上限」（值×1MB，官方范围 [5,20]），不是
+    // 起播水线；旧值 1 只要 1MB 缓冲会把直播饿成反复缓冲，故抬到下限 5 并提常量。
+    expect(
+      strategy,
+      contains('preferredBufferDuration: LOW_LATENCY_BUFFER_CEILING_SECONDS'),
+    );
+    expect(
+      player,
+      contains('LOW_LATENCY_BUFFER_CEILING_SECONDS: number = 5'),
+    );
+    // 真正的起播水线走 API 18 的 preferredBufferDurationForPlaying（按版本闸下发）。
+    expect(strategy, contains('strategy.preferredBufferDurationForPlaying'));
     expect(strategy, isNot(contains('thresholdForAutoQuickPlay')));
     expect(strategy, isNot(contains('.setSpeed(')));
   });

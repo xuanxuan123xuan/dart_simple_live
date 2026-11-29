@@ -60,6 +60,31 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     return safeInset.clamp(0.0, 16.0).toDouble();
   }
 
+  /// HarmonyOS reports the navigation-indicator band as `padding.bottom`, so
+  /// `Scaffold` already shortens its body by it *and* [buildBottomActions]
+  /// reserves it a second time. That reserves the band twice and leaves a dead
+  /// strip of bare background below the action row.
+  ///
+  /// Zeroing only `padding.bottom` lets the body reach the bottom edge of the
+  /// window (so the action row's surface paints behind the pill), while
+  /// `viewPadding.bottom` is untouched and still tells [buildBottomActions]
+  /// exactly how much inner room to keep for the pill.
+  Widget _withOhosBottomInsetOnce(BuildContext context, Widget child) {
+    if (!Utils.isOhos) {
+      return child;
+    }
+    final mediaQueryData = MediaQuery.of(context);
+    if (mediaQueryData.padding.bottom <= 0) {
+      return child;
+    }
+    return MediaQuery(
+      data: mediaQueryData.copyWith(
+        padding: mediaQueryData.padding.copyWith(bottom: 0),
+      ),
+      child: child,
+    );
+  }
+
   Rect? _sharePositionOrigin(BuildContext context) {
     final renderObject = context.findRenderObject();
     if (renderObject is! RenderBox || !renderObject.hasSize) {
@@ -457,17 +482,20 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ),
           );
         }
-        final scaffold = Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            titleSpacing: 0,
-            title: hasLandscapeActionPanel
-                ? _buildLandscapeAppBarTitle(context)
-                : _buildMobileAppBarTitle(context),
+        final scaffold = _withOhosBottomInsetOnce(
+          context,
+          Scaffold(
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              titleSpacing: 0,
+              title: hasLandscapeActionPanel
+                  ? _buildLandscapeAppBarTitle(context)
+                  : _buildMobileAppBarTitle(context),
+            ),
+            body: effectiveOrientation == Orientation.portrait
+                ? buildPhoneUI(context)
+                : buildTabletUI(context),
           ),
-          body: effectiveOrientation == Orientation.portrait
-              ? buildPhoneUI(context)
-              : buildTabletUI(context),
         );
         return PopScope(
           canPop: _allowsNativePopGesture(),
@@ -855,6 +883,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   requestedPlaybackProfile:
                       AppSettingsController.instance.ohosPlaybackProfile.value,
                   headers: controller.playHeaders,
+                  loopPlayback: controller.ohosLoopRecordSource,
                   onError: controller.mediaError,
                   onControllerReady: controller.attachOhosVideoController,
                   onControllerDisposed: controller.detachOhosVideoController,
@@ -1459,8 +1488,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   label: "分享",
                   icon: Remix.share_line,
                   onPressed: () => controller.share(
-                    sharePositionOrigin:
-                        _sharePositionOrigin(buttonContext),
+                    sharePositionOrigin: _sharePositionOrigin(buttonContext),
                   ),
                 ),
               ),
@@ -1690,7 +1718,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   reverse: false,
                   separatorBuilder: (_, i) => SizedBox(
                     // *2与原来的EdgeInsets.symmetric(vertical: )做兼容
-                    height: AppSettingsController.instance.chatTextGap.value * 2,
+                    height:
+                        AppSettingsController.instance.chatTextGap.value * 2,
                   ),
                   padding: AppStyle.edgeInsetsA12.copyWith(right: 18),
                   itemCount: controller.messages.length,

@@ -121,7 +121,9 @@ export enum Events {
   TIME_UPDATE = 'timeUpdate',
   BUFFER_UPDATE = 'bufferingUpdate',
   START_RENDER_FRAME = 'startRenderFrame',
-  ERROR = 'error'
+  ERROR = 'error',
+  AUDIO_INTERRUPT = 'audioInterrupt',
+  END_OF_STREAM = 'endOfStream'
 }
 
 /**

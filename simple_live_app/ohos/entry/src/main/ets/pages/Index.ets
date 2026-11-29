@@ -39,7 +39,16 @@ struct Index {
         .onLoad(() => {
           PipSurfaceRegistry.register(this.pipSurfaceController)
         })
-      FlutterPage({ viewId: this.viewId })
+      // shouldPauseWhenInvisible stays off on purpose. The embedding layer also derives
+      // "app paused" from an onVisibleAreaChange callback on the flutter host, and that
+      // signal is sticky: the callback deduplicates on its own visibility flag, so a
+      // transient zero-area report delivered during a foreground transition is never
+      // undone. The engine then keeps receiving paused while the app is in the foreground,
+      // re-enters aggressive resource reclaim, and stops presenting video frames - the
+      // picture freezes a few seconds after returning to the app while audio keeps playing
+      // and no buffering indicator appears. Background pause is unaffected: it is driven by
+      // the ability's own onBackground/onForeground pair.
+      FlutterPage({ viewId: this.viewId, shouldPauseWhenInvisible: false })
     }
   }
 

@@ -7,10 +7,9 @@ import {
   MethodResult
 } from '@ohos/flutter_ohos';
 import { common } from '@kit.AbilityKit';
-import { formProvider } from '@kit.FormKit';
 import { preferences } from '@kit.ArkData';
 import { workScheduler } from '@kit.BackgroundTasksKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { hilog } from '@kit.PerformanceAnalysisKit';
 
 const CHANNEL_NAME = 'simple_live/ohos_widget';
 const PREFS_NAME = 'simple_live_widget';
@@ -100,14 +99,11 @@ export default class OhosWidgetPlugin implements FlutterPlugin, MethodCallHandle
       await prefs.put(SNAPSHOT_KEY, payload);
       await prefs.flush();
 
-      // 通知所有存活的卡片实例刷新。
-      // requestPublishFormWithSnapshot / notifyFormsChange 在部分 API 版本不可用，
-      // 用 castTempForm 系列的通用路径：触发 FormExtensionAbility.onUpdateForm。
-      formProvider.notifyFormsChange([], (err: BusinessError) => {
-        if (err && err.code !== 0) {
-          // 没有存活卡片时也会返回错误，忽略即可。
-        }
-      });
+      // 卡片刷新走「拉」而不是「推」：这里只写 preferences，主进程不枚举卡片 formId
+      // 去逐个 updateForm。form_config 的 updateDuration 定时触发 onUpdateForm、
+      // 卡片内「刷新」按钮触发 onFormEvent，两条路径都在 FormExtensionAbility 里
+      // 重读 preferences 刷新快照。
+      hilog.info(0x1207, 'OhosWidgetPlugin', 'snapshot updated, cards refresh on next pull');
 
       result.success(null);
     } catch (error) {

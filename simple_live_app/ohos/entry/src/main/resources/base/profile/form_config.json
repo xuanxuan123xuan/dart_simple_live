@@ -12,6 +12,7 @@
       },
       "colorMode": "auto",
       "isDynamic": true,
+      "isDefault": true,
       "updateEnabled": true,
       "scheduledUpdateTime": "10:30",
       "updateDuration": 1,

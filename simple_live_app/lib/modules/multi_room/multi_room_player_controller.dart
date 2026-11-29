@@ -183,7 +183,6 @@ class MultiRoomPlayerController extends GetxController {
   /// the single-room retirement coordinator.
   final playerViewReady = false.obs;
 
-
   MultiRoomPlayerController(
     this.item, {
     this.onPlayerOpened,
@@ -1583,6 +1582,10 @@ class MultiRoomPlayerController extends GetxController {
       _danmakuReconnectTimer?.cancel();
       streamStatus.value = "";
     };
+    // Notices like "subscribed but the room has no data" must stay visible in
+    // multi-room too; otherwise the user only sees a silent bubble with no
+    // way to tell "no danmaku" from "broken".
+    liveDanmaku.onNotice = _addSysMessage;
     try {
       await liveDanmaku.start(roomDetail.danmakuData);
     } catch (e) {
@@ -1724,6 +1727,7 @@ class MultiRoomPlayerController extends GetxController {
     liveDanmaku.onMessage = null;
     liveDanmaku.onClose = null;
     liveDanmaku.onReady = null;
+    liveDanmaku.onNotice = null;
     try {
       await liveDanmaku.stop();
     } catch (e) {
@@ -1866,6 +1870,7 @@ class MultiRoomPlayerController extends GetxController {
       liveDanmaku.onMessage = null;
       liveDanmaku.onClose = null;
       liveDanmaku.onReady = null;
+      liveDanmaku.onNotice = null;
     }
     _danmakuReconnectTimer?.cancel();
     _tileControls.dispose();

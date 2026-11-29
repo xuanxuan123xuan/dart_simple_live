@@ -41,7 +41,8 @@ export class VideoPlayerPlugin implements FlutterPlugin, AbilityAware {
   onAttachedToAbility(binding: AbilityPluginBinding): void {
     Log.i(TAG, "VideoPlayer onAttachedToAbility");
     if (this.flutterState != null && this.pluginBinding != null && this.videoPlayerApi == null) {
-      this.videoPlayerApi = new VideoPlayerApiImpl(this.flutterState, binding);
+      this.videoPlayerApi = new VideoPlayerApiImpl(
+        this.flutterState, binding, this.pluginBinding.getFlutterEngine());
       this.videoPlayerApi.setup(this.pluginBinding.getBinaryMessenger());
     }
   }
