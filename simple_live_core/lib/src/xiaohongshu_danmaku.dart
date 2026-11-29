@@ -161,6 +161,9 @@ class XiaohongshuDanmaku implements LiveDanmaku {
   Function()? onReady;
 
   @override
+  Function(String msg)? onNotice;
+
+  @override
   int heartbeatTime = 5000;
 
   @override
