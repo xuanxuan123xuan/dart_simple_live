@@ -18,6 +18,12 @@ void main() {
       if (call.method == 'recordingPollJob') {
         return <String, dynamic>{'generation': 41};
       }
+      if (call.method == 'recordingInit') {
+        return <String, dynamic>{'generation': 41, 'nativeRecording': true};
+      }
+      if (call.method == 'recordingStartJob') {
+        return <String, dynamic>{'generation': 41, 'path': '/tmp/capture.mkv'};
+      }
       if (call.method == 'getRecordingCapabilities') {
         return <String, dynamic>{'nativeRecording': false};
       }

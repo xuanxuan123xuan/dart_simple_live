@@ -118,7 +118,7 @@ void main() {
         ),
       ),
     );
-    expect(bridge.state, OhosMpvRecordingState.released);
+    expect(bridge.state, OhosMpvRecordingState.failed);
   });
 
   test('ignores recording events from another or missing generation', () async {

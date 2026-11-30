@@ -23,6 +23,7 @@ class _OhosRecordingSheet extends StatelessWidget {
       builder: (context, _) {
         final recording = controller.recordingCoordinator;
         final unavailable = controller.ohosRecordingUnavailableReason;
+        final capabilityStatus = controller.ohosRecordingCapabilityStatus;
         final active = recording.active;
         final busy = recording.busy;
         return ListView(
@@ -43,7 +44,9 @@ class _OhosRecordingSheet extends StatelessWidget {
                     ? '请等待播放器 source 完成切换'
                     : active
                     ? '关闭录制后由播放器 Native source 完成收尾'
-                    : unavailable ?? '按当前播放器线路录制，离开直播间时自动保存',
+                    : capabilityStatus ??
+                        unavailable ??
+                        '按当前播放器线路录制，离开直播间时自动保存',
               ),
               enabled: !busy && (active || unavailable == null),
               onTap: (!busy && (active || unavailable == null))

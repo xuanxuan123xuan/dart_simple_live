@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'recording_native_command_runner.dart';
 import 'recording_models.dart';
 
-enum OhosMpvRecordingState { idle, starting, recording, stopping, failed, released }
+typedef OhosMpvRecordingState = RecordingLifecycleState;
 
 class OhosMpvRecordingBridge {
   OhosMpvRecordingBridge({
@@ -23,11 +23,20 @@ class OhosMpvRecordingBridge {
   Future<void>? _stopFuture;
   OhosMpvRecordingState _state = OhosMpvRecordingState.idle;
   String? _path;
+  RecordingError? _lastError;
+  OhosMpvRecordingException? _lastNativeError;
   bool _initialized = false;
   int get generation => _generation;
   String? get path => _path;
   OhosMpvRecordingState get state => _state;
-  bool get isRecording => _state == OhosMpvRecordingState.starting || _state == OhosMpvRecordingState.recording || _state == OhosMpvRecordingState.stopping;
+  RecordingError? get lastError => _lastError;
+  OhosMpvRecordingException? get lastNativeError => _lastNativeError;
+  bool get isRecording => {
+        OhosMpvRecordingState.starting,
+        OhosMpvRecordingState.recording,
+        OhosMpvRecordingState.stopping,
+        OhosMpvRecordingState.failed,
+      }.contains(_state);
 
   Future<void> initialize() async {
     if (_state == OhosMpvRecordingState.released) throw StateError('录制桥已经释放');
@@ -50,10 +59,16 @@ class OhosMpvRecordingBridge {
     if (_state != OhosMpvRecordingState.idle) throw StateError('录制已经开始或正在停止');
     _state = OhosMpvRecordingState.starting;
     _path = outputPath;
+    _lastError = null;
+    _lastNativeError = null;
     try {
       await _commands.start(generation: _generation, path: outputPath);
       _state = OhosMpvRecordingState.recording;
     } on Object catch (error, stack) {
+      _lastNativeError = error is OhosMpvRecordingException
+          ? error
+          : OhosMpvRecordingException.from(error);
+      _lastError = _toRecordingError(error);
       _state = OhosMpvRecordingState.failed;
       _report(error, stack);
       rethrow;
@@ -73,8 +88,28 @@ class OhosMpvRecordingBridge {
     _state = OhosMpvRecordingState.stopping;
     try {
       await _commands.stop(generation: _generation);
+      var stopped = false;
+      for (var attempt = 0; attempt < 20; attempt++) {
+        final snapshot = await _commands.poll(generation: _generation);
+        if (snapshot['active'] != true) {
+          stopped = true;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+      if (!stopped) {
+        throw const OhosMpvRecordingException(
+          'native_recording_not_stopped',
+          'Native MPV 尚未确认录制已停止',
+        );
+      }
       _state = OhosMpvRecordingState.idle;
+      _path = null;
     } on Object catch (error, stack) {
+      _lastNativeError = error is OhosMpvRecordingException
+          ? error
+          : OhosMpvRecordingException.from(error);
+      _lastError = _toRecordingError(error);
       _state = OhosMpvRecordingState.failed;
       _report(error, stack);
       rethrow;
@@ -83,24 +118,48 @@ class OhosMpvRecordingBridge {
 
   Future<void> release() async {
     if (_state == OhosMpvRecordingState.released) return;
+    Object? releaseError;
+    StackTrace? releaseStack;
     try {
       await stop();
+    } on Object {
+      // Release still has to run so the native bridge can be detached.
+    }
+    try {
       await _commands.release(generation: _generation);
-    } finally {
+    } on Object catch (error, stack) {
+      releaseError = error;
+      releaseStack = stack;
+      _lastNativeError = error is OhosMpvRecordingException
+          ? error
+          : OhosMpvRecordingException.from(error);
+      _lastError = _toRecordingError(error);
+      _state = OhosMpvRecordingState.failed;
+      _report(error, stack);
+    }
+    if (releaseError == null) {
       await _eventSubscription?.cancel();
       _eventSubscription = null;
       _state = OhosMpvRecordingState.released;
     }
+    if (releaseError != null) {
+      Error.throwWithStackTrace(releaseError!, releaseStack!);
+    }
+    // A successful native release closes the bridge even when the preceding
+    // stop command reported an error. The owning service has already recorded
+    // that stop error and must be allowed to drop the source handle.
   }
 
   Future<Map<String, dynamic>> poll() async {
     await initialize();
     return _commands.poll(generation: _generation);
   }
-  Future<RecordingCapabilities> recordingCapabilities() async =>
-      RecordingCapabilities.fromNative(
-        await _commands.capabilities(generation: _generation),
-      );
+  Future<RecordingCapabilities> recordingCapabilities() async {
+    await initialize();
+    return RecordingCapabilities.fromNative(
+      await _commands.capabilities(generation: _generation),
+    );
+  }
 
   Future<Map<String, dynamic>> capabilities() =>
       _commands.capabilities(generation: _generation);
@@ -121,15 +180,35 @@ class OhosMpvRecordingBridge {
         if (nativeCode is int) 'code=$nativeCode',
         if (text != null && text.isNotEmpty) text,
       ];
-      _report(
-        OhosMpvRecordingException(
-          'native_recording_failed',
-          details.isEmpty ? 'native recording failed' : details.join(': '),
-        ),
-        StackTrace.current,
+      final nativeError = OhosMpvRecordingException(
+        'native_recording_failed',
+        details.isEmpty ? 'native recording failed' : details.join(': '),
+        nativeCode: nativeCode is num ? nativeCode.toInt() : null,
       );
+      _report(nativeError, StackTrace.current);
+      _lastNativeError = nativeError;
+      _lastError = _toRecordingError(nativeError);
       if (_state != OhosMpvRecordingState.released) _state = OhosMpvRecordingState.failed;
     }
+  }
+  RecordingError _toRecordingError(Object error) {
+    if (error is OhosMpvRecordingException) {
+      return RecordingError(
+        code: error.code == 'recording_unavailable'
+            ? RecordingErrorCode.unsupported
+            : RecordingErrorCode.native,
+        message: error.message,
+        nativeCode: error.nativeCode,
+        nativeErrorCode: error.code,
+        cause: error.toString(),
+        occurredAt: DateTime.now(),
+      );
+    }
+    return RecordingError(
+      code: RecordingErrorCode.native,
+      message: error.toString(),
+      occurredAt: DateTime.now(),
+    );
   }
   void _report(Object error, StackTrace stack) {
     _onError?.call(error is PlatformException ? OhosMpvRecordingException.from(error) : error, stack);
@@ -150,7 +229,11 @@ class OhosMpvRecordingSource
   Future<void> start(String path) => bridge.start(path);
 
   @override
-  Future<void> stop() => bridge.stop();
+  Future<void> stop() async {
+    final nativeError = bridge.lastNativeError;
+    await bridge.stop();
+    if (nativeError != null) throw nativeError;
+  }
 
   @override
   Future<Duration> mediaPosition() async {

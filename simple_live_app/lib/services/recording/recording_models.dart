@@ -3,6 +3,18 @@ import 'dart:typed_data';
 
 enum RecordingMode { videoOnly, videoWithDanmaku, burnDanmaku }
 
+/// Runtime state shared by the room coordinator and the HarmonyOS MPV bridge.
+/// [RecordingStatus] below is the durable file/export status and intentionally
+/// remains separate from this short-lived lifecycle.
+enum RecordingLifecycleState {
+  idle,
+  starting,
+  recording,
+  stopping,
+  failed,
+  released,
+}
+
 enum RecordingStatus {
   recording,
   interrupted,
@@ -42,18 +54,28 @@ class RecordingCapabilities {
     required this.reason,
     this.streamRecord = false,
     this.nativeAbi = false,
+    this.recordingTimeline = false,
+    this.danmakuBurn = false,
+    this.code,
   });
 
   final bool supported;
   final String reason;
   final bool streamRecord;
   final bool nativeAbi;
+  final bool recordingTimeline;
+  final bool danmakuBurn;
+  final String? code;
 
   factory RecordingCapabilities.fromNative(Map<String, dynamic> values) {
     final nativeAbi = values['nativeRecording'] == true ||
         values['nativeAbi'] == true ||
         values['recordingAbi'] == true;
     final streamRecord = values['streamRecord'] == true;
+    final recordingTimeline = values['recordingTimeline'] == true;
+    final danmakuBurn = values['danmakuBurn'] == true ||
+        values['recordingArguments'] == true;
+    final code = values['code']?.toString();
     if (!nativeAbi) {
       return RecordingCapabilities(
         supported: false,
@@ -61,6 +83,9 @@ class RecordingCapabilities {
             ? values['reason'].toString()
             : '当前设备不支持录制：鸿蒙 Native 录制组件未提供',
         streamRecord: streamRecord,
+        recordingTimeline: recordingTimeline,
+        danmakuBurn: danmakuBurn,
+        code: code,
       );
     }
     if (!streamRecord) {
@@ -70,6 +95,9 @@ class RecordingCapabilities {
             ? values['reason'].toString()
             : '当前设备不支持录制：Native 录制未启用',
         nativeAbi: true,
+        recordingTimeline: recordingTimeline,
+        danmakuBurn: danmakuBurn,
+        code: code,
       );
     }
     return RecordingCapabilities(
@@ -77,6 +105,9 @@ class RecordingCapabilities {
       reason: '',
       streamRecord: true,
       nativeAbi: true,
+      recordingTimeline: recordingTimeline,
+      danmakuBurn: danmakuBurn,
+      code: code,
     );
   }
 }
@@ -86,6 +117,7 @@ class RecordingError {
     required this.code,
     required this.message,
     this.nativeCode,
+    this.nativeErrorCode,
     this.cause,
     this.occurredAt,
   });
@@ -93,6 +125,7 @@ class RecordingError {
   final RecordingErrorCode code;
   final String message;
   final int? nativeCode;
+  final String? nativeErrorCode;
   final String? cause;
   final DateTime? occurredAt;
 
@@ -100,6 +133,7 @@ class RecordingError {
         'code': code.name,
         'message': message,
         if (nativeCode != null) 'nativeCode': nativeCode,
+        if (nativeErrorCode != null) 'nativeErrorCode': nativeErrorCode,
         if (cause != null) 'cause': cause,
         if (occurredAt != null) 'occurredAt': occurredAt!.toIso8601String(),
       };
@@ -111,12 +145,13 @@ class RecordingError {
         ),
         message: json['message'] as String? ?? '录制失败',
         nativeCode: (json['nativeCode'] as num?)?.toInt(),
+        nativeErrorCode: json['nativeErrorCode']?.toString(),
         cause: json['cause'] as String?,
         occurredAt: DateTime.tryParse(json['occurredAt'] as String? ?? ''),
       );
 }
 
-typedef RecordingState = RecordingStatus;
+typedef RecordingState = RecordingLifecycleState;
 
 /// The source records the already-open player stream; it must not open a URL.
 abstract interface class RecordingSource {
@@ -184,7 +219,8 @@ class RecordingSession {
       this.captureFailed = false,
       this.exportProgress = 0,
       this.fileState = RecordingFileState.partial,
-      this.failure});
+      this.failure,
+      this.phase = RecordingLifecycleState.idle});
   final String id;
   final String directory;
   final String roomId;
@@ -206,6 +242,7 @@ class RecordingSession {
   double exportProgress;
   RecordingFileState fileState;
   RecordingError? failure;
+  RecordingLifecycleState phase;
   String get rawPath => '$directory/raw.mkv';
   Map<String, dynamic> toJson() => {
         'version': 1,
@@ -228,6 +265,7 @@ class RecordingSession {
         'captureFailed': captureFailed,
         'exportProgress': exportProgress,
         'fileState': fileState.name,
+        'phase': phase.name,
         if (failure != null) 'failure': failure!.toJson(),
       };
   factory RecordingSession.fromJson(
@@ -253,6 +291,7 @@ class RecordingSession {
           captureFailed: json['captureFailed'] == true,
           exportProgress: (json['exportProgress'] as num?)?.toDouble() ?? 0,
           fileState: _fileStateFromJson(json['fileState'] as String?),
+          phase: _phaseFromJson(json['phase'] as String?),
           failure: json['failure'] is Map
               ? RecordingError.fromJson(
                   Map<String, dynamic>.from(json['failure'] as Map),
@@ -264,6 +303,13 @@ class RecordingSession {
     return RecordingFileState.values.firstWhere(
       (state) => state.name == value,
       orElse: () => RecordingFileState.partial,
+    );
+  }
+
+  static RecordingLifecycleState _phaseFromJson(String? value) {
+    return RecordingLifecycleState.values.firstWhere(
+      (phase) => phase.name == value,
+      orElse: () => RecordingLifecycleState.idle,
     );
   }
 }

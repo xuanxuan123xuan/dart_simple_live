@@ -676,16 +676,11 @@ void ExecuteCommand(const MpvCommand &command) {
         CompleteCommand(command, Failure(kBridgeClosed, "mpv bridge is not initialized"));
         return;
     }
-    // Geometry reconfigs and surface switches operate on the plugin-wide
-    // shared buffer / output surface, not on a per-room stream, so a
-    // generation that is "stale" relative to a fast room switch must still be
-    // allowed to run — otherwise the new room's correct-aspect reconfigure
-    // gets dropped (the landscape->portrait squash), or the PiP surface switch
-    // gets skipped and the small window stays blank while audio keeps playing.
-    if (IsStaleGeneration(command) &&
-        command.type != CommandType::RECONFIGURE_SURFACE &&
-        command.type != CommandType::SET_GEOMETRY &&
-        command.type != CommandType::SWITCH_SURFACE) {
+    // Geometry and surface commands are generation-owned too. The Dart side
+    // serializes the newest size, while the native generation gate prevents an
+    // in-flight command from a discarded room from overwriting the next room's
+    // surface after a fast switch.
+    if (IsStaleGeneration(command)) {
         CompleteCommand(command, StaleResult(command));
         return;
     }
@@ -1372,8 +1367,15 @@ napi_value Init(napi_env env, napi_callback_info info) {
     size_t argc = 3;
     napi_value args[3] = {nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-    if (argc < 1 || g_mpv.load() != nullptr) {
-        return nullptr;
+    if (argc < 1) {
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
+    }
+    if (g_mpv.load() != nullptr) {
+        napi_value result = nullptr;
+        napi_get_boolean(env, true, &result);
+        return result;
     }
     char surfaceId[128] = {0};
     size_t len = 0;
@@ -1395,7 +1397,9 @@ napi_value Init(napi_env env, napi_callback_info info) {
     mpv_handle *mpv = mpv_create();
     if (mpv == nullptr) {
         LogMpv(LOG_ERROR, "mpv_create failed");
-        return nullptr;
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
     }
     g_mpv.store(mpv);
     {
@@ -1444,7 +1448,13 @@ napi_value Init(napi_env env, napi_callback_info info) {
         LogMpv(LOG_ERROR, mpv_error_string(error));
         mpv_terminate_destroy(mpv);
         g_mpv.store(nullptr);
-        return nullptr;
+        OHNativeWindow *failedWindow = g_nativeWindow.exchange(nullptr);
+        if (failedWindow != nullptr) {
+            OH_NativeWindow_DestroyNativeWindow(failedWindow);
+        }
+        napi_value result = nullptr;
+        napi_get_boolean(env, false, &result);
+        return result;
     }
     mpv_request_log_messages(mpv, "warn");
 #if MPV_ENABLE_DEPRECATED
@@ -1503,7 +1513,9 @@ napi_value Init(napi_env env, napi_callback_info info) {
     initialSurfaceSize.value = surfaceSizeOpt;
     QueueCommand(std::move(initialSurfaceSize));
     LogMpv(LOG_INFO, "mpv initialized");
-    return nullptr;
+    napi_value result = nullptr;
+    napi_get_boolean(env, true, &result);
+    return result;
 }
 
 napi_value LoadFile(napi_env env, napi_callback_info info) {
@@ -1535,6 +1547,18 @@ napi_value LoadFile(napi_env env, napi_callback_info info) {
     command.generation = generation;
     g_latestRequestedGeneration.store(generation);
     QueueCommand(std::move(command));
+    return nullptr;
+}
+
+napi_value ActivateGeneration(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value args[1] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    int32_t generation = 0;
+    if (argc < 1 || !ReadGeneration(env, args[0], &generation)) {
+        return nullptr;
+    }
+    g_latestRequestedGeneration.store(generation);
     return nullptr;
 }
 
@@ -1581,6 +1605,25 @@ napi_value GetPropertyString(napi_env env, napi_callback_info info) {
     char *value = mpv_get_property_string(g_mpv.load(), name);
     napi_value result = JsString(env, value != nullptr ? value : "");
     mpv_free(value);
+    return result;
+}
+
+// Probe the actual libmpv property table. An ArkTS feature flag cannot tell
+// whether the packaged MPV contains the stream recorder and its muxer.
+napi_value ProbeStreamRecord(napi_env env, napi_callback_info info) {
+    napi_value result = nullptr;
+    bool supported = false;
+    mpv_handle *mpv = g_mpv.load();
+    if (mpv != nullptr) {
+        char *value = nullptr;
+        const int error = mpv_get_property(
+            mpv, "stream-record", MPV_FORMAT_STRING, &value);
+        supported = error >= 0;
+        if (value != nullptr) {
+            mpv_free(value);
+        }
+    }
+    napi_get_boolean(env, supported, &result);
     return result;
 }
 
@@ -1638,7 +1681,21 @@ napi_value Destroy(napi_env env, napi_callback_info info) {
     g_coreIdle.store(true);
     g_videoWidth.store(0);
     g_videoHeight.store(0);
+    g_geoW.store(0);
+    g_geoH.store(0);
     g_framePresentedGeneration.store(-1);
+    {
+        std::lock_guard<std::mutex> lock(g_surfaceIdMutex);
+        g_surfaceId.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_callbackMutex);
+        if (g_callbackSet.load() && g_tsf != nullptr) {
+            napi_release_threadsafe_function(g_tsf, napi_tsfn_abort);
+            g_tsf = nullptr;
+            g_callbackSet.store(false);
+        }
+    }
     LogMpv(LOG_INFO, "mpv destroyed");
     return nullptr;
 }
@@ -1669,8 +1726,10 @@ napi_value InitModule(napi_env env, napi_value exports) {
         {"setEventCallback", nullptr, SetEventCallback, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"init", nullptr, Init, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"loadFile", nullptr, LoadFile, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"activateGeneration", nullptr, ActivateGeneration, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setPropertyString", nullptr, SetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getPropertyString", nullptr, GetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"probeStreamRecord", nullptr, ProbeStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"commandString", nullptr, CommandString, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setGeometry", nullptr, SetGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"reconfigureSurface", nullptr, ReconfigureSurface, nullptr, nullptr, nullptr, napi_default, nullptr},

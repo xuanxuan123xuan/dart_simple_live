@@ -19,7 +19,9 @@ void main() {
         code: RecordingErrorCode.native,
         message: 'capture stopped',
         nativeCode: -12,
+        nativeErrorCode: 'mpv_recording_failed',
       ),
+      phase: RecordingLifecycleState.failed,
     );
     final restored = RecordingSession.fromJson(
       jsonDecode(jsonEncode(session.toJson())) as Map<String, dynamic>,
@@ -27,6 +29,8 @@ void main() {
     );
     expect(restored.fileState, RecordingFileState.raw);
     expect(restored.failure?.nativeCode, -12);
+    expect(restored.failure?.nativeErrorCode, 'mpv_recording_failed');
+    expect(restored.phase, RecordingLifecycleState.failed);
   });
 
   test('timeline matching requires independent frames', () {

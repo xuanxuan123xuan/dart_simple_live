@@ -6,6 +6,7 @@
   "author": "",
   "license": "",
   "dependencies": {
+    "libmpv_napi.so": "file:./src/main/cpp/types/libmpv_napi",
     "screen_brightness_ohos": "file:../har/screen_brightness_ohos.har",
     "path_provider_ohos": "file:../har/path_provider_ohos.har",
     "video_player_ohos": "file:../har/video_player_ohos.har",

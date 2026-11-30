@@ -18,10 +18,6 @@ import mpvNapi from 'libmpv_napi.so';
 const TAG = 'OhosMpvPlugin';
 const METHOD_CHANNEL = 'simple_live/ohos_mpv';
 const EVENT_CHANNEL = 'simple_live/ohos_mpv_events';
-// Keep the Dart protocol ready for the rebuilt libmpv artifact, but do not
-// advertise recording until that artifact contains the Matroska muxer.
-const STREAM_RECORD_BACKEND_ENABLED = false;
-
 interface MpvEvent {
   kind: string;
   name: string;
@@ -119,6 +115,11 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     this.pipManager?.clearPlayer(this);
     this.pipManager?.detach();
     this.pipManager = undefined;
+    try {
+      mpvNapi.destroy();
+    } catch (error) {
+      hilog.warn(0x3200, TAG, 'mpv destroy during engine detach failed: ' + `${error}`);
+    }
     this.channel?.setMethodCallHandler(null);
     this.channel = undefined;
     this.eventChannel?.setStreamHandler(null);
@@ -148,21 +149,28 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         });
         break;
       case 'recordingInit':
+        if (this.recordingActive) {
+          result.error('recording_busy', 'Stop recording before reinitializing.', null);
+          break;
+        }
+        const nativeRecording = this.probeStreamRecord();
         this.recordingGeneration = call.argument('generation') as number;
         this.recordingActive = false;
         this.recordingPath = '';
         result.success({'generation': this.recordingGeneration,
-          'streamRecord': STREAM_RECORD_BACKEND_ENABLED,
-          'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
-          'code': STREAM_RECORD_BACKEND_ENABLED
+          'streamRecord': nativeRecording,
+          'nativeRecording': nativeRecording,
+          'recordingTimeline': false,
+          'danmakuBurn': false,
+          'code': nativeRecording
             ? 'mpv_stream_record' : 'recording_unavailable',
-          'reason': STREAM_RECORD_BACKEND_ENABLED
-            ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
+          'reason': nativeRecording
+            ? '' : '当前设备不支持录制：当前 libmpv 未提供 stream-record'});
         break;
       case 'recordingStartJob':
-        if (!STREAM_RECORD_BACKEND_ENABLED) {
+        if (!this.probeStreamRecord()) {
           result.error('recording_unavailable',
-            '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建', null);
+            '当前设备不支持录制：当前 libmpv 未提供 stream-record', null);
           break;
         }
         if (this.recordingActive) {
@@ -197,6 +205,8 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         if (this.recordingActive) {
           result.error('recording_busy', 'Stop recording before release.', null);
         } else {
+          this.recordingGeneration = 0;
+          this.recordingPath = '';
           result.success(null);
         }
         break;
@@ -209,14 +219,15 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         });
         break;
       case 'getRecordingCapabilities':
-        result.success({'streamRecord': STREAM_RECORD_BACKEND_ENABLED,
-          'nativeRecording': STREAM_RECORD_BACKEND_ENABLED,
-          'mkvMuxer': STREAM_RECORD_BACKEND_ENABLED, 'recordingTimeline': false,
-          'recordingArguments': false,
-          'code': STREAM_RECORD_BACKEND_ENABLED
+        const capabilitiesAvailable = this.probeStreamRecord();
+        result.success({'streamRecord': capabilitiesAvailable,
+          'nativeRecording': capabilitiesAvailable,
+          'mkvMuxer': capabilitiesAvailable, 'recordingTimeline': false,
+          'recordingArguments': false, 'danmakuBurn': false,
+          'code': capabilitiesAvailable
             ? 'mpv_stream_record' : 'recording_unavailable',
-          'reason': STREAM_RECORD_BACKEND_ENABLED
-            ? '' : '当前设备不支持录制：等待包含 Matroska muxer 的 libmpv 构建'});
+          'reason': capabilitiesAvailable
+            ? '' : '当前设备不支持录制：当前 libmpv 未提供 stream-record'});
         break;
       case 'verifyRecordingTimeline':
         result.success({'supported': false, 'confirmed': false,
@@ -260,6 +271,15 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     }
   }
 
+  private probeStreamRecord(): boolean {
+    try {
+      return mpvNapi.probeStreamRecord();
+    } catch (error) {
+      hilog.warn(0x3200, TAG, 'stream-record probe failed: ' + `${error}`);
+      return false;
+    }
+  }
+
   private create(result: MethodResult): void {
     const registry = this.textureRegistry;
     if (registry === undefined) {
@@ -268,6 +288,9 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     }
     if (this.textureId >= 0) {
       this.createSeq++;
+      if (mpvNapi.activateGeneration !== undefined) {
+        mpvNapi.activateGeneration(this.createSeq);
+      }
       this.pipManager?.setActivePlayer(this);
       result.success({
         'textureId': this.textureId,
@@ -281,9 +304,18 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     this.textureId = textureId;
     this.cachedSurfaceId = entry.getSurfaceId().toString();
     hilog.info(0x3200, TAG, 'create: before napi init');
-    mpvNapi.init(this.cachedSurfaceId, 1920, 1080);
+    const initialized = mpvNapi.init(this.cachedSurfaceId, 1920, 1080);
+    if (initialized === false) {
+      this.textureId = -1;
+      this.cachedSurfaceId = '';
+      result.error('mpv_init_failed', 'libmpv 初始化失败。', null);
+      return;
+    }
     hilog.info(0x3200, TAG, 'create: after napi init');
     this.createSeq++;
+    if (mpvNapi.activateGeneration !== undefined) {
+      mpvNapi.activateGeneration(this.createSeq);
+    }
     this.pipManager?.setActivePlayer(this);
     result.success({
       'textureId': this.textureId,
@@ -394,7 +426,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     const pipStateOnFailure = this.pipOutputActive;
     this.pipOutputActive = pipStateOnStart;
     try {
-      const operation = normalizedWidth !== undefined && normalizedHeight !== undefined
+      const operation: Promise<void> = normalizedWidth !== undefined && normalizedHeight !== undefined
         ? mpvNapi.switchSurface(
           normalizedSurfaceId,
           this.createSeq,

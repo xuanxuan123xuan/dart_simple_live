@@ -4,12 +4,14 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 
 import 'recording_backend.dart';
 import 'recording_diagnostics.dart';
 import 'recording_models.dart';
+import 'recording_native_command_runner.dart';
 export 'recording_models.dart';
 
 class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
@@ -164,6 +166,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
           RecordingStatus.queued
         }.contains(session.status)) {
           session.status = RecordingStatus.interrupted;
+          session.phase = RecordingLifecycleState.failed;
           session.error = '上次任务未正常结束，原始文件已保留，可重试导出';
           try {
             await _save(session);
@@ -331,10 +334,14 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         roomTitle: request.roomTitle,
         platform: request.platform,
         mode: request.mode,
-        createdAt: now);
+        createdAt: now,
+        phase: RecordingLifecycleState.starting);
     var phase = 'createSessionDirectory';
     void stage(String name) {
       phase = name;
+      session.phase = name == 'ready'
+          ? RecordingLifecycleState.recording
+          : RecordingLifecycleState.starting;
       RecordingDiagnostics.instance.write('service.start.stage', data: {
         'sessionId': id,
         'phase': name,
@@ -367,6 +374,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       }));
       _sessions.insert(0, session);
       stage('ready');
+      await _save(session);
     } on Object catch (error, stack) {
       RecordingDiagnostics.instance.write('service.start.stageFailed',
           data: {
@@ -395,11 +403,10 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       }
       session.status = RecordingStatus.failed;
       session.fileState = RecordingFileState.failed;
-      session.failure = RecordingError(
-        code: RecordingErrorCode.startup,
-        message: '录制启动失败',
-        cause: releaseError?.toString(),
-        occurredAt: DateTime.now(),
+      session.phase = RecordingLifecycleState.failed;
+      session.failure = _recordingError(
+        releaseError ?? error,
+        fallback: RecordingErrorCode.startup,
       );
       session.error = releaseError == null
           ? '无法启动录制'
@@ -568,12 +575,24 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     final session = _active;
     if (session == null || _transitioning) return;
     _transitioning = true;
+    session.phase = RecordingLifecycleState.stopping;
     final stageClock = Stopwatch()..start();
-    void stage(String name) => developer.log(
-          'stage=$name elapsedMs=${stageClock.elapsedMilliseconds}',
-          name: 'simple_live.recording',
-        );
+    void stage(String name) {
+      developer.log(
+        'stage=$name elapsedMs=${stageClock.elapsedMilliseconds}',
+        name: 'simple_live.recording',
+      );
+      if (name == 'stopping' || name == 'captureFlushed') {
+        session.phase = RecordingLifecycleState.stopping;
+      }
+    }
     stage('stopping');
+    try {
+      await _save(session);
+    } on Object catch (error, stack) {
+      RecordingDiagnostics.instance.write('service.stop.phaseSaveFailed',
+          data: {'sessionId': session.id}, error: error, stackTrace: stack);
+    }
     RecordingMediaInfo? info;
     var probeAttempted = false;
     try {
@@ -630,12 +649,14 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       session.stopReason = reason;
       session.status = RecordingStatus.ready;
       session.failure = null;
-    } on Object {
+      session.phase = RecordingLifecycleState.idle;
+    } on Object catch (error) {
       session.status = RecordingStatus.failed;
       session.fileState = RecordingFileState.failed;
-      session.failure = const RecordingError(
-        code: RecordingErrorCode.native,
-        message: '录制停止时发生错误',
+      session.phase = RecordingLifecycleState.failed;
+      session.failure = _recordingError(
+        error,
+        fallback: RecordingErrorCode.native,
       );
       session.captureFailed = session.captureFailed || _materialError != null;
       session.error = session.captureFailed
@@ -670,6 +691,11 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
           releaseError = error;
           releaseStack = stackTrace;
           session.status = RecordingStatus.failed;
+          session.phase = RecordingLifecycleState.failed;
+          session.failure = _recordingError(
+            error,
+            fallback: RecordingErrorCode.sessionCleanup,
+          );
           session.error = '录制资源未能完全释放：$error；原始文件与弹幕素材已保留';
         }
       }
@@ -681,11 +707,12 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         await _save(session);
       } on Object {
         session.status = RecordingStatus.failed;
-      session.fileState = RecordingFileState.failed;
-      session.failure = const RecordingError(
-        code: RecordingErrorCode.fileSave,
-        message: '无法保存录制状态',
-      );
+        session.phase = RecordingLifecycleState.failed;
+        session.fileState = RecordingFileState.failed;
+        session.failure = const RecordingError(
+          code: RecordingErrorCode.fileSave,
+          message: '无法保存录制状态',
+        );
         session.error = '无法保存录制状态，请检查剩余存储空间；原始文件已保留';
       }
       notifyListeners();
@@ -701,6 +728,41 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         !_shuttingDown) {
       await exportSession(session.id);
     }
+  }
+
+  RecordingError _recordingError(
+    Object error, {
+    required RecordingErrorCode fallback,
+  }) {
+    if (error is OhosMpvRecordingException) {
+      return RecordingError(
+        code: error.code == 'recording_unavailable'
+            ? RecordingErrorCode.unsupported
+            : fallback,
+        message: error.message,
+        nativeCode: error.nativeCode,
+        nativeErrorCode: error.code,
+        cause: error.toString(),
+        occurredAt: DateTime.now(),
+      );
+    }
+    if (error is PlatformException) {
+      return RecordingError(
+        code: error.code == 'recording_unavailable'
+            ? RecordingErrorCode.unsupported
+            : fallback,
+        message: error.message ?? error.toString(),
+        nativeCode: error.details is num ? (error.details as num).toInt() : null,
+        nativeErrorCode: error.code,
+        cause: error.toString(),
+        occurredAt: DateTime.now(),
+      );
+    }
+    return RecordingError(
+      code: fallback,
+      message: error.toString(),
+      occurredAt: DateTime.now(),
+    );
   }
 
   RecordingSession _find(String id) => _sessions.firstWhere((s) => s.id == id);
@@ -904,6 +966,11 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
           } else {
             session.status = RecordingStatus.failed;
             session.fileState = RecordingFileState.failed;
+            session.phase = RecordingLifecycleState.failed;
+            session.failure = _recordingError(
+              error,
+              fallback: RecordingErrorCode.fileSave,
+            );
             session.error = _cancelled.contains(session.id)
                 ? '已取消导出，原始文件与素材已保留'
                 : session.captureFailed && session.exportBurnDanmaku
@@ -926,6 +993,13 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
             session.status == RecordingStatus.queued) {
           session.status =
               _shuttingDown ? RecordingStatus.ready : RecordingStatus.failed;
+          if (!_shuttingDown) {
+            session.phase = RecordingLifecycleState.failed;
+            session.failure = _recordingError(
+              StateError('无法保存导出任务状态'),
+              fallback: RecordingErrorCode.fileSave,
+            );
+          }
           session.error =
               _shuttingDown ? '应用关闭前已停止导出，原始文件与素材已保留' : '无法保存导出任务状态，请检查剩余存储空间';
         }
@@ -1116,7 +1190,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS;
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        Platform.operatingSystem == 'ohos';
     if (!mobile) return;
     if (state == AppLifecycleState.resumed) {
       setForeground(true);

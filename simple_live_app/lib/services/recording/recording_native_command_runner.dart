@@ -24,11 +24,17 @@ class MethodChannelRecordingNativeCommandRunner
 
   @override
   Future<void> initialize({required int generation}) => _enqueue(() async {
-        await _channel.invokeMethod<void>('recordingInit', {'generation': generation});
+        await _channel.invokeMethod<Object?>(
+          'recordingInit',
+          {'generation': generation},
+        );
       });
   @override
   Future<void> start({required int generation, required String path}) => _enqueue(() async {
-        await _channel.invokeMethod<void>('recordingStartJob', {'path': path, 'generation': generation});
+        await _channel.invokeMethod<Object?>(
+          'recordingStartJob',
+          {'path': path, 'generation': generation},
+        );
       });
   @override
   Future<void> stop({required int generation}) => _enqueue(() async {
@@ -60,15 +66,29 @@ class MethodChannelRecordingNativeCommandRunner
 }
 
 class OhosMpvRecordingException implements Exception {
-  const OhosMpvRecordingException(this.code, this.message);
+  const OhosMpvRecordingException(this.code, this.message, {this.nativeCode});
   factory OhosMpvRecordingException.from(Object error) {
     if (error is PlatformException) {
-      return OhosMpvRecordingException(error.code, error.message ?? error.toString());
+      return OhosMpvRecordingException(
+        error.code,
+        error.message ?? error.toString(),
+        nativeCode: _nativeCode(error.details),
+      );
     }
     return OhosMpvRecordingException('native_recording_failed', error.toString());
   }
   final String code;
   final String message;
+  final int? nativeCode;
   @override
   String toString() => 'OhosMpvRecordingException($code): $message';
+
+  static int? _nativeCode(Object? details) {
+    if (details is num) return details.toInt();
+    if (details is Map) {
+      final value = details['nativeCode'];
+      if (value is num) return value.toInt();
+    }
+    return int.tryParse(details?.toString() ?? '');
+  }
 }

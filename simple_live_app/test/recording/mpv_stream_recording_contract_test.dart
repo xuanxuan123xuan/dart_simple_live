@@ -11,12 +11,17 @@ void main() {
     expect(ffmpeg, contains('--enable-muxer=matroska'));
   });
 
-  test('ArkTS keeps stream-record fail-closed until the rebuilt libmpv lands', () {
+  test('ArkTS derives stream-record capability from native libmpv', () {
     final plugin = File(
       'ohos/entry/src/main/ets/plugins/OhosMpvPlugin.ets',
     ).readAsStringSync();
 
-    expect(plugin, contains('const STREAM_RECORD_BACKEND_ENABLED = false;'));
+    expect(plugin, contains('mpvNapi.probeStreamRecord()'));
+    expect(
+      File('ohos/entry/src/main/cpp/mpv_napi.cpp').readAsStringSync(),
+      contains('mpv_get_property('),
+    );
+    expect(plugin, contains("'recordingTimeline': false"));
     expect(plugin, contains("setPropertyString('stream-record', recordingPath"));
     expect(plugin, contains("setPropertyString('stream-record', ''"));
   });
