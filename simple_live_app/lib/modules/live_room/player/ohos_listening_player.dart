@@ -27,6 +27,10 @@ abstract interface class OhosListeningPlayer {
   /// Implementations must opt in explicitly. This keeps a new adapter from
   /// exposing listening mode before it has a real native track switch.
   bool get supportsVideoTrackSwitch => false;
+
+  /// Human-readable capability explanation for the UI.
+  String? get videoTrackSwitchUnavailableReason =>
+      supportsVideoTrackSwitch ? null : '当前播放器不支持切换视频轨道';
 }
 
 /// Adapter for the HarmonyOS AVPlayer-backed [VideoPlayerController].
@@ -41,6 +45,10 @@ final class AvPlayerListeningPlayer implements OhosListeningPlayer {
 
   @override
   bool get supportsVideoTrackSwitch => false;
+
+  @override
+  String? get videoTrackSwitchUnavailableReason =>
+      'HarmonyOS AVPlayer 不支持切换视频轨道，听播模式暂不可用';
 
   @override
   Future<void> setVideoEnabled(bool enabled) {
@@ -76,6 +84,9 @@ final class MpvListeningPlayer implements OhosListeningPlayer {
 
   @override
   bool get supportsVideoTrackSwitch => true;
+
+  @override
+  String? get videoTrackSwitchUnavailableReason => null;
 
   @override
   Future<void> setVideoEnabled(bool enabled) =>

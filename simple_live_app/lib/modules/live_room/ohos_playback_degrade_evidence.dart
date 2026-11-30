@@ -16,6 +16,7 @@ class OhosPlaybackDegradeEvidence {
     this.requiredAccumulatedBuffering = const Duration(seconds: 6),
     this.requiredContinuousBuffering = const Duration(seconds: 5),
     this.requiredBufferStarts = 4,
+    this.minimumBufferStartDuration = Duration.zero,
     this.warmupDuration = const Duration(seconds: 8),
     this.stableResetAfter = const Duration(seconds: 30),
   });
@@ -31,6 +32,7 @@ class OhosPlaybackDegradeEvidence {
 
   /// 窗口内缓冲开始次数阈值。
   final int requiredBufferStarts;
+  final Duration minimumBufferStartDuration;
 
   /// 起播预热窗口，期间的缓冲属于正常起播行为，不计入证据。
   final Duration warmupDuration;
@@ -135,7 +137,11 @@ class OhosPlaybackDegradeEvidence {
   }
 
   bool _hasEnoughEvidence(DateTime now) {
-    if (_intervals.length >= requiredBufferStarts) {
+    if (_intervals
+            .where((interval) =>
+                interval.durationAt(now) >= minimumBufferStartDuration)
+            .length >=
+        requiredBufferStarts) {
       return true;
     }
     if (accumulatedBuffering(now) >= requiredAccumulatedBuffering) {

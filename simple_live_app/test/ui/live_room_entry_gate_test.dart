@@ -12,16 +12,17 @@ void main() {
     expect(page, isNot(contains('child: OhosVideoPlayer(')));
   });
 
-  test('listening controls are rendered only for a capable player', () {
+  test('listening controls expose capability and unavailable state', () {
     expect(
       page,
-      contains('if (!compact && controller.listeningPlaybackAvailable)'),
+      contains('if (!compact && controller.ohosListeningPlayer != null)'),
     );
     expect(
       page,
-      contains('if (controller.listeningPlaybackAvailable)\n            ListTile('),
+      contains('if (controller.ohosListeningPlayer != null)\n            ListTile('),
     );
     expect(page, contains('enabled: controller.canToggleListeningMode'));
+    expect(page, contains("'听播不可用'"));
   });
 
   test('listening mode keeps the libmpv controller alive under the panel', () {

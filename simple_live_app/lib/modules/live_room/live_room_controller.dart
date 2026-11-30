@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -51,10 +52,12 @@ import 'package:simple_live_app/services/live_latency_telemetry_service.dart';
 import 'package:simple_live_app/services/live_link_health_collector.dart'
     show didLivePlaybackHostChange;
 import 'package:simple_live_app/services/live_link_health_models.dart';
+import 'package:simple_live_app/services/live_play_quality_presentation.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_app/services/ohos_network_service.dart';
 import 'package:simple_live_app/services/ohos_document_service.dart';
+import 'package:simple_live_app/services/ohos_pip_service.dart';
 import 'package:simple_live_app/services/recording/ohos_mpv_recording_bridge.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 import 'package:simple_live_app/widgets/filter_button.dart';
@@ -79,6 +82,7 @@ export 'ohos_reconnect_confirmation.dart'
 import 'live_room_auto_quality_buffer_tracker.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
+import 'live_room_chat_scroll_policy.dart';
 import 'ohos_playback_degrade_evidence.dart';
 import 'ohos_reconnect_confirmation.dart';
 import 'kuaishou_playback_recovery_tracker.dart';
@@ -89,6 +93,39 @@ bool shouldResumeLiveRoomAfterInlineMultiRoom({
   required bool buffering,
 }) {
   return playing || buffering;
+}
+
+/// 从当前房间之后开始环绕查找，并在切换前实时确认候选仍在直播。
+@visibleForTesting
+Future<T?> findNextConfirmedLiveRoom<T>({
+  required List<T> rooms,
+  required bool Function(T room) isCurrent,
+  required Future<LiveStatusState> Function(T room) checkStatus,
+  int maxChecks = 3,
+  bool Function()? shouldContinue,
+}) async {
+  if (rooms.isEmpty || maxChecks <= 0) return null;
+  final currentIndex = rooms.indexWhere(isCurrent);
+  var checked = 0;
+  for (var offset = 1;
+      offset <= rooms.length && checked < maxChecks;
+      offset++) {
+    if (shouldContinue != null && !shouldContinue()) return null;
+    final index = currentIndex < 0
+        ? offset - 1
+        : (currentIndex + offset) % rooms.length;
+    final candidate = rooms[index];
+    if (isCurrent(candidate)) continue;
+    checked++;
+    try {
+      final status = await checkStatus(candidate);
+      if (shouldContinue != null && !shouldContinue()) return null;
+      if (status == LiveStatusState.live) return candidate;
+    } catch (_) {
+      // 单个候选状态查询失败不应阻断后续候选。
+    }
+  }
+  return null;
 }
 
 @visibleForTesting
@@ -347,12 +384,14 @@ LiveRoomDetail mergeLiveRoomDetailMetadata({
 @immutable
 class LiveRoomQualityPreference {
   final int? qualityIndex;
+  final String? qualityName;
   final int? lineIndex;
   final String? lineSignature;
   final bool qualityLocked;
 
   const LiveRoomQualityPreference({
     required this.qualityIndex,
+    this.qualityName,
     required this.lineIndex,
     this.lineSignature,
     required this.qualityLocked,
@@ -368,11 +407,15 @@ class LiveRoomQualityPreference {
       );
     }
     final quality = value["quality"];
+    final qualityName = value["qualityName"];
     final line = value["line"];
     final lineSignature = value["lineSignature"];
     final storedLocked = value["qualityLocked"];
     return LiveRoomQualityPreference(
       qualityIndex: quality is num ? quality.toInt() : null,
+      qualityName: qualityName is String && qualityName.trim().isNotEmpty
+          ? qualityName.trim()
+          : null,
       lineIndex: line is num ? line.toInt() : null,
       lineSignature: lineSignature is String && lineSignature.isNotEmpty
           ? lineSignature
@@ -439,14 +482,21 @@ int resolveInitialLiveRoomQualityIndex({
   required int qualityCount,
   required int qualityLevel,
   required LiveRoomQualityPreference preference,
+  List<String>? qualityNames,
 }) {
   assert(qualityCount > 0);
   final remembered = preference.qualityIndex;
-  if (preference.qualityLocked &&
-      remembered != null &&
-      remembered >= 0 &&
-      remembered < qualityCount) {
-    return remembered;
+  if (preference.qualityLocked) {
+    final name = preference.qualityName;
+    if (name != null && qualityNames != null) {
+      final matching = qualityNames.indexOf(name);
+      if (matching >= 0) return matching;
+    }
+    if (remembered != null &&
+        remembered >= 0 &&
+        remembered < qualityCount) {
+      return remembered;
+    }
   }
   if (qualityLevel == 2) {
     return 0;
@@ -569,7 +619,7 @@ class _HoldPreviewAudioSnapshot {
   final bool muted;
 }
 
-enum OhosRecordingState { idle, starting, recording, stopping }
+typedef OhosRecordingState = RecordingLifecycleState;
 
 class LiveRoomController extends PlayerController
     with WidgetsBindingObserver, WindowListener {
@@ -582,6 +632,14 @@ class LiveRoomController extends PlayerController
   @override
   bool get listeningRecordingBusy =>
       recordingCoordinator.requested;
+
+  @override
+  Future<void> prepareListeningPlayback() async {
+    await cancelAutoPipOnLeave();
+    if (Utils.isOhos && OhosPipService.instance.enabled) {
+      await OhosPipService.instance.exit();
+    }
+  }
 
   @override
   String get liveLinkHealthTarget => '${rxSite.value.id}/${rxRoomId.value}';
@@ -644,6 +702,7 @@ class LiveRoomController extends PlayerController
   RxList<LiveRepeatedDanmuSummary> liveEventFlows =
       RxList<LiveRepeatedDanmuSummary>();
   bool _autoSwitchingRoom = false;
+  int _roomSelectionRevision = 0;
   bool _roomSwitching = false;
   Site? _pendingRoomSite;
   String? _pendingRoomId;
@@ -715,6 +774,73 @@ class LiveRoomController extends PlayerController
   /// 当前清晰度索引
   var currentQuality = -1;
   var currentQualityInfo = "".obs;
+  final qualityPresentation = Rxn<LivePlayQualityPresentation>();
+  final _qualityMismatchTracker = LivePlayQualityMismatchTracker();
+  final ohosDecodedVideoSize = Rxn<Size>();
+  final _lockedQualityName = RxnString();
+
+  String get requestedQualityInfo =>
+      _lockedQualityName.value ?? _selectedQualityName;
+
+  /// 手动锁定的画质名称；未锁定时为 null。
+  String? get lockedQualityName => _lockedQualityName.value;
+
+  String get _selectedQualityName =>
+      currentQuality >= 0 && currentQuality < qualites.length
+          ? qualites[currentQuality].quality
+          : "";
+
+  String? get qualityComparisonInfo {
+    final requested = requestedQualityInfo;
+    if (requested.isEmpty) return null;
+    final presentation = qualityPresentation.value;
+    final actual = presentation?.actualQualityName;
+    if (actual == null) return null;
+    final decoded = ohosDecodedVideoSize.value;
+    final resolution = decoded == null || listeningMode.value
+        ? ''
+        : ' · 解码 ${decoded.width.round()}×${decoded.height.round()}';
+    return '请求：$requested · 实际：$actual$resolution';
+  }
+
+  String get qualityMenuSubtitle {
+    final mode = qualityLocked.value ? '手动锁定' : '自动';
+    final comparison = qualityComparisonInfo;
+    return comparison == null ? mode : '$mode · $comparison';
+  }
+
+  int get qualityMenuSelection {
+    if (!qualityLocked.value) return -1;
+    final name = _lockedQualityName.value;
+    if (name != null && name != _selectedQualityName) return -2;
+    return currentQuality;
+  }
+
+  void _showRequestedQualityUntilResolved() {
+    if (qualityPresentation.value == null) {
+      currentQualityInfo.value = requestedQualityInfo;
+    }
+  }
+
+  void _acceptActualQuality(LivePlayQuality? actualQuality) {
+    final requested = _selectedQualityName;
+    if (requested.isEmpty) return;
+    final presentation = LivePlayQualityPresentation(
+      requestedQuality: requested,
+      actualQuality: actualQuality,
+    );
+    qualityPresentation.value = presentation;
+    currentQualityInfo.value = presentation.displayQuality;
+    final notice = _qualityMismatchTracker.update(presentation);
+    if (notice != null) SmartDialog.showToast(notice);
+  }
+
+  void _resetQualityPresentation() {
+    qualityPresentation.value = null;
+    ohosDecodedVideoSize.value = null;
+    _qualityMismatchTracker.reset();
+    currentQualityInfo.value = "";
+  }
 
   /// 画质是否被手动锁定（选"自动"时 false，选具体画质时 true）。
   final qualityLocked = false.obs;
@@ -722,31 +848,47 @@ class LiveRoomController extends PlayerController
 
   void markQualitySelectionAsManual() {
     _qualitySelectionRevision += 1;
-    // Invalidate a probe immediately, before the asynchronous quality request
-    // starts.  The request revision is still advanced again by getPlayUrl.
-    if (Utils.isOhos) {
-      _playbackRequestRevision += 1;
-    }
+    _playbackRequestRevision += 1;
+  }
+
+  Future<void> selectManualQuality(int index) async {
+    if (index < 0 || index >= qualites.length || _roomSwitching) return;
+    _qualitySelectionRevision++;
+    final sameQuality = currentQuality == index;
+    _captureQualityStateBeforeSwitch();
+    currentQuality = index;
+    _lockedQualityName.value = _selectedQualityName;
+    qualityLocked.value = true;
+    saveQualityMemory();
+    if (sameQuality && (_hasActivePlaybackSession ||
+        _qualityPlaybackRequestInFlight != null)) return;
+    _resetQualityPresentation();
+    _showRequestedQualityUntilResolved();
+    await getPlayUrl(userInitiatedQualityChange: true);
   }
 
   /// 选"自动"：解锁画质，回到按 qualityLevel 设置的自动档。
   Future<void> useAutomaticQuality() async {
+    if (_roomSwitching || !qualityLocked.value) return;
     final selectionRevision = ++_qualitySelectionRevision;
-    if (Utils.isOhos) {
-      _playbackRequestRevision += 1;
-    }
+    _lockedQualityName.value = null;
     qualityLocked.value = false;
     saveQualityMemory();
     _autoQualityBufferTracker.reset();
+    _resetQualityPresentation();
     await reloadQuality(expectedSelectionRevision: selectionRevision);
   }
 
   /// 按当前 qualityLevel 设置重新加载画质。
   Future<void> reloadQuality({int? expectedSelectionRevision}) async {
     if (qualites.isEmpty) return;
-    var qualityLevel = await getQualityLevel();
-    if (expectedSelectionRevision != null &&
-        expectedSelectionRevision != _qualitySelectionRevision) {
+    final generation = _loadGeneration;
+    final revision = expectedSelectionRevision ?? _qualitySelectionRevision;
+    final qualityLevel = await getQualityLevel();
+    if (!_isCurrentLoad(generation) ||
+        revision != _qualitySelectionRevision ||
+        qualityLocked.value ||
+        qualites.isEmpty) {
       return;
     }
     int target;
@@ -758,8 +900,9 @@ class LiveRoomController extends PlayerController
       target = (qualites.length / 2).floor();
     }
     if (target != currentQuality) {
+      _captureQualityStateBeforeSwitch();
       currentQuality = target;
-      currentQualityInfo.value = qualites[target].quality;
+      _showRequestedQualityUntilResolved();
       await getPlayUrl(userInitiatedQualityChange: true);
     }
   }
@@ -800,9 +943,14 @@ class LiveRoomController extends PlayerController
       final siteData = (data[site.id] as Map?)?.cast<String, dynamic>() ?? {};
       siteData["qualityLocked"] = qualityLocked.value;
       if (qualityLocked.value && currentQuality >= 0) {
-        siteData["quality"] = currentQuality;
+        final name = _lockedQualityName.value;
+        if (name != null) siteData["qualityName"] = name;
+        if (name == null || name == _selectedQualityName) {
+          siteData["quality"] = currentQuality;
+        }
       } else {
         siteData.remove("quality");
+        siteData.remove("qualityName");
       }
       if (saveLine) {
         // New values must not keep a list index: URL ordering and count can
@@ -856,6 +1004,25 @@ class LiveRoomController extends PlayerController
     return capabilities.supported ? null : capabilities.reason;
   }
 
+  String? get ohosRecordingCapabilityStatus {
+    final unavailable = ohosRecordingUnavailableReason;
+    if (unavailable != null) return unavailable;
+    final recordingError = recordingCoordinator.lastError;
+    if (recordingCoordinator.state == RecordingLifecycleState.failed &&
+        recordingError != null) {
+      return '录制失败：${recordingError.message}';
+    }
+    final capabilities = _recordingCapabilities;
+    if (capabilities == null) return null;
+    final limitations = <String>[
+      if (!capabilities.recordingTimeline) '时间轴校验不可用',
+      if (!capabilities.danmakuBurn) '弹幕烧录不可用',
+    ];
+    return limitations.isEmpty
+        ? 'Native MPV 录制可用'
+        : 'Native MPV 录制可用，${limitations.join('，')}';
+  }
+
   bool _canStartRecording() =>
       Utils.isOhos &&
       !_roomDisposed &&
@@ -889,11 +1056,7 @@ class LiveRoomController extends PlayerController
       recordingCoordinator.stop(reason: reason);
 
   void _syncRecordingState() {
-    final state = recordingCoordinator.active
-        ? OhosRecordingState.recording
-        : recordingCoordinator.busy
-            ? OhosRecordingState.starting
-            : OhosRecordingState.idle;
+    final state = recordingCoordinator.state;
     if (ohosRecordingState.value != state) ohosRecordingState.value = state;
   }
 
@@ -1165,7 +1328,9 @@ class LiveRoomController extends PlayerController
   /// AVPlayer 在 HTTP-FLV 直播下会发出很短的 buffering 脉冲，按边沿计数会每隔
   /// 一两分钟就切一次线路，而每次切线路都会重建播放器、整屏转圈。
   final OhosPlaybackDegradeEvidence _ohosDegradeEvidence =
-      OhosPlaybackDegradeEvidence();
+      OhosPlaybackDegradeEvidence(
+    minimumBufferStartDuration: const Duration(milliseconds: 750),
+  );
   final KuaishouPlaybackRecoveryTracker _kuaishouPlaybackRecoveryTracker =
       KuaishouPlaybackRecoveryTracker();
   final OhosPlaybackSignalAdapter _ohosPlaybackSignalAdapter =
@@ -1201,14 +1366,26 @@ class LiveRoomController extends PlayerController
   }
 
   void _observeAutoQualityBuffering(bool buffering) {
-    if (_roomDisposed || _kuaishouPlaybackRecoveryTracker.recoveryInFlight) {
+    if (_roomDisposed ||
+        _roomSwitching ||
+        _qualityPlaybackRequestInFlight != null ||
+        _kuaishouPlaybackRecoveryTracker.recoveryInFlight) {
       return;
     }
     if (Utils.isOhos &&
-        !AppSettingsController.instance.ohosAutoQualityDegrade.value) {
+        (!AppSettingsController.instance.ohosAutoQualityDegrade.value ||
+            !_hasActivePlaybackSession ||
+            isBackground ||
+            listeningModeChanging.value ||
+            recordingCoordinator.requested ||
+            _ohosReconnectConfirmation.pending != null)) {
       return;
     }
     final now = DateTime.now();
+    if (_lastAutoQualityDownAt != null &&
+        now.difference(_lastAutoQualityDownAt!) < const Duration(seconds: 30)) {
+      return;
+    }
     // 鸿蒙用证据门槛，其他平台保持原有的边沿计数不变。
     final bool shouldDegrade;
     if (Utils.isOhos) {
@@ -1225,11 +1402,27 @@ class LiveRoomController extends PlayerController
     if (!shouldDegrade) {
       return;
     }
-    if (_lastAutoQualityDownAt != null &&
-        now.difference(_lastAutoQualityDownAt!) < const Duration(seconds: 30)) {
-      return;
-    }
-    if (Utils.isOhos && playUrls.length > 1) {
+    final actualName = qualityPresentation.value?.actualQualityName;
+    final actualIndex = actualName == null
+        ? -1
+        : qualites.indexWhere((quality) => quality.quality == actualName);
+    final nextQuality = max(currentQuality, actualIndex) + 1;
+    if (!qualityLocked.value &&
+        currentQuality >= 0 &&
+        nextQuality < qualites.length) {
+      _lastAutoQualityDownAt = now;
+      _ohosFailedLineIndices.clear();
+      _captureQualityStateBeforeSwitch();
+      _resetQualityPresentation();
+      currentQuality = nextQuality;
+      _showRequestedQualityUntilResolved();
+      unawaited(
+        getPlayUrl(
+          automaticReconnectReason: LiveReconnectReason.playbackUrlRefresh,
+          qualityIndex: nextQuality,
+        ),
+      );
+    } else if (Utils.isOhos && playUrls.length > 1) {
       _ohosFailedLineIndices.add(currentLineIndex);
       final candidate = selectNextOhosFailoverLine(
         currentLineIndex: currentLineIndex,
@@ -1246,24 +1439,8 @@ class LiveRoomController extends PlayerController
             reconnectReason: LiveReconnectReason.automaticLineFailover,
           ),
         );
-        return;
       }
     }
-    if (qualityLocked.value ||
-        currentQuality < 0 ||
-        currentQuality >= qualites.length - 1) {
-      return;
-    }
-    _lastAutoQualityDownAt = now;
-    _ohosFailedLineIndices.clear();
-    currentQuality += 1;
-    currentQualityInfo.value = qualites[currentQuality].quality;
-    SmartDialog.showToast("网络波动，已自动降低清晰度");
-    unawaited(
-      getPlayUrl(
-        automaticReconnectReason: LiveReconnectReason.playbackUrlRefresh,
-      ),
-    );
   }
 
   @override
@@ -1428,14 +1605,12 @@ class LiveRoomController extends PlayerController
     if (!scrollController.hasClients) {
       return;
     }
-    if (_isChatNearBottom()) {
-      disableAutoScroll.value = false;
-      return;
-    }
-    if (scrollController.position.userScrollDirection ==
-        ScrollDirection.forward) {
-      disableAutoScroll.value = true;
-    }
+    final position = scrollController.position;
+    disableAutoScroll.value = updateChatAutoScrollDisabled(
+      currentlyDisabled: disableAutoScroll.value,
+      userScrollDirection: position.userScrollDirection,
+      isNearBottom: _isChatNearBottom(),
+    );
   }
 
   bool _isChatNearBottom() {
@@ -2447,17 +2622,28 @@ class LiveRoomController extends PlayerController
   ) {
     if (!Utils.isOhos ||
         _roomDisposed ||
+        _ohosPlayerLoadGeneration != _loadGeneration ||
         playerGeneration != ohosPlayerRevision.value) {
       return;
+    }
+    final size = value.size;
+    if (value.isInitialized &&
+        !value.hasError &&
+        size.width.isFinite &&
+        size.height.isFinite &&
+        size.width > 0 &&
+        size.height > 0) {
+      ohosDecodedVideoSize.value = size;
     }
     final signals = _ohosPlaybackSignalAdapter.update(
       roomGeneration: _loadGeneration,
       playerGeneration: playerGeneration,
       value: value,
     );
-    if (signals.isEmpty) {
-      return;
+    if (value.isInitialized && !value.hasError) {
+      _observeAutoQualityBuffering(value.isBuffering);
     }
+    if (signals.isEmpty) return;
     for (final signal in signals) {
       switch (signal.type) {
         case OhosPlaybackSignalType.bufferingStarted:
@@ -2491,9 +2677,6 @@ class LiveRoomController extends PlayerController
           break;
       }
     }
-    _observeAutoQualityBuffering(
-      value.isInitialized && !value.hasError && value.isBuffering,
-    );
     observeAutoNetworkDiagnosisBuffering(
       value.isInitialized && !value.hasError && value.isBuffering,
     );
@@ -3405,6 +3588,15 @@ class LiveRoomController extends PlayerController
   /// 加载直播间信息
   void loadData() async {
     final loadGeneration = ++_loadGeneration;
+    _qualityPlaybackRequestInFlight = null;
+    _resetQualityPresentation();
+    _lockedQualityName.value = null;
+    qualityLocked.value = false;
+    currentQuality = -1;
+    qualites.clear();
+    playUrls.clear();
+    currentLineIndex = -1;
+    currentLineInfo.value = '';
     _roomDetailLoadingGeneration = loadGeneration;
     _syncCategoryRecommendationContext(hasDetail: false);
     _resetOhosAutoLineSelectionSession();
@@ -3607,17 +3799,24 @@ class LiveRoomController extends PlayerController
         errorStackTrace = StackTrace.current;
         return;
       }
+      final preference = _loadQualityPreference();
+      final qualityLevel = await getQualityLevel();
+      if (!_isCurrentLoad(loadGeneration)) return;
       // Site implementations may return a fixed-length list. RxList is
       // mutated later during a URL reload, so keep an owned growable copy.
       qualites.value = List<LivePlayQuality>.of(playQualites);
-      final preference = _loadQualityPreference();
       qualityLocked.value = preference.qualityLocked;
       currentQuality = resolveInitialLiveRoomQualityIndex(
         qualityCount: playQualites.length,
-        qualityLevel: await getQualityLevel(),
+        qualityLevel: qualityLevel,
         preference: preference,
+        qualityNames: [for (final quality in playQualites) quality.quality],
       );
-      currentQualityInfo.value = qualites[currentQuality].quality;
+      _lockedQualityName.value = preference.qualityLocked
+          ? preference.qualityName ?? _selectedQualityName
+          : null;
+      _resetQualityPresentation();
+      _showRequestedQualityUntilResolved();
 
       await getPlayUrl();
     } catch (e, stackTrace) {
@@ -3675,24 +3874,27 @@ class LiveRoomController extends PlayerController
     required int requestRevision,
     bool resetLine = false,
     bool silent = false,
+    int? qualityIndex,
   }) async {
     final loadGeneration = _loadGeneration;
     if (_roomDisposed) {
       return false;
     }
+    final requestedIndex = qualityIndex ?? currentQuality;
     if (detail.value == null ||
-        currentQuality < 0 ||
-        currentQuality >= qualites.length) {
+        requestedIndex < 0 ||
+        requestedIndex >= qualites.length) {
       return false;
     }
-    final requestedQuality = qualites[currentQuality];
+    final requestedQuality = qualites[requestedIndex];
     final playUrl = await site.liveSite
         .getPlayUrls(detail: detail.value!, quality: requestedQuality);
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       return false;
     }
     if (playUrl.urls.isEmpty) {
-      if (site.id == Constant.kKuaishou &&
+      if (!_hasActivePlaybackSession &&
+          site.id == Constant.kKuaishou &&
           roomLiveState.value == LiveStatusState.live) {
         waitingForPlaybackUrl.value = true;
       } else if (!silent) {
@@ -3727,11 +3929,12 @@ class LiveRoomController extends PlayerController
       return false;
     }
     waitingForPlaybackUrl.value = false;
+    currentQuality = requestedIndex;
     playUrls.value = nextPlayUrls;
     playHeaders = playUrl.headers;
-    currentQualityInfo.value = playUrl.displayQuality(requestedQuality);
     currentLineIndex = nextLineIndex;
     currentLineInfo.value = lineDisplayName(currentLineIndex);
+    _acceptActualQuality(playUrl.actualQuality);
     return true;
   }
 
@@ -3754,6 +3957,7 @@ class LiveRoomController extends PlayerController
     final previousQualities = List<LivePlayQuality>.of(qualites);
     final previousQuality = currentQuality;
     final previousQualityInfo = currentQualityInfo.value;
+    final previousQualityPresentation = qualityPresentation.value;
     final previousPlayUrls = List<String>.of(playUrls);
     final previousPlayHeaders = playHeaders;
     final previousLineIndex = currentLineIndex;
@@ -3776,6 +3980,7 @@ class LiveRoomController extends PlayerController
       qualites.value = previousQualities;
       currentQuality = previousQuality;
       currentQualityInfo.value = previousQualityInfo;
+      qualityPresentation.value = previousQualityPresentation;
       playUrls.value = previousPlayUrls;
       playHeaders = previousPlayHeaders;
       currentLineIndex = previousLineIndex;
@@ -3816,7 +4021,7 @@ class LiveRoomController extends PlayerController
       online.value = freshDetail.online;
       qualites.value = freshQualities;
       currentQuality = nextQuality;
-      currentQualityInfo.value = freshQualities[nextQuality].quality;
+      _showRequestedQualityUntilResolved();
       snapshotReplaced = true;
 
       final reloaded = await _reloadPlayUrls(
@@ -3857,22 +4062,57 @@ class LiveRoomController extends PlayerController
   Future<void> getPlayUrl({
     bool userInitiatedQualityChange = false,
     LiveReconnectReason? automaticReconnectReason,
+    int? qualityIndex,
   }) async {
     final previousSource = _selectedPlaybackSource;
     final reconnectStartedAt =
         automaticReconnectReason == null ? null : DateTime.now();
     final requestRevision = ++_playbackRequestRevision;
     final loadGeneration = _loadGeneration;
-    playUrls.clear();
-    currentLineInfo.value = "";
-    currentLineIndex = -1;
+    // 切画质时 currentQuality 与展示状态会先被改成目标档位；若平台拿不到
+    // 该档位的播放地址，旧流仍在播放，必须回滚，否则界面显示的是"请求
+    // 画质"而不是实际在播的画质。快照由调用方在重置展示前通过
+    // [_captureQualityStateBeforeSwitch] 记录。
+    final qualityChange = userInitiatedQualityChange || qualityIndex != null;
+    final stateBeforeSwitch = qualityChange
+        ? _qualityStateBeforeSwitch
+        : null;
+    _qualityPlaybackRequestInFlight = requestRevision;
+    try {
     if (!await _reloadPlayUrls(
       requestRevision: requestRevision,
       resetLine: true,
+      silent: automaticReconnectReason != null,
+      qualityIndex: qualityIndex,
     )) {
+      final previous = stateBeforeSwitch;
+      if (previous != null &&
+          _isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+        currentQuality = previous.quality;
+        currentQualityInfo.value = previous.info;
+        qualityPresentation.value = previous.presentation;
+        ohosDecodedVideoSize.value = previous.decoded;
+        // 手动切换时 _reloadPlayUrls 已提示"无法读取播放地址"；
+        // 自动降档保持静默，不打扰用户。
+      }
       return;
     }
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+      return;
+    }
+    final activeSource = ohosPlaybackSource;
+    var nextSource = _selectedPlaybackSource;
+    if (AppSettingsController.instance.playerForceHttps.value) {
+      nextSource = nextSource?.replaceAll('http://', 'https://');
+    }
+    if (Utils.isOhos &&
+        _hasActivePlaybackSession &&
+        ohosVideoController?.value.hasError == false &&
+        activeSource != null &&
+        (userInitiatedQualityChange || automaticReconnectReason != null) &&
+        (activeSource.url == _selectedPlaybackSource ||
+            activeSource.url == nextSource) &&
+        mapEquals(activeSource.headers, playHeaders)) {
       return;
     }
     if (!_autoQualityWarmupStartedForRoom) {
@@ -3895,6 +4135,7 @@ class LiveRoomController extends PlayerController
         recordLiveLinkHealthEvent(LiveLinkEventType.qualityChangedByUser);
       }
       if (automaticReconnectReason != null && reconnectStartedAt != null) {
+        SmartDialog.showToast("网络波动，已自动降低清晰度");
         final hostChanged = didLivePlaybackHostChange(
           previousSource,
           _selectedPlaybackSource,
@@ -3925,6 +4166,37 @@ class LiveRoomController extends PlayerController
         );
       }
     }
+    } catch (e, stackTrace) {
+      if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) return;
+      if (!userInitiatedQualityChange && automaticReconnectReason == null) {
+        rethrow;
+      }
+      Log.e('切换画质失败: $e', stackTrace);
+      if (userInitiatedQualityChange) SmartDialog.showToast('切换画质失败');
+    } finally {
+      if (_qualityPlaybackRequestInFlight == requestRevision) {
+        _qualityPlaybackRequestInFlight = null;
+        _qualityStateBeforeSwitch = null;
+      }
+    }
+  }
+
+  int? _qualityPlaybackRequestInFlight;
+
+  /// 切画质前的展示快照：当前档位、展示文案、实际画质与解码尺寸。
+  ///
+  /// 平台拿不到目标档位的播放地址时旧流仍在播放，用它回滚，保证界面
+  /// 继续显示实际在播的画质而不是请求画质。
+  ({int quality, String info, LivePlayQualityPresentation? presentation, Size? decoded})?
+      _qualityStateBeforeSwitch;
+
+  void _captureQualityStateBeforeSwitch() {
+    _qualityStateBeforeSwitch = (
+      quality: currentQuality,
+      info: currentQualityInfo.value,
+      presentation: qualityPresentation.value,
+      decoded: ohosDecodedVideoSize.value,
+    );
   }
 
   Future<void> changePlayLine(
@@ -3932,8 +4204,14 @@ class LiveRoomController extends PlayerController
     bool persist = true,
     LiveReconnectReason? reconnectReason,
   }) async {
-    await stopOhosRecording(reason: '切换线路');
+    if (index < 0 ||
+        index >= playUrls.length ||
+        index == currentLineIndex ||
+        _qualityPlaybackRequestInFlight != null) return;
+    final requestRevision = _playbackRequestRevision;
     final loadGeneration = _loadGeneration;
+    await stopOhosRecording(reason: '切换线路');
+    if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) return;
     final reconnectHostChanged = reconnectReason == null
         ? null
         : didLivePlaybackHostChange(
@@ -4100,12 +4378,26 @@ class LiveRoomController extends PlayerController
       _ohosPlayerRequestRevision = requestRevision;
       _ohosCurrentPlayerAllowsAutoLineSelection = allowOhosAutoLineSelection;
       _ohosPlayerStartedDuringRecovery = ohosPlaybackRecovery;
-      _ohosPlaybackSource.value = source;
-      ohosPlayerRevision.value = nextPlayerGeneration;
-      _hasActivePlaybackSession = true;
-      waitingForPlaybackUrl.value = false;
-      if (site.id == Constant.kKuaishou) {
-        _restartOnlineRefreshTimer();
+      await withListeningSource(() async {
+        if (_roomDisposed ||
+            !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+          return;
+        }
+        // The source assignment is the OHOS equivalent of player.open().
+        // Keep it in the same queue as video-track changes so a listening
+        // toggle cannot be overtaken by a room/line rebuild.
+        ohosDecodedVideoSize.value = null;
+        _ohosPlaybackSource.value = source;
+        ohosPlayerRevision.value = nextPlayerGeneration;
+        _hasActivePlaybackSession = true;
+        waitingForPlaybackUrl.value = false;
+        if (site.id == Constant.kKuaishou) {
+          _restartOnlineRefreshTimer();
+        }
+      });
+      if (_roomDisposed ||
+          !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+        return;
       }
       return;
     }
@@ -4563,7 +4855,7 @@ class LiveRoomController extends PlayerController
     final enabled = reason == "live_end"
         ? settings.autoSwitchNextOnLiveEnd.value
         : settings.autoSwitchNextOnPlaybackFailure.value;
-    if (!enabled || _autoSwitchingRoom) {
+    if (!enabled || _autoSwitchingRoom || _roomSwitching || _roomDisposed) {
       return;
     }
 
@@ -4575,33 +4867,55 @@ class LiveRoomController extends PlayerController
     }
 
     final currentId = "${site.id}_$roomId";
-    final currentIndex =
-        liveChannels.indexWhere((item) => item.id == currentId);
-    final candidates =
-        liveChannels.where((item) => item.id != currentId).toList();
-    if (candidates.isEmpty) {
-      return;
-    }
-
-    FollowUser target;
-    if (currentIndex < 0 || currentIndex >= liveChannels.length - 1) {
-      target = candidates.first;
-    } else {
-      target = liveChannels[currentIndex + 1];
-      if (target.id == currentId) {
-        target = candidates.first;
-      }
-    }
-
+    final generation = _loadGeneration;
+    final selectionRevision = _roomSelectionRevision;
+    final playbackRevision = _playbackRequestRevision;
+    bool stillCurrent() =>
+        _isCurrentPlaybackRequest(playbackRevision, generation) &&
+        selectionRevision == _roomSelectionRevision &&
+        !_roomSwitching;
     _autoSwitchingRoom = true;
     try {
-      SmartDialog.showToast(
-        reason == "live_end" ? "当前直播已结束，已切换到下一个直播间" : "当前直播播放失败，已切换到下一个直播间",
+      final target = await findNextConfirmedLiveRoom(
+        rooms: liveChannels,
+        isCurrent: (item) => item.id == currentId,
+        checkStatus: _checkAutoSwitchCandidate,
+        shouldContinue: stillCurrent,
       );
-      resetRoom(Sites.allSites[target.siteId]!, target.roomId);
+      if (target == null || !stillCurrent()) return;
+      final targetSite = Sites.allSites[target.siteId];
+      if (targetSite == null) return;
+      await resetRoom(targetSite, target.roomId);
+      if (_roomDisposed || site.id != target.siteId || roomId != target.roomId) {
+        return;
+      }
+      SmartDialog.showToast(
+        reason == "live_end"
+            ? "当前直播已结束，已切换到下一个直播间"
+            : "当前直播播放失败，已切换到下一个直播间",
+      );
     } finally {
       _autoSwitchingRoom = false;
     }
+  }
+
+  Future<LiveStatusState> _checkAutoSwitchCandidate(FollowUser item) async {
+    final liveSite = Sites.allSites[item.siteId]?.liveSite;
+    if (liveSite == null) return LiveStatusState.unknown;
+    final request = switch (liveSite) {
+      KuaishouSite() => KuaishouRequestTrace.run(
+          KuaishouRequestSource.followStatus,
+          () => liveSite.getFollowLiveStatusState(roomId: item.roomId),
+          scopeId: 'kuaishou:auto-switch',
+          forceNetwork: true,
+        ),
+      XiaohongshuSite() => liveSite.getLiveStatusState(
+          roomId: item.roomId,
+          hostId: item.xiaohongshuHostId,
+        ),
+      _ => liveSite.getLiveStatusState(roomId: item.roomId),
+    };
+    return request.timeout(const Duration(seconds: 12));
   }
 
   /// 读取头条 / SC
@@ -4876,42 +5190,72 @@ class LiveRoomController extends PlayerController
     });
   }
 
+  /// 底部弹层版画质菜单（鸿蒙/移动端非全屏使用）。
+  ///
+  /// 与右侧弹窗版保持同一套语义：
+  /// - 「自动」与具体档位互斥，选中态取自 [qualityMenuSelection]；
+  /// - 锁定档位与实际播放档位不一致时（-2），不选中任何档位，
+  ///   并在锁定档位上显示「请求：X · 实际：Y」；
+  /// - 整个列表响应式，切档后实际画质回传时即时刷新。
   void showQualitySheet() {
     Utils.showBottomSheet(
       title: "切换清晰度",
-      child: RadioGroup<int>(
-        groupValue: qualityLocked.value ? currentQuality : -1,
-        onChanged: (v) {
-          Get.back();
-          if (v == -1) {
-            unawaited(useAutomaticQuality());
-          } else {
-            markQualitySelectionAsManual();
-            qualityLocked.value = true;
-            currentQuality = v ?? 0;
-            currentQualityInfo.value = qualites[currentQuality].quality;
-            saveQualityMemory();
-            getPlayUrl(userInitiatedQualityChange: true);
-          }
+      child: Obx(
+        () {
+          final selection = qualityMenuSelection;
+          final comparison = qualityComparisonInfo;
+          final locked = qualityLocked.value;
+          return RadioGroup<int>(
+            // -2 表示锁定名称与当前档位不一致，此时不选中任何项。
+            groupValue: selection == -2 ? null : selection,
+            onChanged: (v) {
+              Get.back();
+              if (v == null || v == -1) {
+                unawaited(useAutomaticQuality());
+              } else {
+                unawaited(selectManualQuality(v));
+              }
+            },
+            child: ListView.builder(
+              shrinkWrap: true,
+              itemCount: qualites.length + 1,
+              itemBuilder: (_, i) {
+                if (i == 0) {
+                  final String automaticSubtitle;
+                  if (locked) {
+                    automaticSubtitle = "点击解除锁定，按网络与设备情况自动调整";
+                  } else if (comparison != null) {
+                    automaticSubtitle = "当前为自动画质 · $comparison";
+                  } else {
+                    automaticSubtitle = "根据网络与设备情况自动调整";
+                  }
+                  return RadioListTile(
+                    value: -1,
+                    title: const Text("自动"),
+                    subtitle: Text(automaticSubtitle),
+                  );
+                }
+                final item = qualites[i - 1];
+                final index = i - 1;
+                final isLockedTarget =
+                    locked && _lockedQualityName.value == item.quality;
+                final String qualitySubtitle;
+                if (isLockedTarget && selection == -2) {
+                  qualitySubtitle = comparison ?? "已锁定，实际播放档位待确认";
+                } else if (isLockedTarget) {
+                  qualitySubtitle = comparison ?? "手动锁定";
+                } else {
+                  qualitySubtitle = "手动锁定";
+                }
+                return RadioListTile(
+                  value: index,
+                  title: Text(item.quality),
+                  subtitle: Text(qualitySubtitle),
+                );
+              },
+            ),
+          );
         },
-        child: ListView.builder(
-          shrinkWrap: true,
-          itemCount: qualites.length + 1,
-          itemBuilder: (_, i) {
-            if (i == 0) {
-              return const RadioListTile(
-                value: -1,
-                title: Text("自动"),
-                subtitle: Text("根据网络与设备情况自动调整"),
-              );
-            }
-            var item = qualites[i - 1];
-            return RadioListTile(
-              value: i - 1,
-              title: Text(item.quality),
-            );
-          },
-        ),
       ),
     );
   }
@@ -6656,6 +7000,7 @@ class LiveRoomController extends PlayerController
     String roomId, {
     bool fromHoldPreview = false,
   }) async {
+    _roomSelectionRevision++;
     if (!fromHoldPreview) {
       await closeFollowHoldPreview();
     }
@@ -6893,6 +7238,12 @@ ${errorStackTrace ?? ""}''');
 
     try {
       if (pause != null) await pause;
+      if (!isCurrent()) return;
+      try {
+        await restoreOhosPlaybackState();
+      } catch (error) {
+        Log.d("鸿蒙播放器返回前台时恢复音量/听播状态失败: $error");
+      }
       if (!isCurrent()) return;
       final initialValue = controller.value;
       if (pause == null && !initialValue.isPlaying && !initialValue.hasError) {

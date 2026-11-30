@@ -145,6 +145,23 @@ mixin PlayerMixin {
         player.isInitialized;
   }
 
+  String? get listeningUnavailableReason {
+    final player = _ohosListeningPlayer;
+    if (player == null) {
+      return '播放器尚未就绪';
+    }
+    if (!player.supportsVideoTrackSwitch) {
+      return player.videoTrackSwitchUnavailableReason ?? '听播模式暂不可用';
+    }
+    if (!player.isInitialized) {
+      return '播放器尚未就绪';
+    }
+    if (listeningRecordingBusy) {
+      return '录制进行中，暂不能切换听播';
+    }
+    return null;
+  }
+
   bool get listeningRecordingBusy => false;
 
   bool get canToggleListeningMode =>
@@ -213,7 +230,67 @@ mixin PlayerMixin {
 
   Future<void> closeListeningSession() async {
     _listeningClosed = true;
+    listeningMode.value = false;
+    listeningModeChanging.value = false;
     await _listeningSession?.close();
+  }
+
+  Future<void> _restoreOhosListeningTrack(
+    OhosListeningPlayer listeningPlayer,
+  ) async {
+    if (_listeningClosed ||
+        !listeningMode.value ||
+        !listeningPlayer.supportsVideoTrackSwitch) {
+      return;
+    }
+    final controller = listeningPlayer is MpvListeningPlayer
+        ? listeningPlayer.controller
+        : null;
+    if (controller != null) {
+      try {
+        await controller.waitUntilCreated();
+      } catch (_) {
+        return;
+      }
+    }
+    if (_listeningClosed ||
+        !listeningMode.value ||
+        !identical(_ohosListeningPlayer, listeningPlayer)) {
+      return;
+    }
+    try {
+      await listeningPlayer.setVideoEnabled(false);
+      if (controller != null) {
+        try {
+          await controller.waitForFileLoaded(const Duration(seconds: 20));
+          if (!_listeningClosed && listeningMode.value &&
+              identical(_ohosListeningPlayer, listeningPlayer)) {
+            await listeningPlayer.setVideoEnabled(false);
+          }
+        } on TimeoutException {
+          // The first write is sufficient for streams that have not loaded
+          // yet. A later source/open callback will reassert the policy.
+        }
+      }
+    } catch (error, stackTrace) {
+      Log.d('恢复听播视频轨道失败: $error\n$stackTrace');
+    }
+  }
+
+  /// Reapplies the user-facing OHOS playback state after a lifecycle handoff.
+  /// The native player may survive the background transition, while its
+  /// audio/video track state can still be reset by the platform.
+  Future<void> restoreOhosPlaybackState() async {
+    final listeningPlayer = _ohosListeningPlayer;
+    if (_listeningClosed ||
+        listeningPlayer == null ||
+        !listeningPlayer.isInitialized) {
+      return;
+    }
+    await listeningPlayer.setVolume(ohosVolume.value);
+    if (listeningMode.value && listeningPlayer.supportsVideoTrackSwitch) {
+      await listeningPlayer.setVideoEnabled(false);
+    }
   }
 
   bool _playerInitialized = false;
@@ -895,6 +972,11 @@ mixin PlayerMixin {
         : AvPlayerListeningPlayer(controller);
     BackgroundPlaybackService.instance.attachOhosController(controller);
     updateOhosVideoState(controller.value);
+    final listeningPlayer = _ohosListeningPlayer;
+    if (listeningPlayer != null && listeningMode.value) {
+      unawaited(_restoreOhosListeningTrack(listeningPlayer));
+    }
+    unawaited(_syncOhosBackgroundPlayback(controller.value.isPlaying));
     if (_livePlaybackSource != null && _liveLinkHealthCollector.isActive) {
       _liveLatencyChaseSamplingLoop.start();
     }

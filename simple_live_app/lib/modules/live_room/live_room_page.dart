@@ -1117,9 +1117,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
-              if (!compact && controller.listeningPlaybackAvailable)
+              if (!compact && controller.ohosListeningPlayer != null)
                 IconButton(
-                  tooltip: controller.listeningMode.value ? '返回视频' : '听直播',
+                  tooltip: controller.listeningPlaybackAvailable
+                      ? (controller.listeningMode.value ? '返回视频' : '听直播')
+                      : (controller.listeningUnavailableReason ?? '听播不可用'),
                   onPressed: controller.canToggleListeningMode
                       ? controller.toggleListeningMode
                       : null,
@@ -1195,7 +1197,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: ListView(
         shrinkWrap: true,
         children: [
-          if (controller.listeningPlaybackAvailable)
+          if (controller.ohosListeningPlayer != null)
             ListTile(
               key: const ValueKey('live-listening-mode-entry'),
               leading: Icon(
@@ -1204,8 +1206,15 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     : Icons.headphones,
               ),
               title: Text(
-                controller.listeningMode.value ? '返回视频' : '听直播',
+                controller.listeningPlaybackAvailable
+                    ? (controller.listeningMode.value ? '返回视频' : '听直播')
+                    : '听播不可用',
               ),
+              subtitle: controller.listeningPlaybackAvailable
+                  ? null
+                  : Text(
+                      controller.listeningUnavailableReason ?? '当前播放器不支持听播',
+                    ),
               enabled: controller.canToggleListeningMode,
               onTap: controller.canToggleListeningMode
                   ? () {
@@ -1244,7 +1253,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ListTile(
               leading: const Icon(Icons.high_quality_outlined),
               title: const Text("画质"),
-              subtitle: Text(controller.currentQualityInfo.value),
+              subtitle: Text(controller.qualityMenuSubtitle),
               onTap: () {
                 Get.back();
                 showQualitesInfo(controller);
@@ -1807,6 +1816,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             child: RawScrollbar(
               controller: controller.scrollController,
               thumbVisibility: _isDesktop,
+              interactive: true,
+              notificationPredicate: (notification) {
+                if (notification.depth != 0) return false;
+                controller.scrollListener();
+                return true;
+              },
               thickness: 4,
               radius: const Radius.circular(4),
               mainAxisMargin: 8,
@@ -2142,7 +2157,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           ListTile(
             leading: const Icon(Icons.play_circle_outline),
             title: const Text("切换清晰度"),
-            subtitle: Text(controller.currentQualityInfo.value),
+            subtitle: Text(controller.qualityMenuSubtitle),
             onTap: () {
               Get.back();
               controller.showQualitySheet();

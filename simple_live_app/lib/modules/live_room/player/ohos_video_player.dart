@@ -42,6 +42,8 @@ class OhosPlaybackTelemetry {
     this.heartbeatAt,
     this.position,
     this.cacheDuration,
+    this.cacheSampledAt,
+    this.hasCacheUpdate = false,
   });
 
   /// When the most recent native clock tick arrived, or null when this
@@ -58,6 +60,15 @@ class OhosPlaybackTelemetry {
 
   /// Depth of the native read-ahead cache, when reported.
   final Duration? cacheDuration;
+
+  /// When the cache depth above was sampled, when the backend reports it.
+  /// Kept separate from [heartbeatAt] so a stale buffer cannot masquerade as
+  /// a live clock tick.
+  final DateTime? cacheSampledAt;
+
+  /// Whether this telemetry carries a fresh cache-depth sample rather than
+  /// only liveness evidence.
+  final bool hasCacheUpdate;
 }
 
 const ohosBufferingTimeout = Duration(seconds: 8);

@@ -16,6 +16,7 @@ class LiveRoomFollowFilter extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final activeIndex = selectedIndex.clamp(0, labels.length - 1).toInt();
     return DecoratedBox(
       decoration: ShapeDecoration(
         color: colors.surfaceContainerLow,
@@ -28,7 +29,7 @@ class LiveRoomFollowFilter extends StatelessWidget {
             Positioned.fill(
               child: AnimatedAlign(
                 alignment: AlignmentDirectional(
-                  2 * selectedIndex / (labels.length - 1) - 1,
+                  2 * activeIndex / (labels.length - 1) - 1,
                   0,
                 ),
                 duration: const Duration(milliseconds: 180),
@@ -55,7 +56,7 @@ class LiveRoomFollowFilter extends StatelessWidget {
                     Expanded(
                       child: Semantics(
                         button: true,
-                        selected: index == selectedIndex,
+                        selected: index == activeIndex,
                         inMutuallyExclusiveGroup: true,
                         child: InkWell(
                           customBorder: const StadiumBorder(),
@@ -68,10 +69,10 @@ class LiveRoomFollowFilter extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  color: index == selectedIndex
+                                  color: index == activeIndex
                                       ? colors.onSecondaryContainer
                                       : colors.onSurfaceVariant,
-                                  fontWeight: index == selectedIndex
+                                    fontWeight: index == activeIndex
                                       ? FontWeight.w600
                                       : FontWeight.w500,
                                 ),

@@ -18,6 +18,8 @@ import 'package:simple_live_app/modules/live_room/player/ohos_playback_profile_p
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/services/ohos_playback_capabilities_service.dart';
 import 'package:video_player/video_player.dart';
+import 'package:video_player_ohos/video_player_ohos.dart'
+    show OhosPlaybackProfile;
 
 class MpvOhosPlayer extends StatefulWidget {
   const MpvOhosPlayer({
@@ -466,6 +468,10 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
     }
     if (_fallbackExperimentalProfile(message)) {
       return;
+    }
+    final controller = _controller;
+    if (controller != null) {
+      unawaited(controller.stopPlayback());
     }
     _errorReported = true;
     if (mounted) {

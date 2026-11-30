@@ -226,6 +226,9 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   Future<void> mpvCreate() async {
     final result = await _method.invokeMethod('create');
+    if (result is! Map) {
+      throw StateError('鸿蒙播放器创建失败');
+    }
     final id = result['textureId'];
     if (id is int) {
       _mpvTextureId = id;
@@ -596,7 +599,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     // a previous room's stream must not reach this controller (they caused
     // phantom "playback failed" reports during fast room switches).
     final eventGen = event['gen'];
-    if (eventGen is int && eventGen != _eventGenFilter) {
+    if (eventGen is! int || eventGen != _eventGenFilter) {
       return;
     }
     final kind = event['kind'] as String?;
@@ -1077,7 +1080,11 @@ class MpvOhosVideoController extends VideoPlayerController {
     _displaySizeRefreshPending = false;
     _revealFallbackTimer?.cancel();
     _revealFallbackTimer = null;
+    final fileLoadedWaiter = _fileLoadedWaiter;
     _fileLoadedWaiter = null;
+    if (fileLoadedWaiter != null && !fileLoadedWaiter.isCompleted) {
+      fileLoadedWaiter.completeError(StateError('鸿蒙播放器已释放'));
+    }
     _eventSub?.cancel();
     _eventSub = null;
     final recordingBridge = _recordingBridge;

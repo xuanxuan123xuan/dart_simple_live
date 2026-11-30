@@ -17,6 +17,10 @@ void main() {
 
     expect(player.supportsVideoTrackSwitch, isFalse);
     expect(
+      player.videoTrackSwitchUnavailableReason,
+      contains('AVPlayer'),
+    );
+    expect(
       () => player.setVideoEnabled(false),
       throwsA(isA<UnsupportedError>()),
     );
@@ -46,6 +50,7 @@ void main() {
     final player = MpvListeningPlayer(controller);
 
     expect(player.supportsVideoTrackSwitch, isTrue);
+    expect(player.videoTrackSwitchUnavailableReason, isNull);
     await player.setVideoEnabled(false);
 
     expect(calls, hasLength(1));
