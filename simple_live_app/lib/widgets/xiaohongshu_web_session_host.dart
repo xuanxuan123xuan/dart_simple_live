@@ -25,11 +25,35 @@ class XiaohongshuWebSessionHost extends StatelessWidget {
     return Obx(() {
       final roomUrl = service.pageUrl.value;
       final discoveryUrl = service.discoveryPageUrl.value;
-      final url = discoveryUrl ?? roomUrl;
-      final revision = discoveryUrl != null
-          ? service.discoveryRevision.value
-          : service.revision.value;
-      if (url == null) return const SizedBox.shrink();
+      final hostUrl = service.hostPageUrl.value;
+      if (roomUrl == null && discoveryUrl == null && hostUrl == null) {
+        return const SizedBox.shrink();
+      }
+      final children = <Widget>[];
+      if (roomUrl != null) {
+        children.add(_buildSession(
+          url: roomUrl,
+          revision: service.revision.value,
+          kind: XiaohongshuSessionKind.room,
+          service: service,
+        ));
+      }
+      if (discoveryUrl != null) {
+        children.add(_buildSession(
+          url: discoveryUrl,
+          revision: service.discoveryRevision.value,
+          kind: XiaohongshuSessionKind.discovery,
+          service: service,
+        ));
+      }
+      if (hostUrl != null) {
+        children.add(_buildSession(
+          url: hostUrl,
+          revision: service.hostRevision.value,
+          kind: XiaohongshuSessionKind.host,
+          service: service,
+        ));
+      }
       return ExcludeSemantics(
           child: IgnorePointer(
               child: Opacity(
@@ -37,15 +61,24 @@ class XiaohongshuWebSessionHost extends StatelessWidget {
         child: SizedBox(
             width: 1,
             height: 1,
-            child: _SessionView(
-              key: ValueKey('$url:$revision'),
-              url: url,
-              revision: revision,
-              service: service,
-            )),
+            child: Stack(children: children)),
       )));
     });
   }
+
+  Widget _buildSession({
+    required String url,
+    required int revision,
+    required XiaohongshuSessionKind kind,
+    required XiaohongshuWebSessionService service,
+  }) =>
+      _SessionView(
+        key: ValueKey('$kind:$url:$revision'),
+        url: url,
+        revision: revision,
+        kind: kind,
+        service: service,
+      );
 }
 
 class _SessionView extends StatefulWidget {
@@ -53,12 +86,15 @@ class _SessionView extends StatefulWidget {
       {super.key,
       required this.url,
       required this.revision,
+      required this.kind,
       required this.service});
   final String url;
   final int revision;
+  final XiaohongshuSessionKind kind;
   final XiaohongshuWebSessionService service;
 
-  bool get isDiscovery => url == XiaohongshuDiscoverySession.pageUrl;
+  bool get isDiscovery => kind == XiaohongshuSessionKind.discovery;
+  bool get isHost => kind == XiaohongshuSessionKind.host;
 
   @override
   State<_SessionView> createState() => _SessionViewState();
@@ -87,6 +123,7 @@ class _SessionViewState extends State<_SessionView> {
               .cookie;
       if (Utils.isOhos) {
         final manager = ohos.WebViewCookieManager();
+        widget.service.markCookiesInjected(cookie);
         for (final part in cookie.split(';')) {
           final separator = part.indexOf('=');
           if (separator <= 0) continue;
@@ -100,11 +137,18 @@ class _SessionViewState extends State<_SessionView> {
         if (!mounted) return;
         final controller = ohos.WebViewController();
         await controller.setJavaScriptMode(ohos.JavaScriptMode.unrestricted);
-        await controller.setUserAgent(XiaohongshuSite.defaultUserAgent);
+        await controller.setUserAgent(XiaohongshuWebSessionService.userAgentFor(
+            profile: widget.isHost || widget.isDiscovery));
         await controller.addJavaScriptChannel('XiaohongshuBridge',
-            onMessageReceived: (message) => widget.isDiscovery
-                ? widget.service.receiveDiscovery(message.message)
-                : widget.service.receive(message.message));
+            onMessageReceived: (message) {
+              if (widget.isDiscovery) {
+                widget.service.receiveDiscovery(message.message);
+              } else if (widget.isHost) {
+                widget.service.receiveHost(message.message);
+              } else {
+                widget.service.receive(message.message);
+              }
+            });
         await controller.setNavigationDelegate(ohos.NavigationDelegate(
           onNavigationRequest: (request) =>
               XiaohongshuWebSessionService.isAllowedNavigation(request.url)
@@ -116,6 +160,9 @@ class _SessionViewState extends State<_SessionView> {
               if (widget.isDiscovery) {
                 widget.service.loadedDiscovery(
                     url: widget.url, sessionRevision: widget.revision);
+              } else if (widget.isHost) {
+                widget.service.loadedHost(
+                    url: widget.url, sessionRevision: widget.revision);
               } else {
                 widget.service
                     .loaded(url: widget.url, sessionRevision: widget.revision);
@@ -123,15 +170,16 @@ class _SessionViewState extends State<_SessionView> {
             }
           },
         ));
-        if (!mounted) return;
-        if (widget.isDiscovery) {
-          widget.service.evaluateDiscovery = controller.runJavaScript;
-        } else {
-          widget.service.evaluate = controller.runJavaScript;
+        if (!mounted ||
+            !widget.service.isCurrentSession(widget.kind, widget.revision)) {
+          return;
         }
+        widget.service.attachEvaluator(
+            widget.kind, controller.runJavaScript, widget.revision);
         setState(() => _ohosController = controller);
         await controller.loadRequest(Uri.parse(widget.url));
       } else {
+        widget.service.markCookiesInjected(cookie);
         for (final part in cookie.split(';')) {
           final separator = part.indexOf('=');
           if (separator <= 0) continue;
@@ -168,7 +216,8 @@ class _SessionViewState extends State<_SessionView> {
           return InAppWebView(
             initialUrlRequest: URLRequest(url: WebUri(widget.url)),
             initialSettings: InAppWebViewSettings(
-              userAgent: XiaohongshuSite.defaultUserAgent,
+              userAgent: XiaohongshuWebSessionService.userAgentFor(
+                  profile: widget.isHost || widget.isDiscovery),
               useShouldOverrideUrlLoading: true,
               mediaPlaybackRequiresUserGesture: true,
               needInitialFocus: false,
@@ -184,6 +233,8 @@ class _SessionViewState extends State<_SessionView> {
                     if (args.isNotEmpty) {
                       if (widget.isDiscovery) {
                         widget.service.receiveDiscovery(args.first);
+                      } else if (widget.isHost) {
+                        widget.service.receiveHost(args.first);
                       } else {
                         widget.service.receive(args.first);
                       }
@@ -193,11 +244,7 @@ class _SessionViewState extends State<_SessionView> {
               final run = (String script) async {
                 await controller.evaluateJavascript(source: script);
               };
-              if (widget.isDiscovery) {
-                widget.service.evaluateDiscovery = run;
-              } else {
-                widget.service.evaluate = run;
-              }
+              widget.service.attachEvaluator(widget.kind, run, widget.revision);
             },
             shouldOverrideUrlLoading: (controller, action) async =>
                 XiaohongshuWebSessionService.isAllowedNavigation(
@@ -206,9 +253,13 @@ class _SessionViewState extends State<_SessionView> {
                     : NavigationActionPolicy.CANCEL,
             onLoadStop: (controller, url) async {
               await controller.evaluateJavascript(source: _blockMedia);
-              if (mounted) {
+              if (mounted &&
+                  XiaohongshuWebSessionService.isAllowedNavigation('$url')) {
                 if (widget.isDiscovery) {
                   widget.service.loadedDiscovery(
+                      url: widget.url, sessionRevision: widget.revision);
+                } else if (widget.isHost) {
+                  widget.service.loadedHost(
                       url: widget.url, sessionRevision: widget.revision);
                 } else {
                   widget.service.loaded(
@@ -218,5 +269,21 @@ class _SessionViewState extends State<_SessionView> {
             },
           );
         });
+  }
+
+  @override
+  void dispose() {
+    switch (widget.kind) {
+      case XiaohongshuSessionKind.room:
+        widget.service.roomHostDetached(widget.revision);
+        break;
+      case XiaohongshuSessionKind.discovery:
+        widget.service.discoveryHostDetached(widget.revision);
+        break;
+      case XiaohongshuSessionKind.host:
+        widget.service.hostHostDetached(widget.revision);
+        break;
+    }
+    super.dispose();
   }
 }

@@ -4,10 +4,10 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
-import 'package:simple_live_core/src/common/douyu_cookie_helper.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:simple_live_core/src/common/core_cancellation.dart';
 import 'package:simple_live_core/src/common/core_error.dart';
+import 'package:simple_live_core/src/common/douyu_cookie_helper.dart';
 import 'package:simple_live_core/src/danmaku/douyu_danmaku.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
 import 'package:simple_live_core/src/interface/live_site.dart';
@@ -22,7 +22,6 @@ import 'package:simple_live_core/src/model/live_room_detail.dart';
 import 'package:simple_live_core/src/model/live_play_quality.dart';
 import 'package:simple_live_core/src/model/live_category_result.dart';
 import 'package:html_unescape/html_unescape.dart';
-import 'package:simple_live_core/src/scripts/douyu_sign.dart';
 
 class _DouyuPlayUrlAttempt {
   const _DouyuPlayUrlAttempt.success(
@@ -40,6 +39,22 @@ class _DouyuPlayUrlAttempt {
   final List<int> rateOrder;
   final Object? error;
   final StackTrace? stackTrace;
+}
+
+/// The result of checking whether the current Douyu cookie needs renewal.
+enum DouyuCookieRefreshResult {
+  unchanged,
+  refreshed,
+  missingCredentials,
+  failed,
+  deferred,
+}
+
+class _DouyuCookieRefreshOutcome {
+  const _DouyuCookieRefreshOutcome(this.generation, this.result);
+
+  final int generation;
+  final DouyuCookieRefreshResult result;
 }
 
 class _DouyuEncryptionKey {
@@ -67,6 +82,18 @@ class _DouyuRateGroup {
   final String name;
 }
 
+class _DouyuRoomStatus {
+  const _DouyuRoomStatus({
+    required this.state,
+    required this.isRecord,
+    required this.isLiveStream,
+  });
+
+  final LiveStatusState state;
+  final bool isRecord;
+  final bool isLiveStream;
+}
+
 class DouyuSite implements LiveSite {
   static const String _defaultDid = '10000000000000000000000000001501';
   static const String _origin = 'https://www.douyu.com';
@@ -79,11 +106,7 @@ class DouyuSite implements LiveSite {
   DouyuSite({
     DateTime Function()? clock,
     this.onCookieRefreshed,
-    String Function(String script, String roomId)? playbackSigner,
-  })  : _clock = clock ?? DateTime.now,
-        _playbackSigner = playbackSigner ?? DouyuSign.getSign;
-
-  final String Function(String script, String roomId) _playbackSigner;
+  }) : _clock = clock ?? DateTime.now;
 
   final DateTime Function() _clock;
 
@@ -96,9 +119,10 @@ class DouyuSite implements LiveSite {
   int? _cachedEncryptionGeneration;
   Future<_DouyuEncryptionKey>? _encryptionKeyRequest;
   int? _encryptionRequestGeneration;
-  Future<int>? _authRefreshRequest;
+  Future<_DouyuCookieRefreshOutcome>? _authRefreshRequest;
   int? _authRefreshFailedGeneration;
   DateTime? _authRefreshFailedUntil;
+  int _activePlaybackOperations = 0;
 
   /// Optional authenticated web cookie. Empty preserves anonymous behavior.
   String get cookie => _cookie;
@@ -136,10 +160,8 @@ class DouyuSite implements LiveSite {
       return 'dy_did=$_defaultDid; acf_did=$_defaultDid';
     }
     final parsed = DouyuCookieHelper.parse(cookieSnapshot);
-    final hasDid = parsed.entries.any((entry) =>
-        (entry.key.toLowerCase() == 'dy_did' ||
-            entry.key.toLowerCase() == 'acf_did') &&
-        entry.value.isNotEmpty);
+    final hasDid = parsed.keys.any((key) =>
+        key.toLowerCase() == 'dy_did' || key.toLowerCase() == 'acf_did');
     if (hasDid) return cookieSnapshot;
     return '$cookieSnapshot; dy_did=$_defaultDid; acf_did=$_defaultDid';
   }
@@ -171,11 +193,12 @@ class DouyuSite implements LiveSite {
         'Cookie': _requestCookie(cookieSnapshot ?? _cookie),
       };
 
+  Map<String, dynamic> _roomHeaders(String roomId) => _douyuHeaders(roomId);
+
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
-    return await getLiveStatus(roomId: roomId)
-        ? LiveStatusState.live
-        : LiveStatusState.offline;
+    final roomInfo = await _getRoomInfo(roomId);
+    return _parseRoomStatus(roomInfo).state;
   }
 
   @override
@@ -254,56 +277,100 @@ class DouyuSite implements LiveSite {
   Future<List<LivePlayQuality>> getPlayQualites({
     required LiveRoomDetail detail,
   }) =>
-      _withPlayback(detail.roomId, (request) async {
-        final result = await request(-1, '');
+      _trackPlaybackOperation(() async {
+        final generation = await _preparePlaybackSession();
+        _assertSession(generation);
+        final cookieSnapshot = _cookie;
+        final did = _didForCookie(cookieSnapshot);
+        final encryption = await _getEncryptionKey(
+          detail.roomId,
+          did: did,
+          cookieSnapshot: cookieSnapshot,
+          generation: generation,
+        );
+        final result = await _requestH5Play(
+          roomId: detail.roomId,
+          rate: -1,
+          cdn: '',
+          did: did,
+          cookieSnapshot: cookieSnapshot,
+          generation: generation,
+          encryption: encryption,
+        );
+        _assertSession(generation);
+
         final cdns = _readCdnList(result['cdnsWithName']);
-        final rates = _readRateGroups(result['multirates']);
-        final rateOrder = [for (final item in rates) item.rate];
-        final rateNames = {for (final item in rates) item.rate: item.name};
-        return [
-          for (final group in rates)
-            LivePlayQuality(
-              quality: group.name,
-              data: DouyuPlayData(
-                group.rate,
-                cdns,
-                rateOrder: rateOrder,
-                rateNames: rateNames,
+        final rateGroups = _readRateGroups(result['multirates']);
+        return rateGroups
+            .map(
+              (group) => LivePlayQuality(
+                quality: group.name,
+                data: DouyuPlayData(
+                  group.rate,
+                  cdns,
+                  rateOrder: rateGroups.map((item) => item.rate).toList(),
+                  rateNames: {
+                    for (final item in rateGroups) item.rate: item.name
+                  },
+                ),
               ),
-            ),
-        ];
+            )
+            .toList(growable: false);
       });
 
   @override
   Future<LivePlayUrl> getPlayUrls({
     required LiveRoomDetail detail,
     required LivePlayQuality quality,
-  }) async {
-    final data = quality.data as DouyuPlayData;
-    if (data.cdns.isEmpty) return LivePlayUrl(urls: []);
+  }) =>
+      _trackPlaybackOperation(() async {
+        final generation = await _preparePlaybackSession();
+        _assertSession(generation);
+        final cookieSnapshot = _cookie;
+        final did = _didForCookie(cookieSnapshot);
+        final data = quality.data as DouyuPlayData;
+        final encryption = await _getEncryptionKey(
+          detail.roomId,
+          did: did,
+          cookieSnapshot: cookieSnapshot,
+          generation: generation,
+        );
 
-    return _withPlayback(detail.roomId, (request) async {
-      // Future.wait 保留线路顺序，单条失败不影响其他线路。
-      final attempts = await Future.wait(
-        data.cdns
-            .map((cdn) => _getPlayUrlForCdn(request, cdn, quality, data.rate)),
-      );
-      final playable =
-          attempts.where((attempt) => attempt.url.isNotEmpty).toList();
-      if (playable.isEmpty) {
-        final first = attempts.first;
-        Error.throwWithStackTrace(first.error!, first.stackTrace!);
-      }
-      final selected = _selectActualQuality(playable, data);
-      return LivePlayUrl(
-        urls: [
-          for (final attempt in playable)
-            if (_sameQuality(attempt.actualQuality, selected)) attempt.url,
-        ],
-        actualQuality: selected,
-      );
-    });
-  }
+        // CDN 请求并发执行；Future.wait 保留线路原有顺序。
+        final attempts = await Future.wait(
+          data.cdns.map(
+            (cdn) => _getPlayUrlForCdn(
+              roomId: detail.roomId,
+              cdn: cdn,
+              requestedQuality: quality,
+              requestedRate: data.rate,
+              did: did,
+              cookieSnapshot: cookieSnapshot,
+              generation: generation,
+              encryption: encryption,
+            ),
+          ),
+        );
+        _assertSession(generation);
+        final playable =
+            attempts.where((attempt) => attempt.url.isNotEmpty).toList();
+        if (playable.isEmpty) {
+          for (final attempt in attempts) {
+            final error = attempt.error;
+            final stackTrace = attempt.stackTrace;
+            if (error != null && stackTrace != null) {
+              Error.throwWithStackTrace(error, stackTrace);
+            }
+          }
+        }
+        final selected = _selectActualQuality(playable, data);
+        final urls = playable
+            .where((attempt) => _sameQuality(attempt.actualQuality, selected))
+            .map((attempt) => attempt.url)
+            .toList();
+        final actualQuality = selected;
+        return LivePlayUrl(urls: urls, actualQuality: actualQuality);
+      });
 
   Future<String> getPlayUrl(
     String roomId,
@@ -311,157 +378,153 @@ class DouyuSite implements LiveSite {
     int rate,
     String cdn,
   ) =>
-      _withPlayback(
-          roomId, (request) async => _readStreamUrl(await request(rate, cdn)));
-
-  Future<T> _withPlayback<T>(
-    String roomId,
-    Future<T> Function(Future<Map> Function(int rate, String cdn) request) run,
-  ) async {
-    final generation = await _preparePlaybackSession();
-    _assertSession(generation);
-    final cookieSnapshot = _cookie;
-    final expiresAt = DouyuCookieHelper.jwtExpiresAt(cookieSnapshot);
-    if (cookieSnapshot.isNotEmpty &&
-        (expiresAt == null || expiresAt.isAfter(_clock()))) {
-      final did = _didForCookie(cookieSnapshot);
-      try {
+      _trackPlaybackOperation(() async {
+        // Kept as a public compatibility method; current signing uses the cached
+        // encryption key and does not consume expired room-detail script data.
+        final generation = await _preparePlaybackSession();
+        _assertSession(generation);
+        final cookieSnapshot = _cookie;
+        final did = _didForCookie(cookieSnapshot);
         final encryption = await _getEncryptionKey(
           roomId,
           did: did,
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
-        final result = await run((rate, cdn) => _requestH5Play(
-              roomId: roomId,
-              rate: rate,
-              cdn: cdn,
-              did: did,
-              cookieSnapshot: cookieSnapshot,
-              generation: generation,
-              encryption: encryption,
-            ));
+        final result = await _requestH5Play(
+          roomId: roomId,
+          rate: rate,
+          cdn: cdn,
+          did: did,
+          cookieSnapshot: cookieSnapshot,
+          generation: generation,
+          encryption: encryption,
+        );
         _assertSession(generation);
-        return result;
-      } on CoreCancelledError {
-        rethrow;
-      } on CoreError {
-        _assertSession(generation);
-      }
-    }
+        final url = _readStreamUrl(result);
+        if (url == null) {
+          throw CoreError('斗鱼取流响应缺少可播放地址', kind: CoreErrorKind.response);
+        }
+        return url;
+      });
 
-    // 游客线路共用一次新签名；过期或被拒绝的账号也使用游客取流。
-    final args = await _getFreshPlayArgs(roomId);
-    _assertSession(generation);
-    final result = await run(
-      (rate, cdn) => _requestGuestPlay(roomId, args, rate, cdn),
-    );
-    _assertSession(generation);
-    return result;
-  }
-
-  Future<Map> _requestGuestPlay(
-    String roomId,
-    String args,
-    int rate,
-    String cdn,
-  ) async {
-    final encodedCdn = Uri.encodeQueryComponent(cdn);
-    final options =
-        rate == -1 ? '&ver=Douyu_223061205&iar=1&ive=1&hevc=0&fa=0' : '';
-    final result = await HttpClient.instance.postJson(
-      "https://www.douyu.com/lapi/live/getH5Play/$roomId",
-      data: "$args&cdn=$encodedCdn&rate=$rate$options",
-      header: _playbackHeaders(roomId),
-      formUrlEncoded: true,
-      redactResponse: true,
-    );
-
-    final data = result is Map ? result["data"] : null;
-    if (data is! Map) {
-      throw CoreError("斗鱼取流响应格式错误", kind: CoreErrorKind.response);
-    }
-
-    if (result is Map &&
-        result["error"] != null &&
-        _asInt(result["error"]) != 0) {
-      throw CoreError("斗鱼取流请求失败", kind: CoreErrorKind.response);
-    }
-    return data;
-  }
-
-  Future<String> _getFreshPlayArgs(String roomId) async {
-    final response = await HttpClient.instance.getText(
-      "https://www.douyu.com/swf_api/homeH5Enc",
-      queryParameters: {"rids": roomId},
-      header: _playbackHeaders(roomId),
-    );
-    final dynamic decoded;
+  Future<T> _trackPlaybackOperation<T>(Future<T> Function() operation) async {
+    _activePlaybackOperations++;
     try {
-      decoded = json.decode(response);
-    } on FormatException catch (error) {
-      throw CoreError(
-        "斗鱼签名脚本响应格式错误",
-        kind: CoreErrorKind.response,
-        cause: error,
-      );
+      return await operation();
+    } finally {
+      _activePlaybackOperations--;
     }
-    final data = decoded is Map ? decoded["data"] : null;
-    final script = data is Map ? data["room$roomId"] : null;
-    if (script is! String || script.trim().isEmpty) {
-      throw CoreError("斗鱼取流响应缺少签名脚本", kind: CoreErrorKind.response);
-    }
-    return _playbackSigner(script, roomId);
   }
-
-  Map<String, String> _playbackHeaders(String roomId) => {
-        'referer': 'https://www.douyu.com/$roomId',
-        'user-agent':
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43",
-      };
 
   Future<int> _preparePlaybackSession() async {
-    final pending = _authRefreshRequest;
-    if (pending != null) return pending;
-
     final generation = _sessionGeneration;
-    final cookieSnapshot = _cookie;
-    if (!DouyuCookieHelper.needsRefresh(cookieSnapshot, _clock()) ||
-        (_authRefreshFailedGeneration == generation &&
-            _authRefreshFailedUntil?.isAfter(_clock()) == true)) {
+    final pending = _authRefreshRequest;
+    if (pending != null) {
+      final outcome = await pending;
+      _assertSession(outcome.generation);
+      return outcome.generation;
+    }
+
+    if (!DouyuCookieHelper.needsRefresh(_cookie, _clock())) {
+      _assertSession(generation);
       return generation;
     }
+    final outcome = await _refreshCookieIfNeeded();
+    _assertSession(outcome.generation);
+    return outcome.generation;
+  }
 
-    final fields = DouyuCookieHelper.parse(cookieSnapshot);
-    var did = '';
-    var ltp0 = '';
-    for (final entry in fields.entries) {
-      switch (entry.key.toLowerCase()) {
-        case 'dy_did':
-          if (entry.value.isNotEmpty) did = entry.value;
-        case 'acf_did':
-          if (did.isEmpty) did = entry.value;
-        case 'ltp0':
-          ltp0 = entry.value;
-      }
+  /// Renews an expired cookie, or one expiring within [refreshAhead].
+  ///
+  /// A proactive check waits for an existing renewal, but defers starting a
+  /// new one while a playback request is using the current session.
+  Future<DouyuCookieRefreshResult> refreshCookieIfNeeded({
+    Duration refreshAhead = Duration.zero,
+    bool proactive = false,
+  }) async =>
+      (await _refreshCookieIfNeeded(
+        refreshAhead: refreshAhead,
+        proactive: proactive,
+      ))
+          .result;
+
+  Future<_DouyuCookieRefreshOutcome> _refreshCookieIfNeeded({
+    Duration refreshAhead = Duration.zero,
+    bool proactive = false,
+  }) async {
+    final generation = _sessionGeneration;
+    final cookieSnapshot = _cookie;
+    if (cookieSnapshot.trim().isEmpty) {
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.unchanged,
+      );
     }
-    if (did.isEmpty || ltp0.isEmpty) return generation;
 
-    final renewal = _refreshCookie(
+    final pending = _authRefreshRequest;
+    if (pending != null) {
+      return pending;
+    }
+
+    final expiry = DouyuCookieHelper.jwtExpiresAt(cookieSnapshot);
+    if (expiry != null && expiry.isAfter(_clock().add(refreshAhead))) {
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.unchanged,
+      );
+    }
+
+    if (_authRefreshFailedGeneration == generation &&
+        _authRefreshFailedUntil != null &&
+        _clock().isBefore(_authRefreshFailedUntil!)) {
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.failed,
+      );
+    }
+
+    final cookieFields = DouyuCookieHelper.parse(cookieSnapshot);
+    String field(String name) {
+      for (final entry in cookieFields.entries) {
+        if (entry.key.toLowerCase() == name) return entry.value.trim();
+      }
+      return '';
+    }
+
+    final did = field('dy_did').isNotEmpty ? field('dy_did') : field('acf_did');
+    final ltp0 = field('ltp0');
+    if (did.isEmpty || ltp0.isEmpty) {
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.missingCredentials,
+      );
+    }
+
+    if (proactive && _activePlaybackOperations > 0) {
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.deferred,
+      );
+    }
+
+    final future = _refreshCookie(
       generation: generation,
       cookieSnapshot: cookieSnapshot,
       did: did,
       ltp0: ltp0,
     );
-    _authRefreshRequest = renewal;
+    _authRefreshRequest = future;
     try {
-      return await renewal;
+      return await future;
     } finally {
-      if (identical(_authRefreshRequest, renewal)) _authRefreshRequest = null;
+      if (identical(_authRefreshRequest, future)) {
+        _authRefreshRequest = null;
+      }
     }
   }
 
-  Future<int> _refreshCookie({
+  Future<_DouyuCookieRefreshOutcome> _refreshCookie({
     required int generation,
     required String cookieSnapshot,
     required String did,
@@ -511,14 +574,20 @@ class DouyuSite implements LiveSite {
         // account callback still receives the refreshed in-memory value.
       }
       _assertSession(refreshedGeneration);
-      return refreshedGeneration;
+      return _DouyuCookieRefreshOutcome(
+        refreshedGeneration,
+        DouyuCookieRefreshResult.refreshed,
+      );
     } catch (error) {
       if (generation != _sessionGeneration) {
         throw CoreCancelledError(cause: error);
       }
       _authRefreshFailedGeneration = generation;
       _authRefreshFailedUntil = _clock().add(_authRefreshCooldown);
-      return generation;
+      return _DouyuCookieRefreshOutcome(
+        generation,
+        DouyuCookieRefreshResult.failed,
+      );
     }
   }
 
@@ -686,7 +755,6 @@ class DouyuSite implements LiveSite {
       data: body,
       header: _douyuHeaders(roomId, cookieSnapshot: cookieSnapshot),
       formUrlEncoded: true,
-      redactResponse: true,
     );
     _assertSession(generation);
     if (response is! Map) {
@@ -701,15 +769,30 @@ class DouyuSite implements LiveSite {
     return response['data'] as Map;
   }
 
-  Future<_DouyuPlayUrlAttempt> _getPlayUrlForCdn(
-    Future<Map> Function(int rate, String cdn) request,
-    String cdn,
-    LivePlayQuality requestedQuality,
-    int requestedRate,
-  ) async {
+  Future<_DouyuPlayUrlAttempt> _getPlayUrlForCdn({
+    required String roomId,
+    required String cdn,
+    required LivePlayQuality requestedQuality,
+    required int requestedRate,
+    required String did,
+    required String cookieSnapshot,
+    required int generation,
+    required _DouyuEncryptionKey encryption,
+  }) async {
     try {
-      final response = await request(requestedRate, cdn);
+      final response = await _requestH5Play(
+        roomId: roomId,
+        rate: requestedRate,
+        cdn: cdn,
+        did: did,
+        cookieSnapshot: cookieSnapshot,
+        generation: generation,
+        encryption: encryption,
+      );
       final url = _readStreamUrl(response);
+      if (url == null) {
+        throw CoreError('斗鱼取流响应缺少可播放地址', kind: CoreErrorKind.response);
+      }
       final groups = _readRateGroups(response['multirates']);
       final rateOrder =
           groups.map((group) => group.rate).toList(growable: false);
@@ -829,23 +912,12 @@ class DouyuSite implements LiveSite {
     return [...preferred, ...secondary];
   }
 
-  String _readStreamUrl(Map data) {
-    final rawBaseUrl = data["rtmp_url"];
-    final rawStreamName = data["rtmp_live"];
-    final baseUrl = rawBaseUrl is String ? rawBaseUrl.trim() : "";
-    final streamName = rawStreamName is String
-        ? HtmlUnescape().convert(rawStreamName).trim()
-        : "";
-    if (baseUrl.isEmpty || streamName.isEmpty) {
-      throw CoreError("斗鱼取流响应缺少可播放地址", kind: CoreErrorKind.response);
-    }
-
-    final url = "${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/$streamName";
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      throw CoreError("斗鱼取流响应的播放地址无效", kind: CoreErrorKind.response);
-    }
-    return url;
+  String? _readStreamUrl(Map data) {
+    final baseUrl = data['rtmp_url']?.toString().trim() ?? '';
+    final streamName =
+        HtmlUnescape().convert(data['rtmp_live']?.toString() ?? '').trim();
+    if (baseUrl.isEmpty || streamName.isEmpty) return null;
+    return '${baseUrl.replaceFirst(RegExp(r'/+$'), '')}/$streamName';
   }
 
   @override
@@ -875,32 +947,41 @@ class DouyuSite implements LiveSite {
 
   @override
   Future<LiveRoomDetail> getRoomDetail({required String roomId}) async {
-    Map roomInfo = await _getRoomInfo(roomId);
+    final roomInfo = await _getRoomInfo(roomId);
+    final canonicalRoomId = roomInfo["room_id"].toString().trim();
+    final roomStatus = _parseRoomStatus(roomInfo);
+    final roomBizAll = roomInfo["room_biz_all"];
+    if (roomBizAll is! Map) {
+      throw CoreError("斗鱼房间详情响应格式错误", kind: CoreErrorKind.response);
+    }
 
-    Map h5RoomInfo = await HttpClient.instance.getJson(
-      "https://www.douyu.com/swf_api/h5room/$roomId",
+    final h5RoomInfo = await HttpClient.instance.getJson(
+      "https://www.douyu.com/swf_api/h5room/$canonicalRoomId",
       queryParameters: {},
-      header: {
-        'referer': 'https://www.douyu.com/$roomId',
-        'user-agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43',
-      },
+      header: _roomHeaders(canonicalRoomId),
     );
-    String? showTime = h5RoomInfo["data"]?["show_time"]?.toString();
+    if (h5RoomInfo is! Map ||
+        (h5RoomInfo["data"] != null && h5RoomInfo["data"] is! Map)) {
+      throw CoreError("斗鱼房间详情响应格式错误", kind: CoreErrorKind.response);
+    }
+    final h5Data = h5RoomInfo["data"] as Map?;
+    final showTime = h5Data?["show_time"]?.toString();
 
     return LiveRoomDetail(
       cover: roomInfo["room_pic"].toString(),
-      online: int.tryParse(roomInfo["room_biz_all"]["hot"].toString()) ?? 0,
-      roomId: roomInfo["room_id"].toString(),
+      online: int.tryParse(roomBizAll["hot"].toString()) ?? 0,
+      roomId: canonicalRoomId,
       title: roomInfo["room_name"].toString(),
       userName: roomInfo["owner_name"].toString(),
       userAvatar: roomInfo["owner_avatar"].toString(),
       introduction: roomInfo["show_details"].toString(),
       notice: "",
-      status: roomInfo["show_status"] == 1 && roomInfo["videoLoop"] != 1,
-      danmakuData: roomInfo["room_id"].toString(),
+      status: roomStatus.isLiveStream,
+      liveStatusState: roomStatus.state,
+      danmakuData: canonicalRoomId,
+      data: "",
       url: "https://www.douyu.com/$roomId",
-      isRecord: roomInfo["videoLoop"] == 1,
+      isRecord: roomStatus.isRecord,
       showTime: showTime,
       categoryId: roomInfo["cate2Id"]?.toString() ??
           roomInfo["cate_id"]?.toString() ??
@@ -999,18 +1080,59 @@ class DouyuSite implements LiveSite {
       "https://www.douyu.com/betard/$roomId",
       queryParameters: {},
       header: {
+        if (cookie.trim().isNotEmpty) 'Cookie': cookie.trim(),
         'referer': 'https://www.douyu.com/$roomId',
         'user-agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43',
       },
     );
-    Map roomInfo;
+    dynamic decoded = result;
     if (result is String) {
-      roomInfo = json.decode(result)["room"];
-    } else {
-      roomInfo = result["room"];
+      try {
+        decoded = json.decode(result);
+      } on FormatException catch (error) {
+        throw CoreError(
+          "斗鱼房间信息响应格式错误",
+          kind: CoreErrorKind.response,
+          cause: error,
+        );
+      }
+    }
+    if (decoded is! Map || decoded["room"] is! Map) {
+      throw CoreError("斗鱼房间信息响应格式错误", kind: CoreErrorKind.response);
+    }
+
+    final roomInfo = decoded["room"] as Map;
+    final canonicalRoomId = roomInfo["room_id"]?.toString().trim() ?? "";
+    final numericRoomId = int.tryParse(canonicalRoomId);
+    if (!RegExp(r'^\d+$').hasMatch(canonicalRoomId) ||
+        numericRoomId == null ||
+        numericRoomId <= 0) {
+      throw CoreError("斗鱼房间信息缺少有效房间号", kind: CoreErrorKind.response);
     }
     return roomInfo;
+  }
+
+  _DouyuRoomStatus _parseRoomStatus(Map roomInfo) {
+    final showStatus = _parseIntegerFlag(roomInfo["show_status"]);
+    final videoLoop = _parseIntegerFlag(roomInfo["videoLoop"]);
+    final isRecord = videoLoop == 1;
+    final state = isRecord || showStatus == 1
+        ? LiveStatusState.live
+        : showStatus == 2 && videoLoop == 0
+            ? LiveStatusState.offline
+            : LiveStatusState.unknown;
+    return _DouyuRoomStatus(
+      state: state,
+      isRecord: isRecord,
+      isLiveStream: showStatus == 1 && !isRecord,
+    );
+  }
+
+  int? _parseIntegerFlag(dynamic value) {
+    if (value is int) return value;
+    if (value is String) return int.tryParse(value.trim());
+    return null;
   }
 
   //生成指定长度的16进制随机字符串
@@ -1112,8 +1234,12 @@ class DouyuSite implements LiveSite {
 
   @override
   Future<bool> getLiveStatus({required String roomId}) async {
-    var roomInfo = await _getRoomInfo(roomId);
-    return roomInfo["show_status"] == 1 && roomInfo["videoLoop"] != 1;
+    final roomInfo = await _getRoomInfo(roomId);
+    final status = _parseRoomStatus(roomInfo);
+    if (status.state == LiveStatusState.unknown) {
+      throw CoreError("斗鱼直播状态未知", kind: CoreErrorKind.response);
+    }
+    return status.isLiveStream;
   }
 
   int parseHotNum(String hn) {

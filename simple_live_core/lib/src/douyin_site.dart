@@ -8,12 +8,43 @@ import 'package:simple_live_core/src/scripts/douyin_sign.dart';
 
 typedef DouyinAbogusSigner = String Function(String url, String userAgent);
 
+const Map<String, String> _douyinPartitionImagesByName = {
+  '射击游戏':
+      'https://i0.hdslb.com/bfs/live/34de48c290b2565ed9d5dbf1dba56105788040f6.png',
+  '竞技游戏':
+      'https://i0.hdslb.com/bfs/vc/0e808167886ad2299971ea49aade69b3663db9b9.png',
+  '单机游戏':
+      'https://i0.hdslb.com/bfs/vc/edb636ee59f902e3134a2790545045bddd70978e.png',
+  '棋牌游戏':
+      'https://i0.hdslb.com/bfs/live/4d76208f31b3bc020c633e39cdc5c465a7075b50.png',
+  '休闲益智':
+      'https://i0.hdslb.com/bfs/live/167020f7bf38360f127f4612e82dc25674f0040c.png',
+  '角色扮演':
+      'https://i0.hdslb.com/bfs/vc/32a5b7da3e79feb394f538c9d95a858fea97b113.png',
+  '策略卡牌':
+      'https://i0.hdslb.com/bfs/vc/ce83319ab4ebc2f0c357fc101f20c785c655f9e6.png',
+  'CS2':
+      'https://i0.hdslb.com/bfs/live/34de48c290b2565ed9d5dbf1dba56105788040f6.png',
+  '绝地求生':
+      'https://i0.hdslb.com/bfs/vc/43ca83fdcd10505eaeef1b76cf8ce642a53b94da.png',
+};
+
+const List<List<String>> _douyinPartitionImageNameAliases = [
+  ['CSGO', 'CS:GO', 'CS2', '反恐精英2'],
+  ['PUBG', '绝地求生'],
+  ['LOL', '英雄联盟'],
+  ['DOTA2', 'DOTA 2', '刀塔2'],
+  ['VALORANT', '无畏契约'],
+  ['APEX', 'Apex英雄', 'APEX英雄'],
+];
+
 enum DouyinSearchAuthFailureReason {
   missingCookie,
   onlyTtwid,
   incompleteCookie,
   expired,
   rejected,
+  challenge,
 }
 
 class DouyinSearchAuthError extends CoreError {
@@ -39,35 +70,179 @@ class DouyinSearchAuthError extends CoreError {
         return "抖音 Cookie 已过期，请重新获取";
       case DouyinSearchAuthFailureReason.rejected:
         return "已配置 Cookie，但抖音仍拒绝搜索；可能是 Cookie 失效或触发风控，请稍后重试或重新获取 Cookie";
+      case DouyinSearchAuthFailureReason.challenge:
+        return "抖音返回了验证页面或风控挑战，请重新网页登录后再试";
     }
   }
 }
 
 class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   static const _roomDataRetryDelay = Duration(milliseconds: 300);
-  static const _emptyRoomDataMessage =
-      "抖音暂未返回直播间数据，请稍后重试，或通过主播固定直播间链接重新进入";
+  static const _emptyRoomDataMessage = "抖音暂未返回直播间数据，请稍后重试，或通过主播固定直播间链接重新进入";
 
   DouyinSite({DouyinAbogusSigner? abogusSigner})
       : _abogusSigner = abogusSigner ?? DouyinSign.getAbogusUrl;
 
   final DouyinAbogusSigner _abogusSigner;
-  List<LiveCategory>? _roomCategories;
+  Future<Map<String, String>>? _partitionImagesFuture;
+  List<dynamic>? _roomCategoryData;
   DateTime? _roomCategorySavedAt;
-  Future<List<LiveCategory>>? _roomCategoryRequest;
+  Future<List<dynamic>>? _roomCategoryRequest;
+
+  /// Resolves the aspect ratio advertised by a Douyin live stream.
+  ///
+  /// Douyin has returned the dimensions in two different places over time:
+  /// older room responses put them in `stream_url.extra`, while newer
+  /// responses put a `resolution` string in the JSON encoded
+  /// `live_core_sdk_data.pull_data.stream_data` payload.  The stream remains
+  /// a single, already-composited video in both cases, so callers only need
+  /// the ratio.  A missing or malformed hint returns `null` and lets the
+  /// player use its normal fallback.
+  static double? resolveStreamAspectRatio(dynamic streamUrl) {
+    final stream = _asMap(streamUrl);
+    if (stream == null) return null;
+
+    // `extra` is the authoritative value in the legacy room response.  It
+    // can itself be a map, a JSON string, or (in a few responses) a compact
+    // resolution string.
+    final fromExtra = _aspectRatioFromValue(stream["extra"]);
+    if (fromExtra != null) return fromExtra;
+
+    final liveCore = _asMap(stream["live_core_sdk_data"]);
+    final pullData = _asMap(liveCore?["pull_data"]);
+    final streamData = _decodeJsonMap(pullData?["stream_data"]);
+    if (streamData == null) {
+      return _aspectRatioFromOrientation(stream["stream_orientation"]);
+    }
+
+    // sdk_params has appeared under both the stream_data root and its
+    // `common` object. Search only this decoded payload so unrelated room
+    // metadata cannot accidentally win.
+    final sdkParams = _findMapValue(streamData, "sdk_params");
+    return _aspectRatioFromValue(sdkParams) ??
+        _aspectRatioFromOrientation(stream["stream_orientation"]);
+  }
+
+  static double? _aspectRatioFromOrientation(dynamic value) {
+    final text = value?.toString().trim().toLowerCase() ?? "";
+    if (text.contains("portrait") ||
+        text.contains("vertical") ||
+        text.contains("竖")) {
+      return 9 / 16;
+    }
+    if (text.contains("landscape") ||
+        text.contains("horizontal") ||
+        text.contains("横")) {
+      return 16 / 9;
+    }
+    return null;
+  }
+
+  static Map<dynamic, dynamic>? _asMap(dynamic value) {
+    return value is Map ? value : null;
+  }
+
+  static dynamic _decodeJson(dynamic value) {
+    if (value is! String) return value;
+    final text = value.trim();
+    if (text.isEmpty) return null;
+    try {
+      return json.decode(text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Map<dynamic, dynamic>? _decodeJsonMap(dynamic value) {
+    final decoded = _decodeJson(value);
+    final map = _asMap(decoded);
+    if (map != null) return map;
+    // Some responses double-encode stream_data or sdk_params.
+    final nested = _decodeJson(decoded);
+    return _asMap(nested);
+  }
+
+  static dynamic _findMapValue(dynamic value, String key) {
+    final map = _asMap(value);
+    if (map != null) {
+      if (map.containsKey(key)) return map[key];
+      for (final child in map.values) {
+        final found = _findMapValue(child, key);
+        if (found != null) return found;
+      }
+    }
+    if (value is Iterable) {
+      for (final child in value) {
+        final found = _findMapValue(child, key);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  static double? _aspectRatioFromValue(dynamic value) {
+    if (value == null) return null;
+    final decoded = _decodeJson(value);
+    if (!identical(decoded, value)) {
+      final parsed = _aspectRatioFromValue(decoded);
+      if (parsed != null) return parsed;
+    }
+
+    final map = _asMap(value);
+    if (map != null) {
+      final width = _positiveNumber(map["width"]);
+      final height = _positiveNumber(map["height"]);
+      if (width != null && height != null) {
+        return _validAspectRatio(width / height);
+      }
+      for (final key in const ["resolution", "video_resolution", "size"]) {
+        final parsed = _aspectRatioFromValue(map[key]);
+        if (parsed != null) return parsed;
+      }
+      return null;
+    }
+
+    if (value is! String) return null;
+    final text = value.trim();
+    if (text.isEmpty) return null;
+    // Accept the formats seen in room payloads: 1080x1920, 1080*1920,
+    // 1080×1920 and the conventional 9:16 notation.
+    final match = RegExp(r"^(\d+(?:\.\d+)?)\s*[xX×*:：]\s*(\d+(?:\.\d+)?)$")
+        .firstMatch(text);
+    if (match == null) return null;
+    final width = double.tryParse(match.group(1)!);
+    final height = double.tryParse(match.group(2)!);
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return null;
+    }
+    return _validAspectRatio(width / height);
+  }
+
+  static double? _positiveNumber(dynamic value) {
+    if (value is num) {
+      return value > 0 ? value.toDouble() : null;
+    }
+    if (value is String) {
+      final parsed = double.tryParse(value.trim());
+      return parsed != null && parsed > 0 ? parsed : null;
+    }
+    return null;
+  }
+
+  static double? _validAspectRatio(double ratio) {
+    if (!ratio.isFinite || ratio <= 0 || ratio > 20) return null;
+    return ratio;
+  }
 
   @override
   Future<LiveStatusState> getLiveStatusState({required String roomId}) async {
-    final targetId = roomId.trim();
-    if (targetId.isEmpty) {
-      return LiveStatusState.unknown;
-    }
+    if (roomId.trim().isEmpty) return LiveStatusState.unknown;
     try {
-      final status = await _tryGetLiveStatus(targetId);
+      final status = await _tryGetLiveStatus(roomId.trim());
       if (status != null) {
         return status ? LiveStatusState.live : LiveStatusState.offline;
       }
-      return (await getRoomDetail(roomId: targetId)).resolvedLiveStatus;
+      return (await getRoomDetail(roomId: roomId)).resolvedLiveStatus;
     } on CoreCancelledError {
       rethrow;
     } catch (_) {
@@ -227,76 +402,49 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
 
   @override
   Future<List<LiveCategory>> getCategores() async {
-    final cached = _roomCategories;
-    final savedAt = _roomCategorySavedAt;
-    if (cached != null &&
-        savedAt != null &&
-        DateTime.now().difference(savedAt) < const Duration(hours: 12)) {
-      return cached;
-    }
-    final pending = _roomCategoryRequest;
-    if (pending != null) return pending;
-    final request = _fetchRoomCategories();
-    _roomCategoryRequest = request;
-    try {
-      return await request;
-    } finally {
-      _roomCategoryRequest = null;
-    }
+    final categoryData = await _loadRoomCategoryData();
+    final externalImages = await _loadExternalPartitionImages();
+    return _parseCategories(categoryData, externalImages);
   }
 
-  Future<List<LiveCategory>> _fetchRoomCategories() async {
-    try {
-      final html = await HttpClient.instance.getText(
-        'https://live.douyin.com/',
-        queryParameters: {},
-        header: await getRequestHeaders(),
-      );
-      final data = _extractCategoryRenderData(html)['categoryData'];
-      final categories = data is List ? _parseCategories(data) : <LiveCategory>[];
-      if (categories.isEmpty) {
-        throw CoreError('抖音分区目录暂不可用', kind: CoreErrorKind.response);
-      }
-      _roomCategories = categories;
-      _roomCategorySavedAt = DateTime.now();
-      return categories;
-    } on CoreError {
-      rethrow;
-    } catch (error) {
-      throw CoreError(
-        '读取抖音分区目录失败',
-        kind: CoreErrorKind.response,
-        cause: error,
-      );
-    }
-  }
-
-  List<LiveCategory> _parseCategories(List<dynamic> categoryData) {
+  List<LiveCategory> _parseCategories(
+    List<dynamic> categoryData,
+    Map<String, String> externalImages,
+  ) {
     final categories = <LiveCategory>[];
-    for (final item in categoryData) {
-      if (item is! Map || item["partition"] is! Map) continue;
-      final partition = item["partition"] as Map;
+
+    for (final rawItem in categoryData) {
+      if (rawItem is! Map) {
+        continue;
+      }
+      final partition = rawItem["partition"];
+      if (partition is! Map) {
+        continue;
+      }
       final idStr = partition["id_str"] ?? partition["id"];
       final type = partition["type"];
       final name = _partitionTitle(partition);
-      if (idStr == null || type == null || name == null) continue;
+      if (idStr == null || type == null || name == null) {
+        continue;
+      }
+      List<LiveSubCategory> subs = [];
       final id = '$idStr,$type';
       if (!_isPartitionKey(id)) continue;
       final pic = _pickPartitionImageUrl(partition) ??
-          _partitionImageFallback('$idStr');
-      final subs = <LiveSubCategory>[];
+          _partitionImageFallback('$idStr', name, externalImages);
 
       // 递归解析所有子分类（抖音游戏分区存在三级）。
-      final children = item["sub_partition"];
-      if (children is List) {
-        for (final child in children) {
+      final subPartitions = rawItem["sub_partition"];
+      if (subPartitions is List) {
+        for (final subItem in subPartitions) {
           final subCategory = _parseSubCategory(
-            child,
+            subItem,
             id,
-            parentPic: _pickPartitionImageUrl(partition),
-            parentFallbackPic: _partitionImageFallback('$idStr'),
+            externalImages: externalImages,
           );
-          if (subCategory != null) subs.add(subCategory);
+          if (subCategory != null) {
+            subs.add(subCategory);
+          }
         }
       }
 
@@ -318,6 +466,46 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       categories.add(category);
     }
     return categories;
+  }
+
+  Future<List<dynamic>> _loadRoomCategoryData() async {
+    final cached = _roomCategoryData;
+    final savedAt = _roomCategorySavedAt;
+    if (cached != null &&
+        savedAt != null &&
+        DateTime.now().difference(savedAt) < const Duration(hours: 12)) {
+      return cached;
+    }
+    final pending = _roomCategoryRequest;
+    if (pending != null) return pending;
+    final request = _fetchRoomCategoryData();
+    _roomCategoryRequest = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_roomCategoryRequest, request)) _roomCategoryRequest = null;
+    }
+  }
+
+  Future<List<dynamic>> _fetchRoomCategoryData() async {
+    try {
+      final html = await HttpClient.instance.getText(
+        'https://live.douyin.com/',
+        queryParameters: {},
+        header: await getRequestHeaders(),
+      );
+      final data = _extractCategoryRenderData(html)['categoryData'];
+      if (data is! List || _parseCategories(data, const {}).isEmpty) {
+        throw CoreError('抖音分区目录暂不可用', kind: CoreErrorKind.response);
+      }
+      _roomCategoryData = data;
+      _roomCategorySavedAt = DateTime.now();
+      return data;
+    } on CoreError {
+      rethrow;
+    } catch (error) {
+      throw CoreError('读取抖音分区目录失败', kind: CoreErrorKind.response, cause: error);
+    }
   }
 
   static bool _isPartitionKey(String value) =>
@@ -343,7 +531,8 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     }
     // A malformed composite key must never become an unrelated raw-ID match.
     if (id.contains(',') && !_isPartitionKey(id)) return null;
-    final categories = await getCategores();
+    final categories =
+        _parseCategories(await _loadRoomCategoryData(), const {});
     final matches = <String, LiveSubCategory>{};
     void visit(LiveSubCategory node) {
       if (_isPartitionKey(node.id) &&
@@ -377,8 +566,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   LiveSubCategory? _parseSubCategory(
     dynamic item,
     String parentId, {
-    String? parentPic,
-    String? parentFallbackPic,
+    required Map<String, String> externalImages,
   }) {
     if (item is! Map) {
       return null;
@@ -395,8 +583,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       return null;
     }
 
-    final pic = _pickPartitionImageUrl(partition) ?? parentPic;
-    final fallbackPic = _partitionImageFallback('$idStr') ?? parentFallbackPic;
     final children = <LiveSubCategory>[];
     final subPartitions = item["sub_partition"];
     if (subPartitions is List) {
@@ -404,8 +590,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         final child = _parseSubCategory(
           subItem,
           id,
-          parentPic: pic,
-          parentFallbackPic: fallbackPic,
+          externalImages: externalImages,
         );
         if (child != null) {
           children.add(child);
@@ -417,9 +602,91 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       id: id,
       name: name,
       parentId: parentId,
-      pic: pic ?? fallbackPic,
+      pic: _pickPartitionImageUrl(partition) ??
+          _partitionImageFallback('$idStr', name, externalImages),
       children: children,
     );
+  }
+
+  Future<Map<String, String>> _loadExternalPartitionImages() {
+    final cached = _partitionImagesFuture;
+    if (cached != null) {
+      return cached;
+    }
+    final future = Future.wait<Map<String, String>>([
+      _queryExternalPartitionImages(_queryBilibiliPartitionImages),
+      _queryExternalPartitionImages(_queryDouyuPartitionImages),
+      _queryExternalPartitionImages(_queryHuyaPartitionImages),
+    ]).then((sources) {
+      final images = <String, String>{};
+      // Keep the first result when platforms share a title. The order gives
+      // the existing Bilibili mapping priority, while other platforms fill
+      // in titles that Bilibili does not expose.
+      for (final source in sources) {
+        for (final entry in source.entries) {
+          images.putIfAbsent(entry.key, () => entry.value);
+        }
+      }
+      for (final entry in _douyinPartitionImagesByName.entries) {
+        images.putIfAbsent(entry.key.trim().toLowerCase(), () => entry.value);
+      }
+      return images;
+    });
+    _partitionImagesFuture = future;
+    return future;
+  }
+
+  Future<Map<String, String>> _queryExternalPartitionImages(
+    Future<Map<String, String>> Function() query,
+  ) async {
+    try {
+      return await query().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<Map<String, String>> _queryBilibiliPartitionImages() async {
+    try {
+      final categories = await BiliBiliSite().getCategores();
+      return _partitionImagesFromCategories(categories);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<Map<String, String>> _queryDouyuPartitionImages() async {
+    try {
+      final categories = await DouyuSite().getCategores();
+      return _partitionImagesFromCategories(categories);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<Map<String, String>> _queryHuyaPartitionImages() async {
+    try {
+      final categories = await HuyaSite().getCategores();
+      return _partitionImagesFromCategories(categories);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Map<String, String> _partitionImagesFromCategories(
+    List<LiveCategory> categories,
+  ) {
+    final images = <String, String>{};
+    for (final category in categories) {
+      for (final child in category.children) {
+        final name = child.name.trim();
+        final pic = child.pic?.trim() ?? '';
+        if (name.isNotEmpty && isHttpImageUrl(pic)) {
+          images.putIfAbsent(name.toLowerCase(), () => pic);
+        }
+      }
+    }
+    return images;
   }
 
   /// 分区标题，抖音不同接口用 title / name 两种字段。
@@ -433,8 +700,33 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
 
   /// 抖音分区无官方图片，用 [douyinPartitionImages] 静态映射兜底
   /// （借 B站分区封面，key 为分区 id_str）。
-  String? _partitionImageFallback(String partitionIdStr) =>
-      douyinPartitionImages[partitionIdStr];
+  String? _partitionImageFallback(
+    String partitionIdStr,
+    String? title,
+    Map<String, String> externalImages,
+  ) {
+    final byId = douyinPartitionImages[partitionIdStr];
+    if (byId != null || title == null) {
+      return byId;
+    }
+    final name = title.trim().toLowerCase();
+    final exact = externalImages[name] ?? _douyinPartitionImagesByName[name];
+    if (exact != null) {
+      return exact;
+    }
+    for (final aliases in _douyinPartitionImageNameAliases) {
+      if (aliases.any((alias) => alias.toLowerCase() == name)) {
+        for (final alias in aliases) {
+          final image = externalImages[alias.toLowerCase()] ??
+              _douyinPartitionImagesByName[alias];
+          if (image != null) {
+            return image;
+          }
+        }
+      }
+    }
+    return null;
+  }
 
   String? _pickPartitionImageUrl(dynamic data) {
     if (data == null) {
@@ -854,7 +1146,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     if (!RegExp(r'^\d{1,16}$').hasMatch(webRid) || int.tryParse(webRid) == 0) {
       throw CoreError("抖音直播间已失效，无法取得主播固定房间号，请通过搜索或主播主页重新进入");
     }
-    if (_readDouyinStatus(room) != 2) {
+    if (_parseDouyinStatus(room["status"]) != 2) {
       final result = await getRoomDetailByWebRid(webRid);
       _logElapsed("getRoomDetailByRoomId($roomId) redirect", stopwatch);
       return result;
@@ -863,7 +1155,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       webRid: webRid,
       room: room,
       anchor: owner is Map ? owner : const {},
-      liveState: LiveStatusState.live,
+      status: true,
       realRoomId: roomId,
     );
     _logElapsed("getRoomDetailByRoomId($roomId)", stopwatch);
@@ -904,18 +1196,12 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         ? rooms.first as Map
         : const {};
     final anchor = _detailAnchor(data["user"], room["owner"]);
-    final liveState = _detailLiveState(room, data, anchor);
-    if (liveState == LiveStatusState.unknown) {
-      throw CoreError("抖音直播间接口未返回可识别的直播状态",
-          kind: CoreErrorKind.response);
-    }
+    final status = _detailLiveStatus(room, data, anchor);
     final detail = await _buildRoomDetail(
       webRid: webRid,
       room: room,
-      anchor: liveState == LiveStatusState.live
-          ? _detailAnchor(room["owner"], anchor)
-          : anchor,
-      liveState: liveState,
+      anchor: status ? _detailAnchor(room["owner"], anchor) : anchor,
+      status: status,
     );
     _logElapsed("_getRoomDetailByWebRidApi($webRid)", stopwatch);
     return detail;
@@ -934,14 +1220,13 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     }
     final room = info["room"] is Map ? info["room"] as Map : const {};
     final anchor = _detailAnchor(info["anchor"], room["owner"]);
-    final liveState = _detailLiveState(room, info, anchor);
-    final isLive = liveState == LiveStatusState.live;
+    final status = _detailLiveStatus(room, info, anchor);
     final detail = await _buildRoomDetail(
       webRid: webRid,
       room: room,
-      anchor: isLive ? _detailAnchor(room["owner"], anchor) : anchor,
-      liveState: liveState,
-      userUniqueId: isLive ? resolveUserUniqueIdFromRoomData(roomData) : null,
+      anchor: status ? _detailAnchor(room["owner"], anchor) : anchor,
+      status: status,
+      userUniqueId: status ? resolveUserUniqueIdFromRoomData(roomData) : null,
     );
     _logElapsed("_getRoomDetailByWebRidHtml($webRid)", stopwatch);
     return detail;
@@ -956,31 +1241,29 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     return fallback is Map ? fallback : const {};
   }
 
-  LiveStatusState _detailLiveState(Map room, Map info, Map anchor) {
-    final liveState = _liveStateFromDouyinStatus(
-      _readDouyinStatus(room) ?? _parseDouyinStatus(info["room_status"]),
-    );
-    if (liveState != LiveStatusState.unknown) return liveState;
-
-    // 主播状态 0 表示未开播；房间状态使用不同的枚举。
-    final hasRoomStatus = info["room_status"] != null ||
-        const ["status", "live_status", "room_status", "status_str"]
-            .any((key) => room[key] != null);
-    if (!hasRoomStatus && num.tryParse(_detailText(anchor["live_status"])) == 0) {
-      return LiveStatusState.offline;
+  bool _detailLiveStatus(Map room, Map info, Map anchor) {
+    // Room status and user.live_status are different upstream enums.
+    final rawRoomStatus =
+        room["status"] ?? room["room_status"] ?? info["room_status"];
+    final roomStatus = _parseDouyinStatus(rawRoomStatus);
+    if (roomStatus == 2) return true;
+    if (roomStatus == 4) return false;
+    // An absent room alone is not evidence of an offline anchor.
+    if (rawRoomStatus == null &&
+        _parseDouyinStatus(anchor["live_status"]) == 0) {
+      return false;
     }
-    return LiveStatusState.unknown;
+    throw CoreError("抖音直播间状态不明确，请稍后再试", kind: CoreErrorKind.response);
   }
 
   Future<LiveRoomDetail> _buildRoomDetail({
     required String webRid,
     required Map room,
     required Map anchor,
-    required LiveStatusState liveState,
+    required bool status,
     String? realRoomId,
     String? userUniqueId,
   }) async {
-    final status = liveState == LiveStatusState.live;
     final name = _detailText(anchor["nickname"]);
     final anchorId =
         _detailText(anchor["id_str"] ?? anchor["id"] ?? anchor["sec_uid"]);
@@ -1007,7 +1290,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
           ? int.tryParse(_detailText(stats["display_value"])) ?? 0
           : 0,
       status: status,
-      liveStatusState: liveState,
       url: "https://live.douyin.com/$webRid",
       introduction: _detailText(anchor["signature"]),
       notice: "",
@@ -1255,13 +1537,17 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     );
     _logElapsed("_getRoomDataByApi($webRid) request", requestStopwatch);
 
-    final data = _readRoomApiResponse(result)["data"];
+    if (result is! Map) {
+      throw Exception("抖音接口返回格式异常");
+    }
+
+    final statusCode = _parseDouyinStatus(result["status_code"]);
+    if (statusCode != null && statusCode != 0) {
+      throw CoreError("抖音直播间接口访问受限，请稍后再试", statusCode: statusCode);
+    }
+    final data = result["data"];
     if (data is! Map) {
       throw CoreError("抖音直播间数据为空，请稍后再试");
-    }
-    if (data["data"] != null && data["data"] is! List) {
-      throw CoreError("抖音直播间接口房间列表格式异常",
-          kind: CoreErrorKind.response);
     }
 
     _logElapsed("_getRoomDataByApi($webRid)", stopwatch);
@@ -1286,25 +1572,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       },
       header: await getRequestHeaders(),
     );
-    final response = _readRoomApiResponse(result);
-    final data = response["data"];
-    if (data != null && data is! Map) {
-      throw CoreError(
-        "抖音直播间接口数据格式异常",
-        kind: CoreErrorKind.response,
-      );
-    }
-    final room = data is Map ? data["room"] : null;
-    if (room != null && room is! Map) {
-      throw CoreError(
-        "抖音直播间接口房间格式异常",
-        kind: CoreErrorKind.response,
-      );
-    }
-    return response;
-  }
-
-  Map _readRoomApiResponse(dynamic result) {
     if (result is! Map) {
       throw CoreError(
         "抖音直播间接口返回格式异常",
@@ -1337,6 +1604,20 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       }
     }
 
+    final data = result["data"];
+    if (data != null && data is! Map) {
+      throw CoreError(
+        "抖音直播间接口数据格式异常",
+        kind: CoreErrorKind.response,
+      );
+    }
+    final room = data is Map ? data["room"] : null;
+    if (room != null && room is! Map) {
+      throw CoreError(
+        "抖音直播间接口房间格式异常",
+        kind: CoreErrorKind.response,
+      );
+    }
     return result;
   }
 
@@ -1466,6 +1747,16 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     CoreCancellation? cancellation,
   }) async {
     _throwIfCancelled(cancellation);
+    // Douyin's live-search endpoint requires a warm, authenticated web
+    // session. The built-in ttwid remains useful for playback, but it cannot
+    // unlock search and anonymous preflights only add another rate-limitable
+    // request.
+    final configuredCookie = DouyinCookieHelper.normalizeInput(cookie);
+    final expiry = DouyinCookieHelper.parseExpiry(configuredCookie);
+    if (!DouyinCookieHelper.hasLoginSession(configuredCookie) ||
+        (expiry != null && !expiry.isAfter(DateTime.now()))) {
+      throw _douyinSearchAuthError();
+    }
     String serverUrl = "https://www.douyin.com/aweme/v1/web/live/search/";
     var uri = Uri.parse(serverUrl).replace(
       scheme: "https",
@@ -1523,45 +1814,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         ..._searchSessionQueryParameters(configuredCookies),
       },
     );
-    // A user-provided Cookie already represents one coherent browser session.
-    // Do not precede every search with an anonymous live.douyin.com HEAD: that
-    // extra request can itself be rate-limited (444), and any fresh anonymous
-    // ttwid/nonce does not belong to the configured login session. Only obtain
-    // a fresh anonymous ttwid when the built-in fallback Cookie is being used.
-    if (cookie.trim().isEmpty) {
-      dynamic headResp;
-      try {
-        headResp = await HttpClient.instance.head(
-          'https://live.douyin.com',
-          header: requestHeaders,
-          cancellation: cancellation,
-        );
-        if (headResp.statusCode == 444) {
-          throw CoreError("", statusCode: 444, kind: CoreErrorKind.http);
-        }
-      } catch (error) {
-        if (error is CoreCancelledError ||
-            (error is CoreError && error.statusCode == 444)) {
-          rethrow;
-        }
-        _logDebug("抖音搜索预取 Cookie 失败，使用内置 ttwid 继续：$error");
-      }
-      final headCookies = <String>[];
-      headResp?.headers["set-cookie"]?.forEach((element) {
-        final headCookie = element.split(";").first.trim();
-        final separatorIndex = headCookie.indexOf("=");
-        if (separatorIndex <= 0) {
-          return;
-        }
-        final cookieName =
-            headCookie.substring(0, separatorIndex).trim().toLowerCase();
-        if (cookieName == "ttwid" || cookieName == "__ac_nonce") {
-          headCookies.add(headCookie);
-        }
-      });
-      dyCookie = _mergeCookieValues(savedCookie, headCookies.join("; "));
-    }
-    // HEAD has completed; do not begin the search GET after cancellation.
     _throwIfCancelled(cancellation);
     late final String requestUrl;
     try {
@@ -1612,12 +1864,13 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       final upstreamResult = await _trySearchWithUpstreamCompatibility(
         uri: uri,
         keyword: keyword,
-        requestHeaders: requestHeaders,
         savedCookie: savedCookie,
         cancellation: cancellation,
       );
       if (upstreamResult == null) {
-        throw CoreError("抖音直播搜索被限制，请稍后再试", kind: CoreErrorKind.search);
+        throw DouyinSearchAuthError(
+          DouyinSearchAuthFailureReason.challenge,
+        );
       }
       result = upstreamResult;
       statusCode = 0;
@@ -1632,10 +1885,8 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
             lowerResponse.startsWith('<html') ||
             lowerResponse.contains('__ac_nonce') ||
             lowerResponse.contains('captcha')) {
-          throw CoreError(
-            "抖音直播搜索返回了验证页面，请重新网页登录后再试",
-            kind: CoreErrorKind.search,
-            cause: error,
+          throw DouyinSearchAuthError(
+            DouyinSearchAuthFailureReason.challenge,
           );
         }
         throw _invalidDouyinSearchResponse(error);
@@ -1658,7 +1909,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       final upstreamResult = await _trySearchWithUpstreamCompatibility(
         uri: uri,
         keyword: keyword,
-        requestHeaders: requestHeaders,
         savedCookie: savedCookie,
         cancellation: cancellation,
       );
@@ -1673,14 +1923,23 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       final upstreamResult = await _trySearchWithUpstreamCompatibility(
         uri: uri,
         keyword: keyword,
-        requestHeaders: requestHeaders,
         savedCookie: savedCookie,
         cancellation: cancellation,
       );
-      if (upstreamResult != null) {
-        result = upstreamResult;
-        statusCode = 0;
-        responseData = upstreamResult["data"];
+      if (upstreamResult == null) {
+        throw CoreError(
+          "抖音直播搜索返回空结果，可能触发风控，请重新登录后再试",
+          kind: CoreErrorKind.search,
+        );
+      }
+      result = upstreamResult;
+      statusCode = 0;
+      responseData = upstreamResult["data"];
+      if (responseData is! List || responseData.isEmpty) {
+        throw CoreError(
+          "抖音直播搜索返回空结果，可能触发风控，请重新登录后再试",
+          kind: CoreErrorKind.search,
+        );
       }
     }
     final data = responseData;
@@ -1732,7 +1991,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   Future<Map<dynamic, dynamic>?> _trySearchWithUpstreamCompatibility({
     required Uri uri,
     required String keyword,
-    required Map<String, dynamic> requestHeaders,
     required String savedCookie,
     CoreCancellation? cancellation,
   }) async {
@@ -1740,7 +1998,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       final upstreamResult = await _retrySearchWithUpstreamStrategy(
         uri: uri,
         keyword: keyword,
-        requestHeaders: requestHeaders,
         savedCookie: savedCookie,
         cancellation: cancellation,
       );
@@ -1770,42 +2027,11 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   Future<Map<dynamic, dynamic>> _retrySearchWithUpstreamStrategy({
     required Uri uri,
     required String keyword,
-    required Map<String, dynamic> requestHeaders,
     required String savedCookie,
     CoreCancellation? cancellation,
   }) async {
     _throwIfCancelled(cancellation);
-    dynamic headResponse;
-    try {
-      headResponse = await HttpClient.instance.head(
-        'https://live.douyin.com',
-        header: requestHeaders,
-        cancellation: cancellation,
-      );
-    } catch (error) {
-      if (error is CoreCancelledError) {
-        rethrow;
-      }
-      _logDebug("抖音搜索上游兼容 HEAD 失败：${error.runtimeType}");
-    }
-    _throwIfCancelled(cancellation);
-
-    final headCookies = <String>[];
-    headResponse?.headers["set-cookie"]?.forEach((element) {
-      final headCookie = element.split(";").first.trim();
-      final separator = headCookie.indexOf('=');
-      if (separator <= 0) {
-        return;
-      }
-      final name = headCookie.substring(0, separator).trim().toLowerCase();
-      if (name == 'ttwid' || name == '__ac_nonce') {
-        headCookies.add(headCookie);
-      }
-    });
-    final upstreamCookie = _mergeCookieValues(
-      savedCookie,
-      headCookies.join('; '),
-    );
+    final upstreamCookie = _ensureCookieEndsWithSemicolon(savedCookie);
 
     final query = <String, String>{...uri.queryParameters}
       ..remove('msToken')
@@ -1814,8 +2040,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       ..remove('a_bogus')
       ..remove('need_filter_settings')
       ..remove('list_type')
-      ..remove('update_version_code')
-      ..['webid'] = '7382872326016435738';
+      ..remove('update_version_code');
     final upstreamUri = uri.replace(queryParameters: query);
     final responseText = await HttpClient.instance.getText(
       upstreamUri.toString(),
@@ -1835,7 +2060,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         'sec-fetch-dest': 'empty',
         'sec-fetch-mode': 'cors',
         'sec-fetch-site': 'same-origin',
-        'user-agent': kDefaultUserAgent,
+        'user-agent': kSearchUserAgent,
       },
       cancellation: cancellation,
     );
@@ -1916,7 +2141,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   }
 
   DouyinSearchAuthError _douyinSearchAuthError() {
-    final configuredCookie = cookie.trim();
+    final configuredCookie = DouyinCookieHelper.normalizeInput(cookie).trim();
     if (configuredCookie.isEmpty) {
       return DouyinSearchAuthError(
         DouyinSearchAuthFailureReason.missingCookie,
@@ -2065,11 +2290,12 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
 
   Future<bool?> _getLiveStatusByWebRid(String webRid) async {
     final data = await _getRoomDataByApi(webRid);
-    final rooms = data["data"];
-    final status = rooms is List && rooms.isNotEmpty
-        ? _readDouyinStatus(rooms.first)
-        : null;
-    return status == null ? null : status == 2;
+    final roomList = data["data"];
+    if (roomList is List && roomList.isNotEmpty) {
+      final roomData = roomList.first;
+      return _isDouyinLiveStatus(roomData);
+    }
+    throw CoreError("抖音直播状态数据为空");
   }
 
   Future<bool?> _getLiveStatusByRoomId(String roomId) async {
@@ -2078,7 +2304,9 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     if (room == null || room.isEmpty) {
       return null;
     }
-    final status = _readDouyinStatus(room);
+    final status = _parseDouyinStatus(
+      room["status"] ?? room["live_status"] ?? room["room_status"],
+    );
     if (status == null) {
       return null;
     }
@@ -2091,13 +2319,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     return status == 2;
   }
 
-  LiveStatusState _liveStateFromDouyinStatus(int? status) => switch (status) {
-        2 => LiveStatusState.live,
-        4 => LiveStatusState.offline,
-        _ => LiveStatusState.unknown,
-      };
-
-  int? _readDouyinStatus(dynamic data) {
+  bool? _isDouyinLiveStatus(dynamic data) {
     if (data is! Map) {
       return null;
     }
@@ -2110,20 +2332,21 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     for (final candidate in candidates) {
       final parsed = _parseDouyinStatus(candidate);
       if (parsed != null) {
-        return parsed;
+        return parsed == 2;
       }
     }
     return null;
   }
 
   int? _parseDouyinStatus(dynamic value) {
-    if (value is num || value is String) {
-      final status = num.tryParse(value.toString().trim());
-      return switch (status) {
-        2 => 2,
-        4 => 4,
-        _ => null,
-      };
+    if (value is int) {
+      return value;
+    }
+    if (value is num) {
+      return value.toInt();
+    }
+    if (value is String) {
+      return int.tryParse(value.trim());
     }
     if (value is Map) {
       for (final key in const ["status", "live_status", "room_status"]) {

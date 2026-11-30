@@ -10,34 +10,31 @@ void main() {
   late DouyinSite site;
   var sequence = 0;
   late String webRid;
-
   setUp(() {
     webRid = '123456${sequence++}';
     responses = _Responses();
     HttpClient.instance.dio.interceptors.add(responses);
     site = DouyinSite(abogusSigner: (url, _) => url);
   });
-
   tearDown(() => HttpClient.instance.dio.interceptors.remove(responses));
 
   test(
-    'empty API room list with identified offline user needs no cookie request',
-    () async {
-      responses.api = {
-        'status_code': 0,
-        'data': {'data': [], 'user': _anchor()},
-      };
-      final detail = await site.getRoomDetail(roomId: webRid);
-      expect(detail.status, isFalse);
-      expect(detail.roomId, webRid);
-      expect(detail.userName, '主播');
-      expect(detail.userAvatar, 'https://example.com/avatar.jpg');
-      expect(detail.introduction, '简介');
-      expect(detail.data, isEmpty);
-      expect((detail.danmakuData as DouyinDanmakuArgs).cookie, isEmpty);
-      expect(responses.requests, hasLength(1));
-    },
-  );
+      'empty API room list with identified offline user needs no cookie request',
+      () async {
+    responses.api = {
+      'status_code': 0,
+      'data': {'data': [], 'user': _anchor()}
+    };
+    final detail = await site.getRoomDetail(roomId: webRid);
+    expect(detail.status, isFalse);
+    expect(detail.roomId, webRid);
+    expect(detail.userName, '主播');
+    expect(detail.userAvatar, 'https://example.com/avatar.jpg');
+    expect(detail.introduction, '简介');
+    expect(detail.data, isEmpty);
+    expect((detail.danmakuData as DouyinDanmakuArgs).cookie, isEmpty);
+    expect(responses.requests, hasLength(1));
+  });
 
   test('room ID ending in a dot retries once without the dot on failure',
       () async {
@@ -67,52 +64,47 @@ void main() {
   });
 
   test(
-    'HTML anchor without room survives failed cookie HEAD and preserves identity',
-    () async {
-      responses.html = _page({'anchor': _anchor()});
-      responses.failHead = true;
-      final detail = await site.getRoomDetail(roomId: webRid);
-      expect(detail.status, isFalse);
-      expect(detail.roomId, webRid);
-      expect(detail.userName, '主播');
-      expect((detail.danmakuData as DouyinDanmakuArgs).roomId, isEmpty);
-      expect(responses.requests.where((r) => r.method == 'HEAD'), hasLength(1));
-    },
-  );
+      'HTML anchor without room survives failed cookie HEAD and preserves identity',
+      () async {
+    responses.html = _page({'anchor': _anchor()});
+    responses.failHead = true;
+    final detail = await site.getRoomDetail(roomId: webRid);
+    expect(detail.status, isFalse);
+    expect(detail.roomId, webRid);
+    expect(detail.userName, '主播');
+    expect((detail.danmakuData as DouyinDanmakuArgs).roomId, isEmpty);
+    expect(responses.requests.where((r) => r.method == 'HEAD'), hasLength(1));
+  });
 
   for (final entry in <String, Map>{
     'unknown status': {'data': [], 'user': _anchor()..remove('live_status')},
     'live anchor without room': {
       'data': [],
-      'user': _anchor()..['live_status'] = 1,
+      'user': _anchor()..['live_status'] = 1
     },
     'missing identity': {'data': [], 'user': _anchor()..remove('id_str')},
     'empty response': {},
     'malformed room status': {
       'data': [
-        {'status': 'invalid'},
+        {'status': 'invalid'}
       ],
       'user': _anchor(),
     },
     'unknown room enum': {
       'data': [
-        {'status': 99},
+        {'status': 99}
       ],
-      'user': _anchor(),
+      'user': _anchor()
     },
   }.entries) {
     test('${entry.key} never becomes an offline detail', () async {
       responses.api = {'status_code': 0, 'data': entry.value};
       await expectLater(
-        site.getRoomDetail(roomId: webRid),
-        throwsA(isA<CoreError>()),
-      );
+          site.getRoomDetail(roomId: webRid), throwsA(isA<CoreError>()));
       expect(
-        responses.requests.any(
-          (r) => r.method == 'GET' && r.uri.path == '/$webRid',
-        ),
-        isTrue,
-      );
+          responses.requests
+              .any((r) => r.method == 'GET' && r.uri.path == '/$webRid'),
+          isTrue);
     });
   }
 
@@ -120,14 +112,12 @@ void main() {
       () async {
     responses.api = {
       'status_code': 444,
-      'data': {'data': [], 'user': _anchor()},
+      'data': {'data': [], 'user': _anchor()}
     };
     await expectLater(
-      site.getRoomDetail(roomId: webRid),
-      throwsA(
-        isA<CoreError>().having((e) => e.statusCode, 'statusCode', 444),
-      ),
-    );
+        site.getRoomDetail(roomId: webRid),
+        throwsA(
+            isA<CoreError>().having((e) => e.statusCode, 'statusCode', 444)));
     expect(responses.requests, hasLength(1));
   });
 
@@ -135,9 +125,9 @@ void main() {
     responses.api = {
       'data': {
         'data': [
-          {'status': 4, 'owner': _anchor()..remove('live_status')},
-        ],
-      },
+          {'status': 4, 'owner': _anchor()..remove('live_status')}
+        ]
+      }
     };
     final detail = await site.getRoomDetail(roomId: webRid);
     expect(detail.status, isFalse);
@@ -182,8 +172,7 @@ void main() {
       'data': {'room': null},
     },
   }.entries) {
-    test('${entry.key} response recovers when the retry has a room',
-        () async {
+    test('${entry.key} response recovers when the retry has a room', () async {
       responses.reflowSequence.addAll([
         entry.value,
         _endedRoomResponse(webRid, includeStatusCode: false),
@@ -211,8 +200,7 @@ void main() {
     expect(detail.roomId, webRid);
     expect(
       responses.requests
-          .singleWhere((request) =>
-              request.uri.path.contains('/reflow/info/'))
+          .singleWhere((request) => request.uri.path.contains('/reflow/info/'))
           .uri
           .queryParameters['sec_user_id'],
       'sec_user_for_test',
@@ -315,7 +303,7 @@ void main() {
   test('refresh after offline retrieves live streams and danmaku credentials',
       () async {
     responses.api = {
-      'data': {'data': [], 'user': _anchor()},
+      'data': {'data': [], 'user': _anchor()}
     };
     expect((await site.getRoomDetail(roomId: webRid)).status, isFalse);
     responses.api = {
@@ -327,13 +315,13 @@ void main() {
             'owner': _anchor(),
             'title': '直播标题',
             'cover': {
-              'url_list': ['https://example.com/cover.jpg'],
+              'url_list': ['https://example.com/cover.jpg']
             },
             'room_view_stats': {'display_value': '123'},
             'stream_url': {'test_stream': true},
-          },
-        ],
-      },
+          }
+        ]
+      }
     };
     final detail = await site.getRoomDetail(roomId: webRid);
     expect(detail.status, isTrue);
@@ -349,12 +337,12 @@ void main() {
       'data': {
         'room': {
           'status': 4,
-          'owner': {'web_rid': webRid},
-        },
-      },
+          'owner': {'web_rid': webRid}
+        }
+      }
     };
     responses.api = {
-      'data': {'data': [], 'user': _anchor()},
+      'data': {'data': [], 'user': _anchor()}
     };
     final detail = await site.getRoomDetail(roomId: '7376429659866598196');
     expect(detail.roomId, webRid);
@@ -367,27 +355,21 @@ void main() {
     'null',
     '0',
     'invalid',
-    '7376429659866598196',
+    '7376429659866598196'
   ]) {
     test('one-time room ID rejects invalid stable ID $invalid', () async {
       responses.reflow = {
         'data': {
           'room': {
             'status': 4,
-            'owner': {'web_rid': invalid},
-          },
-        },
+            'owner': {'web_rid': invalid}
+          }
+        }
       };
       await expectLater(
-        site.getRoomDetail(roomId: '7376429659866598196'),
-        throwsA(
-          isA<CoreError>().having(
-            (e) => e.message,
-            'message',
-            contains('已失效'),
-          ),
-        ),
-      );
+          site.getRoomDetail(roomId: '7376429659866598196'),
+          throwsA(isA<CoreError>()
+              .having((e) => e.message, 'message', contains('已失效'))));
       expect(responses.requests, hasLength(1));
     });
   }
@@ -396,7 +378,8 @@ void main() {
 Map<String, dynamic> _endedRoomResponse(
   String webRid, {
   bool includeStatusCode = true,
-}) => {
+}) =>
+    {
       if (includeStatusCode) 'status_code': 0,
       'data': {
         'room': {
@@ -421,7 +404,7 @@ Map<String, dynamic> _anchor() => {
       'nickname': '主播',
       'live_status': 0,
       'avatar_thumb': {
-        'url_list': ['https://example.com/avatar.jpg'],
+        'url_list': ['https://example.com/avatar.jpg']
       },
       'signature': '简介',
     };
@@ -430,8 +413,8 @@ String _page(Map info) =>
     jsonEncode({
       'state': {
         'appStore': {},
-        'roomStore': {'roomInfo': info},
-      },
+        'roomStore': {'roomInfo': info}
+      }
     }).replaceAll('"', r'\"') +
     r']\n';
 
@@ -485,9 +468,8 @@ class _Responses extends Interceptor {
         );
         return;
       }
-      final payload = reflowSequence.isNotEmpty
-          ? reflowSequence.removeAt(0)
-          : reflow;
+      final payload =
+          reflowSequence.isNotEmpty ? reflowSequence.removeAt(0) : reflow;
       handler.resolve(
         Response<dynamic>(
           requestOptions: options,

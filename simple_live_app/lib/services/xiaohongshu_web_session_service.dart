@@ -10,12 +10,17 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
-/// A single, serialized browser session. The widget owns platform controllers;
-/// this service owns request deadlines and never logs cookies or response JSON.
+enum XiaohongshuSessionKind { room, discovery, host }
+
+/// Owns the read-only WebView sessions used by Xiaohongshu.
+///
+/// Room signing, directory discovery, and主播身份签名各自拥有独立页面、就绪信号和
+/// 响应通道。页面控制器由宿主 widget 持有，服务负责超时和取消。
 class XiaohongshuWebSessionService extends GetxService
     implements
         XiaohongshuRequestBridge,
         XiaohongshuDiscoveryRequestBridge,
+        XiaohongshuHostRequestBridge,
         XiaohongshuSessionLifecycle {
   XiaohongshuWebSessionService(
       {bool Function()? platformSupported,
@@ -31,6 +36,10 @@ class XiaohongshuWebSessionService extends GetxService
   final revision = 0.obs;
   Future<void> Function(String script)? evaluate;
   Completer<void>? _ready;
+  final hostPageUrl = RxnString();
+  final hostRevision = 0.obs;
+  Future<void> Function(String script)? evaluateHost;
+  Completer<void>? _hostReady;
   final discoveryPageUrl = RxnString();
   final discoveryRevision = 0.obs;
   Future<void> Function(String script)? evaluateDiscovery;
@@ -41,11 +50,20 @@ class XiaohongshuWebSessionService extends GetxService
   );
   final _pending = <String, Completer<dynamic>>{};
   final _pendingRooms = <String, String>{};
+  final _pendingHost = <String, Completer<dynamic>>{};
+  final _pendingHostRooms = <String, String>{};
   final _activeRooms = <String>{};
   Future<void> _queue = Future.value();
+  Future<void> _hostQueue = Future.value();
+  Future<void> _discoveryCookieChange = Future<void>.value();
   bool _closed = false;
   int _sequence = 0;
   final _roomEpoch = <String, int>{};
+  int _roomSessionEpoch = 0;
+  int _hostSessionEpoch = 0;
+  int _transientRequests = 0;
+  final _transientRoomRefs = <String, int>{};
+  final _injectedCookieNames = <String>{};
 
   @override
   void onInit() {
@@ -58,15 +76,59 @@ class XiaohongshuWebSessionService extends GetxService
 
   static bool isAllowedNavigation(String url) {
     final uri = Uri.tryParse(url);
-    return uri != null &&
-        uri.scheme == 'https' &&
-        uri.userInfo.isEmpty &&
-        (uri.port == 443) &&
-        const {
-          'www.xiaohongshu.com',
-          'xiaohongshu.com',
-          'live-room.xiaohongshu.com',
-        }.contains(uri.host.toLowerCase());
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.userInfo.isNotEmpty ||
+        uri.port != 443) return false;
+    final host = uri.host.toLowerCase();
+    final path = uri.path.isEmpty ? '/' : uri.path;
+    if (host == 'edith.xiaohongshu.com') return path == '/';
+    if (host == 'www.xiaohongshu.com' || host == 'xiaohongshu.com') {
+      return path == '/' ||
+          path == '/livelist' ||
+          path.startsWith('/livestream/') ||
+          RegExp(r'^/user/profile/[a-f0-9]{24}$').hasMatch(path);
+    }
+    return host == 'live-room.xiaohongshu.com' && path == '/';
+  }
+
+  static Set<String> cookieNames(String cookie) => {
+        for (final part in cookie.split(';'))
+          if (part.indexOf('=') > 0 &&
+              RegExp(r'^[A-Za-z0-9_.-]+$').hasMatch(
+                  part.substring(0, part.indexOf('=')).trim()))
+            part.substring(0, part.indexOf('=')).trim()
+      }..removeWhere((name) => name.isEmpty);
+
+  void markCookiesInjected(String cookie) {
+    _injectedCookieNames.addAll(cookieNames(cookie));
+  }
+
+  bool isCurrentSession(XiaohongshuSessionKind kind, int sessionRevision) {
+    switch (kind) {
+      case XiaohongshuSessionKind.room:
+        return sessionRevision == revision.value;
+      case XiaohongshuSessionKind.discovery:
+        return sessionRevision == discoveryRevision.value;
+      case XiaohongshuSessionKind.host:
+        return sessionRevision == hostRevision.value;
+    }
+  }
+
+  void attachEvaluator(XiaohongshuSessionKind kind,
+      Future<void> Function(String script) run, int sessionRevision) {
+    if (_closed || !isCurrentSession(kind, sessionRevision)) return;
+    switch (kind) {
+      case XiaohongshuSessionKind.room:
+        evaluate = run;
+        break;
+      case XiaohongshuSessionKind.discovery:
+        evaluateDiscovery = run;
+        break;
+      case XiaohongshuSessionKind.host:
+        evaluateHost = run;
+        break;
+    }
   }
 
   void loaded({String? url, int? sessionRevision}) {
@@ -86,6 +148,12 @@ class XiaohongshuWebSessionService extends GetxService
     if (_discoveryReady?.isCompleted == false) _discoveryReady!.complete();
   }
 
+  void loadedHost({String? url, int? sessionRevision}) {
+    if ((url != null && url != hostPageUrl.value) ||
+        (sessionRevision != null && sessionRevision != hostRevision.value)) return;
+    if (_hostReady?.isCompleted == false) _hostReady!.complete();
+  }
+
   void receiveDiscovery(dynamic payload) => discoverySession.receive(payload);
 
   void discoveryHostDetached(int sessionRevision) {
@@ -97,6 +165,30 @@ class XiaohongshuWebSessionService extends GetxService
     discoverySession.reset().ignore();
   }
 
+  void roomHostDetached(int sessionRevision) {
+    if (_closed || sessionRevision != revision.value) return;
+    _roomSessionEpoch++;
+    _cancelRoomRequests();
+    evaluate = null;
+    pageUrl.value = null;
+    revision.value++;
+    final ready = _ready;
+    _ready = null;
+    if (ready?.isCompleted == false) ready!.complete();
+  }
+
+  void hostHostDetached(int sessionRevision) {
+    if (_closed || sessionRevision != hostRevision.value) return;
+    _hostSessionEpoch++;
+    _cancelHostRequests();
+    evaluateHost = null;
+    hostPageUrl.value = null;
+    hostRevision.value++;
+    final ready = _hostReady;
+    _hostReady = null;
+    if (ready?.isCompleted == false) ready!.complete();
+  }
+
   @override
   Future<dynamic> requestDiscovery({
     required String path,
@@ -106,10 +198,12 @@ class XiaohongshuWebSessionService extends GetxService
 
   Future<XiaohongshuDiscoveryPage> _openDiscoveryPage(
       void Function(dynamic) receive) async {
+    await _discoveryCookieChange;
     if (_closed || !_platformSupported()) {
       throw CoreError('此设备未提供小红书网页签名能力');
     }
     final ready = Completer<void>();
+    if (_discoveryReady?.isCompleted == false) _discoveryReady!.complete();
     _discoveryReady = ready;
     final currentRevision = ++discoveryRevision.value;
     evaluateDiscovery = null;
@@ -135,6 +229,77 @@ class XiaohongshuWebSessionService extends GetxService
     );
   }
 
+  @override
+  Future<dynamic> requestHost({
+    required String hostId,
+    required String roomId,
+  }) {
+    final normalizedHost = hostId.trim().toLowerCase();
+    final normalizedRoom = XiaohongshuSite.normalizeRoomId(roomId);
+    if (!RegExp(r'^[a-f0-9]{24}$').hasMatch(normalizedHost) ||
+        normalizedRoom == null) {
+      return Future<dynamic>.error(CoreError('小红书主播请求参数无效'));
+    }
+    final epoch = _roomEpoch[normalizedRoom] ?? 0;
+    final sessionEpoch = _hostSessionEpoch;
+    final task = _hostQueue.then((_) {
+      if (_hostSessionEpoch != sessionEpoch) throw CoreCancelledError();
+      _checkRoom(normalizedRoom, epoch);
+      return _requestHost(normalizedHost, normalizedRoom, epoch, sessionEpoch);
+    });
+    _hostQueue = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return task;
+  }
+
+  Future<dynamic> _requestHost(
+      String hostId, String roomId, int epoch, int sessionEpoch) async {
+    if (_closed || !_platformSupported()) throw CoreCancelledError();
+    final page = '${XiaohongshuSite.webBaseUrl}/user/profile/$hostId';
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (hostPageUrl.value != page || _hostReady == null) {
+        final oldReady = _hostReady;
+        if (oldReady?.isCompleted == false) oldReady!.complete();
+        evaluateHost = null;
+        _hostReady = Completer<void>();
+        hostPageUrl.value = page;
+      }
+      final id = 'host:${++_sequence}';
+      final response = Completer<dynamic>();
+      try {
+        await _hostReady!.future.timeout(requestTimeout);
+        if (_hostSessionEpoch != sessionEpoch) throw CoreCancelledError();
+        _checkRoom(roomId, epoch);
+        final run = evaluateHost;
+        if (run == null) throw CoreError('此设备无法建立小红书主播会话');
+        _pendingHost[id] = response;
+        _pendingHostRooms[id] = roomId;
+        await run(buildHostRequestScript(
+          id: id,
+          hostId: hostId,
+          roomId: roomId,
+        ));
+        final result = await response.future.timeout(requestTimeout);
+        if (_hostSessionEpoch != sessionEpoch) throw CoreCancelledError();
+        _checkRoom(roomId, epoch);
+        return result;
+      } on CoreError catch (error) {
+        if (attempt == 0 && error.statusCode == 406) {
+          continue;
+        }
+        rethrow;
+      } on TimeoutException {
+        _cancelHostRequests();
+        _resetHostPage(clearUrl: true);
+        throw CoreError('小红书主播会话超时', kind: CoreErrorKind.network);
+      } finally {
+        _pendingHost.remove(id);
+        _pendingHostRooms.remove(id);
+        _resetHostPage(clearUrl: true);
+      }
+    }
+    throw CoreError('小红书主播会话不可用');
+  }
+
   void receive(dynamic payload) {
     try {
       final data = payload is String ? jsonDecode(payload) : payload;
@@ -148,7 +313,7 @@ class XiaohongshuWebSessionService extends GetxService
         pending.completeError(CoreError(
           status == 406 ? '小红书网页签名已失效' : '小红书网页请求不可用',
           statusCode: status,
-          kind: CoreErrorKind.http,
+          kind: status == 0 ? CoreErrorKind.network : CoreErrorKind.http,
         ));
       } else {
         pending.complete(data['data']);
@@ -156,6 +321,26 @@ class XiaohongshuWebSessionService extends GetxService
     } catch (_) {
       // Malformed page messages cannot complete another request.
     }
+  }
+
+  void receiveHost(dynamic payload) {
+    try {
+      final data = payload is String ? jsonDecode(payload) : payload;
+      if (data is! Map) return;
+      final pending = _pendingHost.remove(data['id']?.toString());
+      _pendingHostRooms.remove(data['id']?.toString());
+      if (pending == null || pending.isCompleted) return;
+      final status = int.tryParse('${data['status']}') ?? 0;
+      if (data['ok'] == true) {
+        pending.complete(data['data']);
+      } else {
+        pending.completeError(CoreError(
+          status == 406 ? '小红书主播网页签名已失效' : '小红书主播请求不可用',
+          statusCode: status,
+          kind: status == 0 ? CoreErrorKind.network : CoreErrorKind.http,
+        ));
+      }
+    } catch (_) {}
   }
 
   @override
@@ -171,23 +356,56 @@ class XiaohongshuWebSessionService extends GetxService
         pending.completeError(CoreCancelledError());
       }
     }
-    if (_activeRooms.isEmpty) {
-      pageUrl.value = null;
-      evaluate = null;
-      if (_ready?.isCompleted == false) _ready!.complete();
-      _ready = null;
+    final hostIds = _pendingHostRooms.entries
+        .where((entry) => entry.value == roomId)
+        .map((entry) => entry.key)
+        .toList();
+    for (final id in hostIds) {
+      _pendingHostRooms.remove(id);
+      final pending = _pendingHost.remove(id);
+      if (pending != null && !pending.isCompleted) {
+        pending.completeError(CoreCancelledError());
+      }
     }
+    await _closeRoomSessionIfUnused();
   }
 
-  Future<void> cookieChanged(String previousCookie) async {
-    if (!isSupported) return;
+  void _cancelRoomRequests() {
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) pending.completeError(CoreCancelledError());
+    }
+    _pending.clear();
+    _pendingRooms.clear();
+    _activeRooms.clear();
+    _transientRoomRefs.clear();
+    _transientRequests = 0;
+  }
+
+  void _cancelHostRequests() {
+    for (final pending in _pendingHost.values) {
+      if (!pending.isCompleted) pending.completeError(CoreCancelledError());
+    }
+    _pendingHost.clear();
+    _pendingHostRooms.clear();
+  }
+
+  Future<void> cookieChanged(String previousCookie) {
+    final update = _discoveryCookieChange.then((_) async {
+      await _changeCookie(previousCookie);
+    });
+    _discoveryCookieChange = update;
+    return update;
+  }
+
+  Future<void> _changeCookie(String previousCookie) async {
+    if (!_platformSupported()) return;
     try {
       // Only overwrite cookies previously injected by this account; never clear
       // the shared browser jar used by the other platforms.
-      for (final part in previousCookie.split(';')) {
-        final separator = part.indexOf('=');
-        if (separator <= 0) continue;
-        final name = part.substring(0, separator).trim();
+      final names = cookieNames(previousCookie)
+          .where(_injectedCookieNames.contains)
+          .toList();
+      for (final name in names) {
         if (Utils.isOhos) {
           await ohos.WebViewCookieManager().setCookie(ohos.WebViewCookie(
               name: name, value: '', domain: '.xiaohongshu.com', path: '/'));
@@ -200,16 +418,50 @@ class XiaohongshuWebSessionService extends GetxService
         }
       }
     } catch (_) {}
-    if (pageUrl.value != null) await reset();
+    _injectedCookieNames.clear();
+    _roomSessionEpoch++;
+    _hostSessionEpoch++;
+    _cancelRoomRequests();
+    _resetRoomPage(clearUrl: true);
     await discoverySession.reset();
+    _cancelHostRequests();
+    _resetHostPage(clearUrl: true);
     (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
         .resetDiscoveryPagination();
   }
 
   Future<void> reset() async {
+    _resetRoomPage();
+  }
+
+  void _checkRoom(String roomId, int epoch) {
+    if (_closed || (_roomEpoch[roomId] ?? 0) != epoch) {
+      throw CoreCancelledError();
+    }
+  }
+
+  void _resetRoomPage({bool clearUrl = false}) {
+    final oldReady = _ready;
     evaluate = null;
     _ready = Completer<void>();
     revision.value++;
+    if (oldReady?.isCompleted == false) oldReady!.complete();
+    if (clearUrl) {
+      pageUrl.value = null;
+      _ready = null;
+    }
+  }
+
+  void _resetHostPage({bool clearUrl = false}) {
+    final oldReady = _hostReady;
+    evaluateHost = null;
+    _hostReady = Completer<void>();
+    hostRevision.value++;
+    if (oldReady?.isCompleted == false) oldReady!.complete();
+    if (clearUrl) {
+      hostPageUrl.value = null;
+      _hostReady = null;
+    }
   }
 
   @override
@@ -218,34 +470,67 @@ class XiaohongshuWebSessionService extends GetxService
       required String path,
       Map<String, dynamic>? query,
       dynamic body}) {
-    final roomId = '${query?['roomId'] ?? ''}';
-    final epoch = _roomEpoch[roomId] ?? 0;
+    final parameters = query ?? const <String, dynamic>{};
+    final roomId = XiaohongshuSite.normalizeRoomId(
+        '${parameters['roomId'] ?? ''}');
+    final eligible = roomId != null &&
+        method == 'GET' &&
+        body == null &&
+        isAllowedRoomRequest(path, parameters);
+    final isInteraction =
+        eligible && path == XiaohongshuSite.interactionPath;
+    if (eligible && roomId != null) {
+      if (isInteraction) {
+        _activeRooms.add(roomId);
+      } else {
+        _transientRequests++;
+        _transientRoomRefs.update(roomId, (count) => count + 1,
+            ifAbsent: () => 1);
+      }
+    }
+    final epoch = roomId == null ? 0 : (_roomEpoch[roomId] ?? 0);
+    final sessionEpoch = _roomSessionEpoch;
     final task = _queue.then((_) {
-      if ((_roomEpoch[roomId] ?? 0) != epoch) throw CoreCancelledError();
+      if (_closed ||
+          (roomId != null && (_roomEpoch[roomId] ?? 0) != epoch) ||
+          _roomSessionEpoch != sessionEpoch) throw CoreCancelledError();
       return _request(method, path, query, body);
     });
     _queue = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return task;
+    if (!eligible || isInteraction) return task;
+    return task.whenComplete(() => _releaseTransientReference(roomId!));
+  }
+
+  void _releaseTransientReference(String roomId) {
+    if (_transientRequests > 0) _transientRequests--;
+    final count = _transientRoomRefs[roomId] ?? 0;
+    if (count <= 1) {
+      _transientRoomRefs.remove(roomId);
+    } else {
+      _transientRoomRefs[roomId] = count - 1;
+    }
+    _closeRoomSessionIfUnused().ignore();
+  }
+
+  Future<void> _closeRoomSessionIfUnused() async {
+    if (_activeRooms.isNotEmpty || _transientRequests > 0) return;
+    pageUrl.value = null;
+    evaluate = null;
+    if (_ready?.isCompleted == false) _ready!.complete();
+    _ready = null;
   }
 
   Future<dynamic> _request(String method, String path,
       Map<String, dynamic>? query, dynamic body) async {
     if (_closed) throw CoreCancelledError();
     if (!_platformSupported()) throw CoreError('此设备未提供小红书网页签名能力');
-    const paths = {
-      XiaohongshuSite.roomInfoPath,
-      XiaohongshuSite.statusPath,
-      XiaohongshuSite.interactionPath,
-      XiaohongshuSite.aggregatePath,
-      XiaohongshuSite.stopInfoPath,
-    };
-    if (method != 'GET' || body != null || !paths.contains(path)) {
+    final parameters = query ?? const <String, dynamic>{};
+    if (method != 'GET' || body != null || !isAllowedRoomRequest(path, parameters)) {
       throw CoreError('小红书会话仅允许已确认的只读请求', kind: CoreErrorKind.response);
     }
-    final roomId = XiaohongshuSite.normalizeRoomId('${query?['roomId'] ?? ''}');
+    final roomId = XiaohongshuSite.normalizeRoomId('${parameters['roomId'] ?? ''}');
     if (roomId == null) throw CoreError('小红书房间号无效');
     final url = '${XiaohongshuSite.webBaseUrl}/livestream/$roomId';
-    _activeRooms.add(roomId);
     // Signing covers the request URL; one same-origin page can serve every
     // open room without reloading the browser for each polling tick.
     if (pageUrl.value == null || _ready == null) {
@@ -253,17 +538,20 @@ class XiaohongshuWebSessionService extends GetxService
       _ready = Completer<void>();
       pageUrl.value = url;
     }
+    final sessionEpoch = _roomSessionEpoch;
     for (var attempt = 0; attempt < 2; attempt++) {
       final id = '${++_sequence}';
       final completer = Completer<dynamic>();
       try {
-        await _ready!.future.timeout(requestTimeout);
+        final ready = _ready!;
+        await ready.future.timeout(requestTimeout);
+        if (sessionEpoch != _roomSessionEpoch) throw CoreCancelledError();
         final run = evaluate;
         if (run == null) throw CoreError('此设备无法建立小红书网页会话');
         completer.future.ignore();
         _pending[id] = completer;
         _pendingRooms[id] = roomId;
-        await run(buildRequestScript(id: id, path: path, query: query ?? {}));
+        await run(buildRequestScript(id: id, path: path, query: parameters));
         return await completer.future.timeout(requestTimeout);
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
@@ -287,6 +575,9 @@ class XiaohongshuWebSessionService extends GetxService
       {required String id,
       required String path,
       required Map<String, dynamic> query}) {
+    if (!isAllowedRoomRequest(path, query)) {
+      throw ArgumentError('room request');
+    }
     final payload = jsonEncode({'id': id, 'path': path, 'query': query});
     return '''(async function() {
       const args = $payload;
@@ -309,8 +600,86 @@ class XiaohongshuWebSessionService extends GetxService
         const response = await fetch('https://live-room.xiaohongshu.com' + path,
           {method: 'GET', headers, credentials: 'include'});
         const data = await response.json();
-        send({id: args.id, ok: response.ok && data.success !== false,
-          status: response.status, data});
+        send({id: args.id, ok: response.ok, status: response.status, data});
+      } catch (_) { send({id: args.id, ok: false, status: 0}); }
+    })();''';
+  }
+
+  static bool isAllowedRoomRequest(String path, Map<String, dynamic> query) {
+    const base = {'roomId'};
+    const interaction = {
+      'roomId',
+      'startTimestamp',
+      'size',
+      'needPraise',
+      'needViewer',
+    };
+    final keys = path == XiaohongshuSite.interactionPath
+        ? interaction
+        : path == XiaohongshuSite.roomInfoPath ||
+                path == XiaohongshuSite.statusPath ||
+                path == XiaohongshuSite.aggregatePath ||
+                path == XiaohongshuSite.stopInfoPath
+            ? base
+            : null;
+    if (keys == null || query.keys.any((key) => !keys.contains(key))) return false;
+    final roomId = query['roomId'];
+    if (roomId is! String || XiaohongshuSite.normalizeRoomId(roomId) == null) {
+      return false;
+    }
+    if (path == XiaohongshuSite.interactionPath) {
+      final start = query['startTimestamp'];
+      final size = query['size'];
+      if ((start != null && (start is! num || start < 0)) ||
+          (size != null && (size is! num || size < 1 || size > 100))) {
+        return false;
+      }
+      for (final key in const ['needPraise', 'needViewer']) {
+        if (query.containsKey(key) && query[key] is! bool) return false;
+      }
+    }
+    return true;
+  }
+
+  static String buildHostRequestScript({
+    required String id,
+    required String hostId,
+    String? roomId,
+  }) {
+    final payload = jsonEncode({'id': id, 'hostId': hostId});
+    return '''(async function() {
+      const args = $payload;
+      function send(value) {
+        const message = JSON.stringify(value);
+        if (window.XiaohongshuBridge) window.XiaohongshuBridge.postMessage(message);
+        else if (window.flutter_inappwebview) window.flutter_inappwebview.callHandler('XiaohongshuBridge', message);
+      }
+      try {
+        for (let i = 0; i < 100 && typeof window._webmsxyw !== 'function' &&
+             typeof window.sign !== 'function'; i++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        if (typeof window._webmsxyw !== 'function' &&
+            typeof window.sign !== 'function') {
+          send({id: args.id, ok: false, status: 406}); return;
+        }
+        const path = '/api/sns/web/v1/user/hover_card?' + new URLSearchParams([
+          ['target_user_id', args.hostId],
+          ['image_formats', 'jpg,webp'],
+          ['xsec_source', 'pc_hovercard'],
+          ['xsec_token', '']
+        ]).toString();
+        const headers = typeof window._webmsxyw === 'function'
+          ? window._webmsxyw(path, undefined)
+          : window.sign(path, undefined);
+        if (!headers || typeof headers !== 'object') {
+          send({id: args.id, ok: false, status: 406}); return;
+        }
+        const response = await fetch('https://edith.xiaohongshu.com' + path, {
+          method: 'GET', headers: headers, credentials: 'include', redirect: 'error'
+        });
+        const data = await response.json();
+        send({id: args.id, ok: response.ok, status: response.status, data: data});
       } catch (_) { send({id: args.id, ok: false, status: 0}); }
     })();''';
   }
@@ -318,15 +687,23 @@ class XiaohongshuWebSessionService extends GetxService
   @override
   void onClose() {
     _closed = true;
-    pageUrl.value = null;
-    evaluate = null;
-    if (_ready?.isCompleted == false) _ready!.complete();
-    for (final pending in _pending.values) {
-      if (!pending.isCompleted) pending.completeError(CoreError('小红书会话已关闭'));
+    final site =
+        Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;
+    if (identical(site.requestBridge, this)) site.requestBridge = null;
+    if (identical(site.discoveryRequestBridge, this)) {
+      site.discoveryRequestBridge = null;
     }
-    _pending.clear();
-    _pendingRooms.clear();
-    _activeRooms.clear();
+    _cancelRoomRequests();
+    _cancelHostRequests();
+    pageUrl.value = null;
+    discoveryPageUrl.value = null;
+    evaluate = null;
+    evaluateDiscovery = null;
+    if (_ready?.isCompleted == false) _ready!.complete();
+    evaluateHost = null;
+    hostPageUrl.value = null;
+    if (_hostReady?.isCompleted == false) _hostReady!.complete();
+    if (_discoveryReady?.isCompleted == false) _discoveryReady!.complete();
     discoverySession.close().ignore();
     super.onClose();
   }

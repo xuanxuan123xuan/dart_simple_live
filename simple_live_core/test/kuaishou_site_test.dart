@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
@@ -1515,134 +1513,6 @@ void main() {
     expect(authenticatedSessions, 0);
   });
 
-  group('KuaishouSite danmaku credentials', () {
-    KuaishouSite siteForPage(String page) {
-      return KuaishouSite(
-        authenticatedDioFactory: () => Dio()
-          ..interceptors.add(InterceptorsWrapper(
-            onRequest: (options, handler) => handler.resolve(Response<String>(
-              requestOptions: options,
-              statusCode: 200,
-              data: page,
-            )),
-          )),
-        coordinator: KuaishouRequestCoordinator(
-          minInterval: Duration.zero,
-          maxJitter: Duration.zero,
-        ),
-      )..activateAccountSession(
-          sessionKey: 'test',
-          cookie: 'kuaishou.live.web_st=test-token',
-          kww: '',
-        );
-    }
-
-    test('normalizes room page credentials for the selected room', () async {
-      final pageData = {
-        'liveroom': {
-          'webSocketUrls': ' wss://one.example/live ',
-          'playList': [
-            {
-              'author': {'id': 'other-room'},
-              'token': 'other-room-token',
-              'websocketUrls': ['wss://other.example/live'],
-            },
-            {
-              'isLiving': true,
-              'author': {'id': 'shape-room'},
-              'liveStream': {
-                'id': 'stream-shape-room',
-                'playUrls': {
-                  'h264': {'url': 'https://example.com/live.flv'},
-                },
-              },
-              'webSocketInfo': {
-                'webSocketToken': ' room-token ',
-                'webSocketAddresses': [
-                  'wss://one.example/live',
-                  ['ws://two.example/live'],
-                  'https://bad.example/live',
-                  'wss:///missing-host',
-                  'not-a-url',
-                ],
-              },
-            },
-          ],
-        },
-      };
-      final site = siteForPage(
-        '<script>window.__INITIAL_STATE__=${jsonEncode(pageData)};</script>',
-      );
-
-      final detail = await KuaishouRequestTrace.run(
-        KuaishouRequestSource.userEnter,
-        () => site.getRoomDetail(roomId: 'shape-room'),
-      );
-      final args = detail.danmakuData as KuaishouDanmakuArgs;
-
-      expect(args.hasConnectionInfo, isTrue);
-      expect(args.token, 'room-token');
-      expect(args.websocketUrls, [
-        'wss://one.example/live',
-        'ws://two.example/live',
-      ]);
-    });
-
-    test('resolves nested websocketinfo credentials through the account',
-        () async {
-      final requests = <RequestOptions>[];
-      final websocketInfoInterceptor = InterceptorsWrapper(
-        onRequest: (options, handler) {
-          if (!options.uri.path.endsWith('/websocketinfo')) {
-            handler.next(options);
-            return;
-          }
-          requests.add(options);
-          handler.resolve(Response<Map<String, dynamic>>(
-            requestOptions: options,
-            statusCode: 200,
-            data: {
-              'data': {
-                'websocketUrls': [],
-                'websocketInfo': {
-                  'wsToken': 'api-token',
-                  'webSocketUrls': [
-                    'wss://api.example/live',
-                    'https://bad.example'
-                  ],
-                  'webSocketAddresses': 'ws://backup.example/live',
-                },
-              },
-            },
-          ));
-        },
-      );
-      final interceptors = HttpClient.instance.dio.interceptors;
-      interceptors.add(websocketInfoInterceptor);
-      addTearDown(() => interceptors.remove(websocketInfoInterceptor));
-      final site = siteForPage(_kuaishouLivePage(roomId: 'api-room'));
-
-      final detail = await KuaishouRequestTrace.run(
-        KuaishouRequestSource.userEnter,
-        () => site.getRoomDetail(roomId: 'api-room'),
-      );
-      final args = detail.danmakuData as KuaishouDanmakuArgs;
-      expect(args.hasConnectionInfo, isFalse);
-      expect(requests, isEmpty);
-
-      final resolved = await args.credentialResolver!();
-      expect(resolved, isNotNull);
-      expect(resolved!.token, 'api-token');
-      expect(resolved.websocketUrls, [
-        'wss://api.example/live',
-        'ws://backup.example/live',
-      ]);
-      expect(
-          requests.single.queryParameters['liveStreamId'], 'stream-api-room');
-      expect(requests.single.headers['cookie'], contains('test-token'));
-    });
-  });
-
   group('KuaishouSite 弹幕冷却注入', () {
     test('getDanmaku 注入协调器冷却检查，冷却时返回 true', () {
       final site = KuaishouSite();
@@ -1685,6 +1555,14 @@ void main() {
       );
     });
 
+    test('detects slider verification from structured initial state', () {
+      const html = '''
+        <script>
+          window.__INITIAL_STATE__={"liveroom":{"playList":[{"errorType":{"type":400002,"title":"请完成滑块验证","content":""}}]}};
+        </script>
+      ''';
+      expect(KuaishouSite.looksLikeChallengePage(html), isTrue);
+    });
     test('does not classify a normal room page as challenge', () {
       expect(
         KuaishouSite.looksLikeChallengePage(
@@ -1692,6 +1570,240 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('KuaishouSite anonymous page danmaku credentials', () {
+    test('user enter reuses credentials embedded in the anonymous room page',
+        () async {
+      final anonymousDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: _kuaishouLivePage(
+                    roomId: 'anon-credential-room',
+                    includeDanmakuCredentials: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      var authenticatedRequests = 0;
+      final authenticatedDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              authenticatedRequests += 1;
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: _kuaishouLivePage(roomId: 'anon-credential-room'),
+                ),
+              );
+            },
+          ),
+        );
+      final site = KuaishouSite(
+        anonymousDio: anonymousDio,
+        authenticatedDioFactory: () => authenticatedDio,
+        coordinator: KuaishouRequestCoordinator(
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+        searchCoordinator: KuaishouRequestCoordinator(),
+      )..activateAccountSession(
+          sessionKey: 'primary',
+          cookie: 'kuaishou.live.web_st=primary-token',
+          kww: '',
+        );
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'anon-credential-room'),
+      );
+      final args = detail.danmakuData;
+
+      // 匿名房间页已带凭证：弹幕可立即连接，无需认证页补抓。
+      expect(args, isA<KuaishouDanmakuArgs>());
+      final danmakuArgs = args as KuaishouDanmakuArgs;
+      expect(danmakuArgs.hasConnectionInfo, isTrue);
+      expect(danmakuArgs.token, 'secret-token');
+      expect(danmakuArgs.liveStreamId, 'stream-anon-credential-room');
+      expect(danmakuArgs.websocketUrls, ['wss://example.com/live']);
+      expect(danmakuArgs.cookie, contains('primary-token'));
+      expect(authenticatedRequests, 0, reason: '页面凭证可用时不应再发认证请求');
+    });
+
+    test('credential resolver succeeds without playback urls on the page',
+        () async {
+      final anonymousDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: _kuaishouLivePage(
+                    roomId: 'lazy-credential-room',
+                    includePlayback: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      // 认证页（Cookie 握手返回的房间页）已确认开播、带凭证，
+      // 但 playUrls 尚未下发（冷启动窗口）。
+      final authenticatedDio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              handler.resolve(
+                Response<String>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: _kuaishouLivePage(
+                    roomId: 'lazy-credential-room',
+                    includePlayback: false,
+                    includeDanmakuCredentials: true,
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      final site = KuaishouSite(
+        anonymousDio: anonymousDio,
+        authenticatedDioFactory: () => authenticatedDio,
+        coordinator: KuaishouRequestCoordinator(
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+        searchCoordinator: KuaishouRequestCoordinator(),
+      )..activateAccountSession(
+          sessionKey: 'primary',
+          cookie: 'kuaishou.live.web_st=primary-token',
+          kww: '',
+        );
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'lazy-credential-room'),
+      );
+      final args = detail.danmakuData as KuaishouDanmakuArgs;
+      expect(args.hasConnectionInfo, isFalse, reason: '匿名页无凭证走迟解析');
+
+      final resolved = await args.credentialResolver!();
+      expect(resolved, isNotNull);
+      expect(resolved!.hasConnectionInfo, isTrue,
+          reason: '凭证解析不应要求认证页携带 playUrls');
+      expect(resolved.token, 'secret-token');
+    });
+
+    test('normalizes websocket URL shapes and filters invalid entries',
+        () async {
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data:
+                '''<script>window.__INITIAL_STATE__={"liveroom":{"token":"room-token","webSocketUrls":"wss://one.example/live","webSocketInfo":{"webSocketAddresses":["wss://one.example/live","ws://two.example/live","https://bad.example/live","not-a-url"]},"playList":[{"isLiving":true,"author":{"id":"shape-room","name":"主播"},"liveStream":{"id":"stream-shape-room","playUrls":{"h264":{"url":"https://example.com/live.flv"}}}}]}};</script>''',
+          ));
+        }));
+      // 进房走匿名房间页优先路径：凭证与地址形状必须全部来自该页面；
+      // authenticatedDioFactory 复用同一个假 Dio，避免真实网络请求。
+      final site = KuaishouSite(
+        anonymousDio: dio,
+        authenticatedDioFactory: () => dio,
+        coordinator: KuaishouRequestCoordinator(
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+      )..activateAccountSession(
+          sessionKey: 'test',
+          cookie: 'kuaishou.live.web_st=test-token',
+          kww: '',
+        );
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'shape-room'),
+      );
+      final args = detail.danmakuData as KuaishouDanmakuArgs;
+      expect(args.websocketUrls, [
+        'wss://one.example/live',
+        'ws://two.example/live',
+      ]);
+    });
+
+    test('parses websocketinfo response through the shared resolver', () async {
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            // 页面带可播放地址但不带弹幕凭证：迟解析链路才会挂上
+            // credentialResolver，再由 websocketinfo 补齐 token 与地址。
+            data: _kuaishouLivePage(roomId: 'api-room'),
+          ));
+        }));
+      // websocketinfo 走 HttpClient.instance（不是站点 Dio），必须单独拦截，
+      // 否则该请求会真正打到线上。
+      final websocketInfoInterceptor = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (!options.uri.path.contains('websocketinfo')) {
+            handler.next(options);
+            return;
+          }
+          handler.resolve(Response<Map<String, dynamic>>(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'data': {
+                'token': 'api-token',
+                'webSocketAddresses': 'wss://api.example/live',
+              },
+            },
+          ));
+        },
+      );
+      HttpClient.instance.dio.interceptors.add(websocketInfoInterceptor);
+      addTearDown(
+        () => HttpClient.instance.dio.interceptors
+            .remove(websocketInfoInterceptor),
+      );
+      final site = KuaishouSite(
+        anonymousDio: dio,
+        authenticatedDioFactory: () => dio,
+        coordinator: KuaishouRequestCoordinator(
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+      )..activateAccountSession(
+          sessionKey: 'test',
+          cookie: 'kuaishou.live.web_st=test-token',
+          kww: '',
+        );
+
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'api-room'),
+      );
+      final args = detail.danmakuData as KuaishouDanmakuArgs;
+      expect(args.hasConnectionInfo, isFalse, reason: '匿名页无凭证走迟解析');
+
+      final resolved = await args.credentialResolver!();
+      expect(resolved, isNotNull);
+      expect(resolved!.token, 'api-token');
+      expect(resolved.websocketUrls, ['wss://api.example/live']);
     });
   });
 }

@@ -58,6 +58,15 @@ class XiaohongshuDiscoverySession implements XiaohongshuDiscoveryRequestBridge {
         (query['cursorScore'] as String).isEmpty) {
       return false;
     }
+    if (query['source'] is! num ||
+        query['size'] is! num ||
+        (query['size'] as num) < 1 ||
+        (query['size'] as num) > 100 ||
+        query['preSource'] is! String ||
+        query['extraInfo'] is! String ||
+        query['extra_info'] is! String) {
+      return false;
+    }
     final topRoomIds = query['topRoomIds'];
     if (query.containsKey('topRoomIds') &&
         (topRoomIds is! List || topRoomIds.isNotEmpty)) {

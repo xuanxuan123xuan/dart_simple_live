@@ -44,6 +44,8 @@ class XiaohongshuAccountService extends GetxService {
     cookie = normalized;
     hasCookie.value = cookie.isNotEmpty;
     _applyCookieToSite();
+    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
+        .resetSession();
     if (Get.isRegistered<XiaohongshuWebSessionService>()) {
       await XiaohongshuWebSessionService.instance.cookieChanged(previousCookie);
     }

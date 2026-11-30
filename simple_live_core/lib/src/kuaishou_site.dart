@@ -25,6 +25,29 @@ import 'package:simple_live_core/src/model/live_room_detail.dart';
 import 'package:simple_live_core/src/model/live_room_item.dart';
 import 'package:simple_live_core/src/model/live_search_result.dart';
 
+/// 快手返回了需要用户在网页中完成的滑块验证。
+///
+/// The error lives here so the HarmonyOS port can expose the recovery signal
+/// without widening the shared core error file outside this task's scope.
+class KuaishouVerificationRequiredError extends CoreError {
+  KuaishouVerificationRequiredError({
+    required this.roomId,
+    this.sessionKey,
+    Object? cause,
+  }) : super(
+          '请在快手页面完成滑块验证或安全验证后重试',
+          statusCode: 403,
+          kind: CoreErrorKind.http,
+          cause: cause,
+        );
+
+  final String roomId;
+  final String? sessionKey;
+
+  @override
+  String toString() => message;
+}
+
 /// 快手请求的来源（用于请求观测与后续协调器优先级）。
 enum KuaishouRequestSource {
   /// 用户主动进房（点击房间卡片）
@@ -289,6 +312,32 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         transport.customKww != kww) {
       transport.resetCredential(cookie: credentialCookie, kww: kww);
     }
+    transport.hardBlocked = false;
+    transport.cooldownUntil = null;
+    transport.lastHealthEvent = null;
+    _activeAccountSessionKey = sessionKey;
+    _anonymousMode = false;
+  }
+
+  /// Applies the full Cookie observed after an in-app verification page.
+  ///
+  /// Portable credentials intentionally omit device-scoped fields. Keep those
+  /// fields in the active transport only so the just-verified browser session
+  /// can be reused without persisting them as account credentials.
+  void restoreVerifiedAccountSession({
+    required String sessionKey,
+    required String cookie,
+    required String kww,
+  }) {
+    final transport = _transportFor(sessionKey);
+    final credentialCookie = sanitizeKuaishouCredentialCookie(cookie);
+    if (transport.customCookie != credentialCookie ||
+        transport.customKww != kww) {
+      transport.resetCredential(cookie: credentialCookie, kww: kww);
+    }
+    final values = _parseCookieHeader(cookie);
+    transport.cookieObj = values;
+    transport.cookie = _formatCookieHeader(values);
     transport.hardBlocked = false;
     transport.cooldownUntil = null;
     transport.lastHealthEvent = null;
@@ -764,6 +813,11 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       categoryId: gameInfo["id"]?.toString(),
       categoryName: gameInfo["name"]?.toString(),
     );
+    _storeAnonymousRoomSnapshot(roomId, detail);
+  }
+
+  /// 按现有 TTL / 容量 / 去重规则写入一条游客房间快照。
+  void _storeAnonymousRoomSnapshot(String roomId, LiveRoomDetail detail) {
     final now = _now();
     _anonymousRoomSnapshots.removeWhere(
       (_, snapshot) => !snapshot.expiresAt.isAfter(now),
@@ -779,6 +833,46 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     _anonymousRoomSnapshots[roomId] = _KuaishouAnonymousRoomSnapshot(
       detail,
       now.add(_anonymousRoomSnapshotTtl),
+    );
+  }
+
+  /// 把匿名房间页（状态或播放意图）解析出的 live 详情回填为游客快照。
+  ///
+  /// 关注刷新等状态请求解析出的详情若带可播放 URL，此前会被直接丢弃；
+  /// 回填后随后的进房可以直接复用这份游客播放地址。只有 live 且带
+  /// 可播放 URL 的详情才会写入；roomId 为空则跳过。
+  void _rememberAnonymousDetailSnapshot(LiveRoomDetail detail) {
+    if (detail.resolvedLiveStatus != LiveStatusState.live) return;
+    if (extractPlayableUrls(detail.data).isEmpty) return;
+    final roomId = detail.roomId.trim();
+    if (roomId.isEmpty) return;
+    _storeAnonymousRoomSnapshot(roomId, _anonymousSnapshotDetailOf(detail));
+  }
+
+  /// 快照保存无弹幕凭证版本：页面凭证随原始详情返回给调用方，快照仅
+  /// 承载房间元数据与游客播放地址（与列表快照语义一致）。
+  static LiveRoomDetail _anonymousSnapshotDetailOf(LiveRoomDetail detail) {
+    return LiveRoomDetail(
+      roomId: detail.roomId,
+      title: detail.title,
+      cover: detail.cover,
+      userName: detail.userName,
+      userAvatar: detail.userAvatar,
+      online: detail.online,
+      introduction: detail.introduction,
+      notice: detail.notice,
+      status: detail.status,
+      liveStatusState: detail.liveStatusState,
+      data: detail.data,
+      danmakuData: null,
+      url: detail.url,
+      isRecord: detail.isRecord,
+      showTime: detail.showTime,
+      categoryId: detail.categoryId,
+      categoryName: detail.categoryName,
+      categoryParentId: detail.categoryParentId,
+      categoryParentName: detail.categoryParentName,
+      categoryPic: detail.categoryPic,
     );
   }
 
@@ -1653,6 +1747,32 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       searchCoordinator.cancelScope('kuaishou:search');
     }
     final firstTransport = _anonymousMode ? null : _preferredCookieTransport();
+
+    // Playback is public whenever Kuaishou exposes a visitor URL. Probe that
+    // path first even for logged-in users: an authenticated room page can
+    // confirm "live" before it has populated playUrls, which would otherwise
+    // hide a usable anonymous stream behind playback_missing.
+    if (firstTransport != null &&
+        (source == KuaishouRequestSource.userEnter ||
+            source == KuaishouRequestSource.multiRoom)) {
+      try {
+        return await _getAnonymousPlaybackRoomDetail(
+          roomId,
+          source: source,
+          danmakuTransport: firstTransport,
+        );
+      } on KuaishouCooldownError {
+        rethrow;
+      } on KuaishouRequestCanceledError {
+        rethrow;
+      } catch (error) {
+        CoreLog.i(
+          '[ks-request] anonymous playback fallback room=${_maskRoomId(roomId)} '
+          'source=${source.name} error=$error',
+        );
+      }
+    }
+
     if (firstTransport == null) {
       return _getAnonymousPlaybackRoomDetail(roomId, source: source);
     }
@@ -1726,32 +1846,273 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
   Future<LiveRoomDetail> _getAnonymousPlaybackRoomDetail(
     String roomId, {
     required KuaishouRequestSource source,
+    _KuaishouAccountTransport? danmakuTransport,
   }) async {
-    if (!KuaishouRequestTrace.forceNetwork) {
+    final maskedRoom = _maskRoomId(roomId);
+    // playbackRecovery / roomStatusPolling / danmakuCredential 需要
+    // 新鲜响应（roomDetailCacheTtlForSource 返回 null 的来源）：既不读
+    // 游客快照，也不读播放缓存，播放恢复不能拿旧地址糊弄。
+    final skipCache = roomDetailCacheTtlForSource(source) == null;
+    if (!KuaishouRequestTrace.forceNetwork && !skipCache) {
       final snapshot = _readAnonymousRoomSnapshot(roomId);
-      if (snapshot != null) return snapshot;
+      if (snapshot != null) {
+        _logAnonymousRoomDetail(
+          room: maskedRoom,
+          source: source,
+          detail: snapshot,
+          cache: 'hit',
+          retry: 0,
+          reason: 'snapshot',
+        );
+        return _addLazyDanmakuCredentials(snapshot, danmakuTransport);
+      }
     }
 
-    try {
-      final detail = await _getAnonymousRoomDetail(roomId, source: source);
-      if (extractPlayableUrls(detail.data).isNotEmpty ||
-          detail.resolvedLiveStatus == LiveStatusState.offline) {
-        return detail;
-      }
-    } on _KuaishouChallengePageException catch (error) {
-      throw CoreError(
-        '快手返回安全验证页面，请稍后重试',
-        statusCode: 403,
-        kind: CoreErrorKind.http,
-        cause: error,
+    final bypassPlaybackCache = skipCache || KuaishouRequestTrace.forceNetwork;
+    String firstCacheState;
+    if (bypassPlaybackCache) {
+      firstCacheState = 'bypass';
+    } else if (coordinator.logicalCachedValue<LiveRoomDetail>(
+          'anonymous_playback_detail:$roomId',
+        ) !=
+        null) {
+      firstCacheState = 'hit';
+    } else {
+      firstCacheState = 'miss';
+    }
+
+    final detail = await _fetchAnonymousPlaybackDetailAttempt(
+      roomId: roomId,
+      source: source,
+      danmakuTransport: danmakuTransport,
+      room: maskedRoom,
+      cache: firstCacheState,
+      retry: 0,
+    );
+    if (detail != null && _isUsableAnonymousPlaybackDetail(detail)) {
+      _logAnonymousRoomDetail(
+        room: maskedRoom,
+        source: source,
+        detail: detail,
+        cache: firstCacheState,
+        retry: 0,
+        reason: 'ok',
       );
-    } on CoreError catch (error) {
-      if (error.kind != CoreErrorKind.response) rethrow;
+      return _addLazyDanmakuCredentials(detail, danmakuTransport);
+    }
+
+    // 首次详情为 live 且无可播放地址（快手冷启动窗口：房间页已确认
+    // 开播但游客地址尚未下发）：用 bypassCache 受控重试一次，不递归、
+    // 不加定时器。unknown 状态与解析失败不重试，保持原有失败语义；
+    // 挑战页、冷却、取消、超时等异常在 _fetchAnonymousPlaybackDetailAttempt
+    // 内原样上抛，同样不触发重试。
+    if (detail?.resolvedLiveStatus == LiveStatusState.live) {
+      _logAnonymousRoomDetail(
+        room: maskedRoom,
+        source: source,
+        detail: detail,
+        cache: firstCacheState,
+        retry: 0,
+        reason: 'playback_missing',
+      );
+      final retried = await KuaishouRequestTrace.run(
+        source,
+        () => _fetchAnonymousPlaybackDetailAttempt(
+          roomId: roomId,
+          source: source,
+          danmakuTransport: danmakuTransport,
+          room: maskedRoom,
+          cache: 'bypass',
+          retry: 1,
+          bypassCache: true,
+        ),
+        scopeId: KuaishouRequestTrace.scopeId,
+        forceNetwork: KuaishouRequestTrace.forceNetwork,
+      );
+      if (retried != null && _isUsableAnonymousPlaybackDetail(retried)) {
+        _logAnonymousRoomDetail(
+          room: maskedRoom,
+          source: source,
+          detail: retried,
+          cache: 'bypass',
+          retry: 1,
+          reason: 'ok',
+        );
+        return _addLazyDanmakuCredentials(retried, danmakuTransport);
+      }
+      if (retried != null) {
+        _logAnonymousRoomDetail(
+          room: maskedRoom,
+          source: source,
+          detail: retried,
+          cache: 'bypass',
+          retry: 1,
+          reason: 'playback_missing',
+        );
+      }
     }
 
     throw CoreError(
       '该快手直播间暂未提供游客播放地址，可登录后重试',
       kind: CoreErrorKind.response,
+    );
+  }
+
+  /// 播放意图的单次匿名详情请求，统一处理挑战页与错误分类转换。
+  ///
+  /// 返回 null 表示 response 类 CoreError（如匿名页解析失败），调用方
+  /// 按"游客播放地址缺失"兜底；其余异常（冷却、取消、超时、网络错误）
+  /// 原样上抛，不触发受控重试。
+  Future<LiveRoomDetail?> _fetchAnonymousPlaybackDetailAttempt({
+    required String roomId,
+    required KuaishouRequestSource source,
+    required _KuaishouAccountTransport? danmakuTransport,
+    required String room,
+    required String cache,
+    required int retry,
+    bool bypassCache = false,
+  }) async {
+    try {
+      return await _getAnonymousRoomDetail(
+        roomId,
+        source: source,
+        danmakuTransport: danmakuTransport,
+        requirePlayback: true,
+        bypassCache: bypassCache,
+      );
+    } on _KuaishouChallengePageException catch (error) {
+      _logAnonymousRoomDetail(
+        room: room,
+        source: source,
+        cache: cache,
+        retry: retry,
+        reason: 'challenge',
+      );
+      throw KuaishouVerificationRequiredError(
+        roomId: roomId,
+        cause: error,
+      );
+    } on CoreError catch (error) {
+      if (error.kind != CoreErrorKind.response) {
+        _logAnonymousRoomDetail(
+          room: room,
+          source: source,
+          cache: cache,
+          retry: retry,
+          reason: 'error',
+        );
+        rethrow;
+      }
+      _logAnonymousRoomDetail(
+        room: room,
+        source: source,
+        cache: cache,
+        retry: retry,
+        reason: 'parse_failed',
+      );
+      return null;
+    } on Object catch (error) {
+      _logAnonymousRoomDetail(
+        room: room,
+        source: source,
+        cache: cache,
+        retry: retry,
+        reason: 'error:${error.runtimeType}',
+      );
+      rethrow;
+    }
+  }
+
+  /// 播放意图下可用的匿名详情：带可播放 URL，或明确下播。
+  static bool _isUsableAnonymousPlaybackDetail(LiveRoomDetail detail) =>
+      extractPlayableUrls(detail.data).isNotEmpty ||
+      detail.resolvedLiveStatus == LiveStatusState.offline;
+
+  /// 匿名房间详情路径的脱敏日志：仅输出掩码房间号、来源、状态、是否
+  /// 有可播放地址与缓存/重试信息；严禁输出 URL、Cookie、Token、DID。
+  void _logAnonymousRoomDetail({
+    required String room,
+    required KuaishouRequestSource source,
+    LiveRoomDetail? detail,
+    required String cache,
+    required int retry,
+    required String reason,
+  }) {
+    CoreLog.i(
+      '[ks-request] endpoint=anonymous_room_detail room=$room '
+      'source=${source.name} '
+      'status=${detail?.resolvedLiveStatus.name ?? 'unknown'} '
+      'playable=${detail != null && extractPlayableUrls(detail.data).isNotEmpty} '
+      'cache=$cache retry=$retry reason=$reason',
+    );
+  }
+
+  LiveRoomDetail _addLazyDanmakuCredentials(
+    LiveRoomDetail detail,
+    _KuaishouAccountTransport? transport,
+  ) {
+    if (transport == null ||
+        detail.resolvedLiveStatus != LiveStatusState.live ||
+        extractPlayableUrls(detail.data).isEmpty) {
+      return detail;
+    }
+
+    // 匿名房间页可能已带出弹幕凭证（与上游同源：__INITIAL_STATE__ 的
+    // liveroom.token / websocketUrls / liveStream.id）。有凭证就直接用，
+    // 弹幕启动时立即连接，不再依赖迟解析链路；凭证失效导致 WS 连接
+    // 最终失败时，resolver 仍可强制刷新重建。
+    final pageArgs = detail.danmakuData;
+    if (pageArgs is KuaishouDanmakuArgs && pageArgs.hasConnectionInfo) {
+      if (pageArgs.cookie.isNotEmpty) {
+        return detail;
+      }
+      return _withDanmakuData(
+        detail,
+        pageArgs.copyWith(cookie: _currentCookieHeaderFor(transport)),
+      );
+    }
+
+    late final KuaishouDanmakuArgs args;
+    args = KuaishouDanmakuArgs(
+      roomId: detail.roomId,
+      // The anonymous playback response is deliberately kept credential-free.
+      // Resolve the authenticated stream id/token only when danmaku starts.
+      liveStreamId: '',
+      token: '',
+      websocketUrls: const [],
+      pageId: _generatePageId(),
+      cookie: _currentCookieHeaderFor(transport),
+      userAgent: userAgent,
+      credentialResolver: () =>
+          _resolveDanmakuCredentials(args, transport, forceFresh: true),
+    );
+    return _withDanmakuData(detail, args);
+  }
+
+  LiveRoomDetail _withDanmakuData(
+    LiveRoomDetail detail,
+    KuaishouDanmakuArgs args,
+  ) {
+    return LiveRoomDetail(
+      roomId: detail.roomId,
+      title: detail.title,
+      cover: detail.cover,
+      userName: detail.userName,
+      userAvatar: detail.userAvatar,
+      online: detail.online,
+      introduction: detail.introduction,
+      notice: detail.notice,
+      status: detail.status,
+      liveStatusState: detail.liveStatusState,
+      data: detail.data,
+      danmakuData: args,
+      url: detail.url,
+      isRecord: detail.isRecord,
+      showTime: detail.showTime,
+      categoryId: detail.categoryId,
+      categoryName: detail.categoryName,
+      categoryParentId: detail.categoryParentId,
+      categoryPic: detail.categoryPic,
     );
   }
 
@@ -1841,6 +2202,32 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     }
   }
 
+  /// 播放意图的匿名详情缓存策略。
+  ///
+  /// - live 且带可播放 URL：60s（沿用 anonymousStatusCacheTtl 时长）；
+  /// - offline：3min；
+  /// - live 无可播放 URL 与 unknown：返回 null，不入播放缓存——这类
+  ///   结果不能堵住随后的进房请求；
+  /// - playbackRecovery / roomStatusPolling / danmakuCredential（
+  ///   roomDetailCacheTtlForSource 返回 null 的来源）：整体不缓存，
+  ///   播放恢复需要新鲜响应，但 pending 合并（single-flight）仍生效。
+  static Duration? anonymousPlaybackCacheTtlForSource(
+    KuaishouRequestSource source,
+    LiveRoomDetail detail,
+  ) {
+    if (roomDetailCacheTtlForSource(source) == null) return null;
+    switch (detail.resolvedLiveStatus) {
+      case LiveStatusState.live:
+        return extractPlayableUrls(detail.data).isNotEmpty
+            ? anonymousStatusCacheTtl(LiveStatusState.live)
+            : null;
+      case LiveStatusState.offline:
+        return anonymousStatusCacheTtl(LiveStatusState.offline);
+      case LiveStatusState.unknown:
+        return null;
+    }
+  }
+
   /// 把请求来源映射为协调器优先级。
   KuaishouRequestPriority _priorityForSource(KuaishouRequestSource source) {
     switch (source) {
@@ -1871,7 +2258,12 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     final stopwatch = Stopwatch()..start();
     activeDetailRequests += 1;
     final source = KuaishouRequestTrace.current;
-    final requirePlayback = source != KuaishouRequestSource.followStatus;
+    // 弹幕凭证解析只需要 liveStreamId/token，不消费播放地址：强制要求
+    // playUrls 会让"认证页已确认开播但地址尚未下发"的冷启动窗口必然
+    // 失败（该来源也不在 allowPlaybackRetry 白名单内），是"有 Cookie 却
+    // 连不上弹幕"的主要成因之一。播放地址由匿名路径独立提供。
+    final requirePlayback = source != KuaishouRequestSource.followStatus &&
+        source != KuaishouRequestSource.danmakuCredential;
     final allowPlaybackRetry = source == KuaishouRequestSource.userEnter ||
         source == KuaishouRequestSource.manual ||
         source == KuaishouRequestSource.multiRoom ||
@@ -2099,6 +2491,13 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       );
       _ensureCurrentSession(transport, sessionEpoch);
       _throwIfExplicitRateLimit(resultText);
+      // A verification page can still contain a syntactically valid
+      // __INITIAL_STATE__. Check the semantic error payload before parsing it
+      // as an empty/offline room, otherwise the caller cannot offer an
+      // in-app slider flow.
+      if (looksLikeChallengePage(resultText)) {
+        throw const _KuaishouChallengePageException();
+      }
       if (authenticated && looksLikeCredentialInvalidPage(resultText)) {
         throw const _KuaishouCredentialInvalidException();
       }
@@ -2108,9 +2507,6 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         roomId,
         transport: transport,
       );
-      if (detail == null && looksLikeChallengePage(resultText)) {
-        throw const _KuaishouChallengePageException();
-      }
       if (detail != null) {
         _recordEndpointSuccess('room_page', transport, sessionEpoch);
       }
@@ -2128,6 +2524,16 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
           'reason=stale_session ms=${stopwatch.elapsedMilliseconds}',
         );
         return null;
+      }
+      // 冷却/探针拒绝必须原样上抛：吞掉会让调用方把它误判为解析失败，
+      // 弹幕凭证重试因此白白消耗预算（KuaishouDanmaku 靠这个错误类型
+      // 区分"被治理层拒绝"与"真实解析失败"）。
+      if (e is KuaishouCooldownError) {
+        CoreLog.i(
+          '[ks-request] drop endpoint=room_page room=$maskedRoom '
+          'reason=cooldown ms=${stopwatch.elapsedMilliseconds}',
+        );
+        rethrow;
       }
       final isChallengePage = e is _KuaishouChallengePageException;
       final isCredentialInvalid = e is _KuaishouCredentialInvalidException;
@@ -2188,7 +2594,37 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
   }
 
   static bool looksLikeChallengePage(String html) {
-    if (html.contains('window.__INITIAL_STATE__')) {
+    final initialState = RegExp(
+      r"window\.__INITIAL_STATE__\s*=\s*(.*?);",
+      multiLine: false,
+    ).firstMatch(html)?.group(1);
+    if (initialState != null) {
+      try {
+        final decoded =
+            jsonDecode(initialState.replaceAll('undefined', 'null'));
+        final liveroom = decoded is Map ? decoded['liveroom'] : null;
+        final playList = liveroom is Map ? liveroom['playList'] : null;
+        final errorType =
+            playList is List && playList.isNotEmpty && playList.first is Map
+                ? (playList.first as Map)['errorType']
+                : null;
+        if (errorType is Map) {
+          final type = errorType['type'];
+          final text = '${errorType['title'] ?? ''} '
+              '${errorType['content'] ?? ''}';
+          if (type == 400002 ||
+              text.contains('滑块验证') ||
+              text.contains('安全验证') ||
+              text.toLowerCase().contains('captcha')) {
+            return true;
+          }
+        }
+      } catch (_) {
+        // Fall through to the plain-text markers below.
+      }
+      // Normal room pages may include captcha-related JavaScript bundles. Once
+      // structured state is present without a verification error, those strings
+      // are not evidence of a challenge.
       return false;
     }
     final lower = html.toLowerCase();
@@ -2389,6 +2825,23 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       final liveStreamId = liveStream["id"]?.toString().trim() ?? '';
       final playUrls = liveStream["playUrls"] ?? selected["playUrls"];
 
+      final websocketUrls = _extractWebsocketUrls(<dynamic>[
+        liveroom,
+        selected,
+      ]);
+      var danmakuToken = liveroom["token"]?.toString().trim() ?? '';
+      if (danmakuToken.isEmpty) {
+        danmakuToken = _extractDanmakuToken(<dynamic>[liveroom, selected]);
+      }
+      if (danmakuToken.isEmpty || websocketUrls.isEmpty) {
+        CoreLog.i(
+          '[ks-danmaku] room_page empty room=${_maskRoomId(roomId)} '
+          'token=${danmakuToken.isNotEmpty} urls=${websocketUrls.length} '
+          'rateLimit=${looksLikeExplicitRateLimitText(resultText)} '
+          'challenge=${looksLikeChallengePage(resultText)}',
+        );
+      }
+
       var cover = liveStream["poster"]?.toString() ??
           selected["poster"]?.toString() ??
           '';
@@ -2398,34 +2851,23 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
 
       KuaishouDanmakuArgs? danmakuArgs;
       if (allowDanmaku && transport != null) {
-        // Other entries in playList can carry credentials for different rooms.
-        final credentials = _parseDanmakuCredentials([
-          Map.of(liveroom)..remove("playList"),
-          selected,
-        ]);
-        if (credentials.token.isEmpty || credentials.websocketUrls.isEmpty) {
-          CoreLog.i(
-            '[ks-danmaku] room_page empty room=${_maskRoomId(roomId)} '
-            'token=${credentials.token.isNotEmpty} '
-            'urls=${credentials.websocketUrls.length} '
-            'rateLimit=${looksLikeExplicitRateLimitText(resultText)} '
-            'challenge=${looksLikeChallengePage(resultText)}',
-          );
-        }
         late final KuaishouDanmakuArgs resolvedArgs;
         resolvedArgs = KuaishouDanmakuArgs(
           roomId: resolvedRoomId,
           liveStreamId: liveStreamId,
-          token: credentials.token,
-          websocketUrls: credentials.websocketUrls,
+          token: danmakuToken,
+          websocketUrls: websocketUrls,
           pageId: _generatePageId(),
           expTag: liveStream["expTag"]?.toString() ?? '',
           attach: selected["expTag"]?.toString() ?? '',
           cookie: _currentCookieHeaderFor(transport),
           userAgent: userAgent,
+          // resolver 被调用时（凭证缺失的 start、或 WS 连接最终失败后的
+          // 兜底刷新），都应重新抓取认证页面而不是复用当前 args。
           credentialResolver: () => _resolveDanmakuCredentials(
             resolvedArgs,
             transport,
+            forceFresh: true,
           ),
         );
         danmakuArgs = resolvedArgs;
@@ -2459,50 +2901,84 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     }
   }
 
-  static _KuaishouWebsocketInfo _parseDanmakuCredentials(
-    Iterable<Map> roots,
-  ) {
-    const urlKeys = {'websocketurls', 'websocketaddresses', 'websocketinfo'};
-    const tokenKeys = {'token', 'websockettoken', 'wstoken'};
-    final urls = <String>{};
-    var token = '';
-
-    void visit(Object? value, {bool inUrlField = false}) {
-      if (value is String && inUrlField) {
+  /// Extract websocket endpoints from the different payload shapes returned
+  /// by the room page and websocketinfo endpoint.  The API has used all of
+  /// these spellings over time, sometimes nested under websocketInfo.
+  static List<String> _extractWebsocketUrls(Iterable<dynamic> roots) {
+    final urls = <String>[];
+    final seen = <String>{};
+    final visited = <Object>{};
+    const keys = {
+      'websocketurls',
+      'websocketaddresses',
+      'websocketinfo',
+    };
+    void add(dynamic value) {
+      if (value is String) {
         final candidate = value.trim();
         final uri = Uri.tryParse(candidate);
         if (uri != null &&
-            (uri.scheme == 'ws' || uri.scheme == 'wss') &&
-            uri.host.isNotEmpty) {
+            (uri.scheme.toLowerCase() == 'ws' ||
+                uri.scheme.toLowerCase() == 'wss') &&
+            uri.host.isNotEmpty &&
+            seen.add(candidate)) {
           urls.add(candidate);
         }
-      } else if (value is List) {
+        return;
+      }
+      if (value is Iterable) {
         for (final item in value) {
-          visit(item, inUrlField: inUrlField);
+          add(item);
         }
-      } else if (value is Map) {
-        // Prefer a token on this object before looking in nested objects.
-        if (token.isEmpty) {
-          for (final entry in value.entries) {
-            final candidate = entry.value;
-            if (tokenKeys.contains(entry.key.toString().toLowerCase()) &&
-                (candidate is String || candidate is num)) {
-              token = candidate.toString().trim();
-              if (token.isNotEmpty) break;
-            }
-          }
-        }
-        for (final entry in value.entries) {
-          final key = entry.key.toString().toLowerCase();
-          visit(entry.value, inUrlField: urlKeys.contains(key));
+        return;
+      }
+      if (value is! Map || !visited.add(value)) return;
+      for (final entry in value.entries) {
+        final key = entry.key.toString().toLowerCase();
+        if (keys.contains(key)) {
+          add(entry.value);
+        } else if (entry.value is Map || entry.value is Iterable) {
+          add(entry.value);
         }
       }
     }
 
     for (final root in roots) {
-      visit(root);
+      add(root);
     }
-    return _KuaishouWebsocketInfo(token: token, websocketUrls: urls.toList());
+    return urls;
+  }
+
+  static String _extractDanmakuToken(Iterable<dynamic> roots) {
+    final visited = <Object>{};
+    const keys = {'token', 'websockettoken', 'wstoken'};
+    String? found;
+    void walk(dynamic value) {
+      if (found != null) return;
+      if (value is String) return;
+      if (value is Iterable) {
+        for (final item in value) {
+          walk(item);
+        }
+        return;
+      }
+      if (value is! Map || !visited.add(value)) return;
+      for (final entry in value.entries) {
+        final key = entry.key.toString().toLowerCase();
+        if (keys.contains(key) &&
+            entry.value is String &&
+            entry.value.toString().trim().isNotEmpty) {
+          found = entry.value.toString().trim();
+          return;
+        }
+        if (entry.value is Map || entry.value is Iterable) walk(entry.value);
+      }
+    }
+
+    for (final root in roots) {
+      walk(root);
+    }
+    return found ?? '';
   }
 
   Future<_KuaishouWebsocketInfo> _getWebsocketInfoWithRetry({
@@ -2515,21 +2991,26 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       liveStreamId: liveStreamId,
       transport: transport,
     ).timeout(
-      const Duration(seconds: 2),
+      // 协调器串行队列（最小间隔+抖动+排队）本身就可能占用 1s 以上，
+      // 2s 会把正常请求也掐掉；协调器内层已有 5s 超时，这里只兜底。
+      const Duration(seconds: 6),
       onTimeout: _KuaishouWebsocketInfo.empty,
     );
   }
 
   Future<KuaishouDanmakuArgs?> _resolveDanmakuCredentials(
     KuaishouDanmakuArgs initial,
-    _KuaishouAccountTransport transport,
-  ) async {
+    _KuaishouAccountTransport transport, {
+    bool forceFresh = false,
+  }) async {
     var args = initial;
-    if (args.hasConnectionInfo) {
+    if (args.hasConnectionInfo && !forceFresh) {
       return args;
     }
 
-    if (args.liveStreamId.isEmpty) {
+    // forceFresh：WS 连接最终失败后的凭证刷新。初始凭证虽完整，但可能
+    // 已失效（token 过期/会话不匹配/推流重启），必须重新抓认证房间页。
+    if (forceFresh || args.liveStreamId.isEmpty) {
       LiveRoomDetail? freshDetail;
       try {
         freshDetail = await KuaishouRequestTrace.run(
@@ -2540,7 +3021,9 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
             transport: transport,
             requireLive: true,
           ),
-        ).timeout(const Duration(seconds: 4));
+          // 协调器队列 + Cookie 握手 + 房间页串行执行，4s 在队列繁忙时
+          // 必然超时；放宽到 10s（内层各请求仍有独立 5s 超时）。
+        ).timeout(const Duration(seconds: 10));
       } on TimeoutException {
         return null;
       }
@@ -2578,49 +3061,13 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     return getAnonymousLiveStatusState(roomId: roomId);
   }
 
-  /// Follow-list entry point. Prefer the authenticated detail chain when an
-  /// account is available; Kuaishou's anonymous room page can be a rate-limit
-  /// shell whose `isLiving=false` is not real offline evidence.
+  /// Follow-list status is always read from the anonymous public page. A
+  /// Cookie is reserved for danmaku credentials and must not turn a transient
+  /// authenticated room-page failure into a false offline state.
   Future<LiveStatusState> getFollowLiveStatusState({
     required String roomId,
-  }) {
-    final transport = _anonymousMode ? null : _preferredCookieTransport();
-    if (transport == null) {
-      return getAnonymousLiveStatusState(roomId: roomId);
-    }
-
-    return coordinator.coalesce(
-      key: '${transport.cacheNamespace}:follow_live_status:$roomId',
-      cacheTtlForValue: anonymousStatusCacheTtl,
-      bypassCache: KuaishouRequestTrace.forceNetwork,
-      task: () => KuaishouRequestTrace.run(
-        KuaishouRequestSource.followStatus,
-        () async {
-          try {
-            final detail = await _getRoomDetailForTransport(
-              roomId,
-              source: KuaishouRequestSource.followStatus,
-              transport: transport,
-            );
-            return detail.resolvedLiveStatus;
-          } on KuaishouCooldownError {
-            rethrow;
-          } on CoreError catch (error) {
-            if (error.statusCode == 401 ||
-                error.statusCode == 403 ||
-                error.statusCode == 429) {
-              rethrow;
-            }
-            return getAnonymousLiveStatusState(roomId: roomId);
-          } catch (_) {
-            return getAnonymousLiveStatusState(roomId: roomId);
-          }
-        },
-        scopeId: KuaishouRequestTrace.scopeId,
-        forceNetwork: KuaishouRequestTrace.forceNetwork,
-      ),
-    );
-  }
+  }) =>
+      getAnonymousLiveStatusState(roomId: roomId);
 
   /// Anonymous public-page status path. Follow refresh only uses this when no
   /// authenticated account is available or authenticated parsing has a normal
@@ -2642,10 +3089,8 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
             );
             return detail.resolvedLiveStatus;
           } on _KuaishouChallengePageException catch (e) {
-            throw CoreError(
-              '快手返回安全验证页面，请稍后重试',
-              statusCode: 403,
-              kind: CoreErrorKind.http,
+            throw KuaishouVerificationRequiredError(
+              roomId: roomId,
               cause: e,
             );
           } catch (_) {
@@ -2658,15 +3103,37 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     );
   }
 
+  /// 匿名公共房间页详情。
+  ///
+  /// [requirePlayback] 区分两种消费语义：
+  /// - 状态意图（关注刷新等只关心直播状态）：允许 "live 无播放地址"
+  ///   的合法状态结果进入 `anonymous_public_detail` 状态缓存，TTL 沿用
+  ///   anonymousStatusCacheTtl（live 60s / offline 3min / unknown 30s）；
+  /// - 播放意图（进房 / 播放恢复）：使用独立的
+  ///   `anonymous_playback_detail` 逻辑缓存键，只有 "live 且带可播放
+  ///   URL" 或 "offline" 的结果才入缓存，"live 无 URL" 的结果不得写入
+  ///   播放缓存，避免堵住随后的进房请求。
+  /// 两种意图共用 `http:anonymous_public_detail` 物理请求键，
+  /// single-flight 去重对跨意图的并发请求仍然生效。
   Future<LiveRoomDetail> _getAnonymousRoomDetail(
     String roomId, {
     required KuaishouRequestSource source,
+    _KuaishouAccountTransport? danmakuTransport,
+    bool requirePlayback = false,
+    bool bypassCache = false,
   }) {
+    final cacheKey = requirePlayback
+        ? 'anonymous_playback_detail:$roomId'
+        : 'anonymous_public_detail:$roomId';
+    final skipPlaybackCache =
+        requirePlayback && roomDetailCacheTtlForSource(source) == null;
     return coordinator.coalesce(
-      key: 'anonymous_public_detail:$roomId',
-      cacheTtlForValue: (detail) =>
-          anonymousStatusCacheTtl(detail.resolvedLiveStatus),
-      bypassCache: KuaishouRequestTrace.forceNetwork,
+      key: cacheKey,
+      cacheTtlForValue: requirePlayback
+          ? (detail) => anonymousPlaybackCacheTtlForSource(source, detail)
+          : (detail) => anonymousStatusCacheTtl(detail.resolvedLiveStatus),
+      bypassCache:
+          bypassCache || KuaishouRequestTrace.forceNetwork || skipPlaybackCache,
       task: () async {
         final url = KuaishouLiveLink.publicRoomUrl(roomId);
         final response = await coordinator.schedule<Response<String>>(
@@ -2693,7 +3160,10 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         final detail = await _parseRoomDetail(
           html,
           roomId,
-          allowDanmaku: false,
+          // 登录用户的匿名播放路径：房间页里已带出的弹幕凭证（若有）
+          // 直接随详情返回，弹幕可立即连接；transport 为空（纯状态
+          // 轮询）时保持无凭证行为。
+          transport: danmakuTransport,
         );
         if (detail == null) {
           throw CoreError(
@@ -2702,6 +3172,9 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
             kind: CoreErrorKind.response,
           );
         }
+        // 状态/播放意图解析出的 live 可播放详情回填游客快照，供随后
+        // 的进房复用；无 URL 或非 live 的详情由各意图自行处理。
+        _rememberAnonymousDetailSnapshot(detail);
         return detail;
       },
     );
@@ -2907,6 +3380,14 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         );
         return null;
       }
+      // 同 room_page：冷却/探针拒绝原样上抛，供弹幕层识别并暂停预算消耗。
+      if (e is KuaishouCooldownError) {
+        CoreLog.i(
+          '[ks-request] drop endpoint=cookie_handshake room=$maskedRoom '
+          'reason=cooldown ms=${stopwatch.elapsedMilliseconds}',
+        );
+        rethrow;
+      }
       final isChallengePage = e is _KuaishouChallengePageException;
       final isCredentialInvalid = e is _KuaishouCredentialInvalidException;
       final statusCode = isCredentialInvalid
@@ -2938,8 +3419,15 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
           statusCode == 401 ||
           statusCode == 403 ||
           statusCode == 429) {
+        if (isChallengePage) {
+          throw KuaishouVerificationRequiredError(
+            roomId: roomId,
+            sessionKey: transport.sessionKey,
+            cause: e,
+          );
+        }
         throw CoreError(
-          isChallengePage ? '快手返回安全验证页面，请稍后重试' : '快手 Cookie 握手被服务端拒绝',
+          '快手 Cookie 握手被服务端拒绝',
           statusCode: statusCode,
           kind: CoreErrorKind.http,
           cause: e,
@@ -3014,21 +3502,29 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         );
         return _KuaishouWebsocketInfo.empty();
       }
-      final credentials = _parseDanmakuCredentials([data]);
-      if (credentials.token.isEmpty || credentials.websocketUrls.isEmpty) {
+      final urls = _extractWebsocketUrls(<dynamic>[data]);
+      final token = _extractDanmakuToken(<dynamic>[data]);
+      if (token.isEmpty || urls.isEmpty) {
+        final keys = data.keys.map((key) => key.toString()).take(20).join(',');
         final responseText = jsonEncode(data);
         CoreLog.i(
           '[ks-danmaku] websocket_info empty room=${_maskRoomId(roomId)} '
-          'token=${credentials.token.isNotEmpty} '
-          'urls=${credentials.websocketUrls.length} '
+          'token=${token.isNotEmpty} urls=${urls.length} '
           'rateLimit=${looksLikeExplicitRateLimitText(responseText)} '
-          'challenge=${looksLikeChallengePage(responseText)}',
+          'challenge=${looksLikeChallengePage(responseText)} keys=$keys',
         );
       }
-      return credentials;
+      return _KuaishouWebsocketInfo(
+        token: token,
+        websocketUrls: urls,
+      );
     } catch (e) {
       if (sessionEpoch != transport.epoch) {
         throw KuaishouCooldownError('快手 Cookie 会话已重置');
+      }
+      // 冷却/探针拒绝原样上抛（同 room_page / cookie_handshake）。
+      if (e is KuaishouCooldownError) {
+        rethrow;
       }
       final statusCode = e is CoreError
           ? e.statusCode

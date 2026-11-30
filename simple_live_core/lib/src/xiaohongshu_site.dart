@@ -36,6 +36,11 @@ abstract interface class XiaohongshuHostRequestBridge {
   });
 }
 
+/// Failure information that cannot be represented by the shared three-state
+/// live status enum. It is kept on the Xiaohongshu snapshot/site so callers
+/// can distinguish an unavailable signer from a confirmed offline room.
+enum XiaohongshuStatusFailure { none, unknown, signatureFailed }
+
 class XiaohongshuStreamVariant {
   XiaohongshuStreamVariant({
     required this.url,
@@ -71,6 +76,7 @@ class XiaohongshuRoomSnapshot {
     required this.url,
     this.hostId,
     this.statusMessage,
+    this.statusFailure = XiaohongshuStatusFailure.none,
   });
 
   final String roomId;
@@ -86,6 +92,10 @@ class XiaohongshuRoomSnapshot {
   final String url;
   final String? hostId;
   final String? statusMessage;
+  final XiaohongshuStatusFailure statusFailure;
+
+  bool get signatureFailed =>
+      statusFailure == XiaohongshuStatusFailure.signatureFailed;
 
   LiveStatusState get liveStatusState {
     if (live) return LiveStatusState.live;
@@ -138,6 +148,14 @@ class XiaohongshuSite implements LiveSite {
   late final XiaohongshuDiscoveryClient discovery;
   bool _requiresSignature = false;
   String cookie = '';
+  XiaohongshuStatusFailure _lastStatusFailure = XiaohongshuStatusFailure.none;
+
+  XiaohongshuStatusFailure get lastStatusFailure => _lastStatusFailure;
+
+  void resetSession() {
+    _requiresSignature = false;
+    _lastStatusFailure = XiaohongshuStatusFailure.none;
+  }
 
   Future<dynamic> _requestDiscovery(
     String path,
@@ -186,10 +204,16 @@ class XiaohongshuSite implements LiveSite {
     } catch (error) {
       if (error is CoreCancelledError) rethrow;
       if (suppliedHostId == null) rethrow;
+      final signatureFailed = error is CoreError && error.statusCode == 406;
       final empty = _unknownSnapshot(
         roomId: normalized,
         hostId: suppliedHostId,
-        statusMessage: '原直播间信息暂不可用，无法确认主播当前状态',
+        statusMessage: signatureFailed
+            ? '小红书网页签名失败，无法确认主播当前状态'
+            : '原直播间信息暂不可用，无法确认主播当前状态',
+        statusFailure: signatureFailed
+            ? XiaohongshuStatusFailure.signatureFailed
+            : XiaohongshuStatusFailure.unknown,
       );
       return _toDetail(await _resolveCurrentHostRoom(empty, suppliedHostId));
     }
@@ -229,8 +253,15 @@ class XiaohongshuSite implements LiveSite {
   }) async {
     try {
       final detail = await getRoomDetail(roomId: roomId, hostId: hostId);
+      final snapshot = detail.data;
+      _lastStatusFailure = snapshot is XiaohongshuRoomSnapshot
+          ? snapshot.statusFailure
+          : XiaohongshuStatusFailure.none;
       return detail.resolvedLiveStatus;
-    } catch (_) {
+    } catch (error) {
+      _lastStatusFailure = error is CoreError && error.statusCode == 406
+          ? XiaohongshuStatusFailure.signatureFailed
+          : XiaohongshuStatusFailure.unknown;
       return LiveStatusState.unknown;
     }
   }
@@ -471,10 +502,23 @@ class XiaohongshuSite implements LiveSite {
     XiaohongshuRoomSnapshot requestedRoom,
     String targetHostId,
   ) async {
-    final profile = await _requestHostProfile(
-      hostId: targetHostId,
-      roomId: requestedRoom.roomId,
-    );
+    late final dynamic profile;
+    try {
+      profile = await _requestHostProfile(
+        hostId: targetHostId,
+        roomId: requestedRoom.roomId,
+      );
+    } on CoreError catch (error) {
+      if (error.statusCode == 406) {
+        return _unknownSnapshot(
+          source: requestedRoom,
+          hostId: targetHostId,
+          statusMessage: '小红书网页签名失败，无法确认主播当前状态',
+          statusFailure: XiaohongshuStatusFailure.signatureFailed,
+        );
+      }
+      rethrow;
+    }
     if (profile == null) {
       return _unknownSnapshot(
         source: requestedRoom,
@@ -600,6 +644,7 @@ class XiaohongshuSite implements LiveSite {
       return _responseData(response);
     } catch (error) {
       if (error is CoreCancelledError) rethrow;
+      if (error is CoreError && error.statusCode == 406) rethrow;
       return null;
     }
   }
@@ -670,6 +715,7 @@ class XiaohongshuSite implements LiveSite {
         url: _roomUrl(source.roomId, hostId),
         hostId: hostId,
         statusMessage: statusMessage,
+        statusFailure: XiaohongshuStatusFailure.none,
       );
 
   static XiaohongshuRoomSnapshot _unknownSnapshot({
@@ -677,6 +723,7 @@ class XiaohongshuSite implements LiveSite {
     String? roomId,
     String? hostId,
     required String statusMessage,
+    XiaohongshuStatusFailure statusFailure = XiaohongshuStatusFailure.unknown,
   }) =>
       XiaohongshuRoomSnapshot(
         roomId: source?.roomId ?? roomId ?? '',
@@ -692,6 +739,9 @@ class XiaohongshuSite implements LiveSite {
         url: _roomUrl(source?.roomId ?? roomId ?? '', hostId ?? source?.hostId),
         hostId: hostId ?? source?.hostId,
         statusMessage: statusMessage,
+        statusFailure: source?.statusFailure == XiaohongshuStatusFailure.signatureFailed
+            ? XiaohongshuStatusFailure.signatureFailed
+            : statusFailure,
       );
 
   static XiaohongshuRoomSnapshot parseRoomSnapshot(
