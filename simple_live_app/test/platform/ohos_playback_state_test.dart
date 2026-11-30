@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:video_player/video_player.dart';
+import 'package:video_player_ohos/video_player_ohos.dart' as ohos_plugin;
 
 VideoPlayerValue _value({
   required Duration position,
@@ -64,22 +65,25 @@ void main() {
     expect(nativePlayer, contains('event.set("event", "firstFrame")'));
   });
 
-  test('OHOS build keeps API 12 compatibility and targets API 18', () {
+  test('OHOS build targets the API 26 (dot-notation) SDK line', () {
     final buildProfile = File(
       'ohos/build-profile.json5',
     ).readAsStringSync();
 
+    // v7 起抬到 API 26：点分制 "26.0.0"，且 compatible 与 target 一致。
     expect(
       buildProfile,
-      contains('"compatibleSdkVersion": "5.0.0(12)"'),
+      contains('"compatibleSdkVersion": "26.0.0"'),
     );
     expect(
       buildProfile,
-      contains('"targetSdkVersion": "5.1.0(18)"'),
+      contains('"targetSdkVersion": "26.0.0"'),
     );
   });
 
-  test('OHOS live buffering policy keeps stable defaults and low latency override', () {
+  test(
+      'OHOS live buffering policy keeps stable defaults and low latency override',
+      () {
     final nativePlayer = File(
       'third_party/video_player_ohos/ohos/src/main/ets/components/'
       'videoplayer/VideoPlayer.ets',
@@ -94,7 +98,8 @@ void main() {
     );
     expect(
       nativePlayer,
-      contains('deviceInfo.sdkApiVersion >= LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION'),
+      contains(
+          'deviceInfo.sdkApiVersion >= LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION'),
     );
     expect(
       policyBuilder,
@@ -103,9 +108,32 @@ void main() {
       ),
     );
     expect(policyBuilder, contains('return {};'));
-    expect(policyBuilder, contains('preferredBufferDuration:'));
-    expect(policyBuilder, contains('preferredBufferDuration: 1'));
-    expect(policyBuilder, isNot(contains('preferredBufferDurationForPlaying')));
+    // preferredBufferDuration 是「总缓冲上限」（值×1MB，官方范围 [5,20]，默认 20），
+    // 不是起播水线。旧值 1 等于只要 1MB 缓冲，会把直播饿成反复缓冲，故抬到下限 5。
+    expect(
+      policyBuilder,
+      contains('preferredBufferDuration: LOW_LATENCY_BUFFER_CEILING_SECONDS'),
+    );
+    expect(
+      nativePlayer,
+      contains('LOW_LATENCY_BUFFER_CEILING_SECONDS: number = 5'),
+    );
+    // 真正的起播水线走 API 18 的 preferredBufferDurationForPlaying，按版本闸下发。
+    // （不整段匹配：文件是 CRLF，跨行字面量会因行尾符失配。）
+    expect(
+      policyBuilder,
+      contains('strategy.preferredBufferDurationForPlaying'),
+    );
+    expect(
+      policyBuilder,
+      contains('LOW_LATENCY_PLAYING_WATERLINE_SECONDS'),
+    );
+    expect(
+      nativePlayer,
+      contains(
+        'if (deviceInfo.sdkApiVersion >= PLAYING_WATERLINE_MIN_API_VERSION)',
+      ),
+    );
     expect(policyBuilder, isNot(contains('thresholdForAutoQuickPlay')));
 
     bool supportsLowLatency(int sdkApiVersion) => sdkApiVersion >= 12;
@@ -124,7 +152,8 @@ void main() {
     ).firstMatch(nativePlayer)!.group(0)!;
 
     expect(nativePlayer, contains('playbackStrategyGeneration: number = -1'));
-    expect(nativePlayer, contains('playbackStrategyTask: Promise<void> | null'));
+    expect(
+        nativePlayer, contains('playbackStrategyTask: Promise<void> | null'));
     expect(nativePlayer, contains('prepareGeneration: number = -1'));
     expect(
       nativePlayer,
@@ -136,7 +165,8 @@ void main() {
       contains('this.playbackStrategyGeneration === generation'),
     );
     expect(prepareCurrent, contains('this.prepareGeneration === generation'));
-    expect(prepareCurrent, contains('await this.applyPlaybackStrategyIfNeeded'));
+    expect(
+        prepareCurrent, contains('await this.applyPlaybackStrategyIfNeeded'));
     expect(
       prepareCurrent.indexOf('await this.applyPlaybackStrategyIfNeeded'),
       lessThan(prepareCurrent.indexOf('await player.prepare()')),
@@ -396,7 +426,8 @@ void main() {
       r'Events\.TIME_UPDATE, \(time: number\) => \{([\s\S]*?)\n    \}\);',
     ).firstMatch(nativePlayer)!.group(1)!;
 
-    expect(timeUpdate, contains('this.disposed || this.avPlayer !== boundPlayer'));
+    expect(
+        timeUpdate, contains('this.disposed || this.avPlayer !== boundPlayer'));
     expect(timeUpdate, contains('this.lastKnownTimeMs = time;'));
   });
 
@@ -631,6 +662,119 @@ void main() {
     );
   });
 
+  test(
+    'the heuristic cannot see the fork\'s real completion sequence',
+    () {
+      // video_player 的 completed 处理是 pause().then(seekTo(duration))，即两次
+      // 独立 notifyListeners：先只改 isPlaying，再把 position 推到 duration。
+      // 真机上完成时观察到的就是这两帧，而两帧都不满足启发式，所以鸿蒙的
+      // onCompleted→mediaEnd 恢复链永远不会触发。这条测试锁住该行为，防止有人
+      // 再把它当成唯一的完成判定。
+      final playing = _value(
+        position: const Duration(seconds: 41),
+        duration: const Duration(seconds: 60),
+        playing: true,
+      );
+      final afterPause = _value(
+        position: const Duration(seconds: 41),
+        duration: const Duration(seconds: 60),
+      );
+      final afterSeek = _value(
+        position: const Duration(seconds: 60),
+        duration: const Duration(seconds: 60),
+      );
+
+      expect(
+        looksLikeOhosPlaybackCompleted(
+          current: afterPause,
+          previous: playing,
+        ),
+        isFalse,
+        reason: '暂停那一帧 position 还没到 duration',
+      );
+      expect(
+        looksLikeOhosPlaybackCompleted(
+          current: afterSeek,
+          previous: afterPause,
+        ),
+        isFalse,
+        reason: 'seek 那一帧 previous.isPlaying 已经是 false',
+      );
+    },
+  );
+
+  test('native end-of-stream and completed state drive the recovery path', () {
+    expect(
+      isOhosNativeCompletionEvent(
+        const ohos_plugin.OhosPlaybackTelemetryEvent(
+          kind: ohos_plugin.OhosPlaybackTelemetryKind.nativeEndOfStream,
+          textureId: 2,
+          detail: 'state=completed',
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      isOhosNativeCompletionEvent(
+        const ohos_plugin.OhosPlaybackTelemetryEvent(
+          kind: ohos_plugin.OhosPlaybackTelemetryKind.nativeState,
+          textureId: 2,
+          detail: 'completed(prepared=true frame=true gen=2)',
+        ),
+      ),
+      isTrue,
+    );
+    // 其余原生状态不得被当成完成，否则正常播放会被误判成断流。
+    for (final detail in const [
+      'playing(prepared=true frame=true gen=2)',
+      'paused(prepared=true frame=true gen=2)',
+      'prepared(prepared=false frame=false gen=2)',
+      'stopped(prepared=true frame=true gen=2)',
+    ]) {
+      expect(
+        isOhosNativeCompletionEvent(
+          ohos_plugin.OhosPlaybackTelemetryEvent(
+            kind: ohos_plugin.OhosPlaybackTelemetryKind.nativeState,
+            textureId: 2,
+            detail: detail,
+          ),
+        ),
+        isFalse,
+        reason: detail,
+      );
+    }
+    expect(
+      isOhosNativeCompletionEvent(
+        const ohos_plugin.OhosPlaybackTelemetryEvent(
+          kind: ohos_plugin.OhosPlaybackTelemetryKind.playbackTime,
+          textureId: 2,
+        ),
+      ),
+      isFalse,
+    );
+  });
+
+  test('foreground recovery refreshes expiring playback urls', () {
+    final controller = File(
+      'lib/modules/live_room/live_room_controller.dart',
+    ).readAsStringSync();
+    // 仓库 HEAD 是 mixed EOL，正则里的换行必须同时容忍 CRLF，否则整段匹配不到。
+    final recover = RegExp(
+      r'Future<void> _recoverPlaybackAfterForeground\([\s\S]*?\r?\n  \}\r?\n',
+    ).firstMatch(controller)!.group(0)!;
+
+    // 鸿蒙分支的两处重建都要按站点决定是否刷新地址：斗鱼/虎牙/快手的 FLV 地址带
+    // 会过期的鉴权参数，用后台期间拿到的旧地址重建，典型症状就是「新播放器刚起来
+    // 就被服务端关掉」。
+    expect(recover.contains('refreshUrls: false'), isFalse);
+    expect(
+      RegExp(r'refreshUrls: _shouldRefreshUrlsOnPlaybackRetry')
+          .allMatches(recover)
+          .length,
+      greaterThanOrEqualTo(2),
+    );
+  });
+
   test('cache telemetry cannot masquerade as a native heartbeat', () {
     final player = File(
       'lib/modules/live_room/player/ohos_video_player.dart',
@@ -683,11 +827,14 @@ void main() {
       2,
     );
     expect(
-      '_ohosReconnectConfirmationTimer?.cancel();'.allMatches(controller).length,
+      '_ohosReconnectConfirmationTimer?.cancel();'
+          .allMatches(controller)
+          .length,
       greaterThanOrEqualTo(3),
     );
     // 两处重开记账点都不再按平台跳过。
-    expect(controller, isNot(contains('recordedReason != null && !Utils.isOhos')));
+    expect(
+        controller, isNot(contains('recordedReason != null && !Utils.isOhos')));
     expect(
       controller,
       isNot(contains('!Utils.isOhos &&\n          automaticReconnectReason')),
@@ -714,5 +861,69 @@ void main() {
       contains('endpointReachabilityTtl = Duration(seconds: 30)'),
     );
     expect(player, contains('resetPlaybackEndpointReachable();'));
+  });
+
+  test('only recorded sources get native looping, and only on OHOS', () {
+    final controller = File(
+      'lib/modules/live_room/live_room_controller.dart',
+    ).readAsStringSync();
+    final page =
+        File('lib/modules/live_room/live_room_page.dart').readAsStringSync();
+    final player = File(
+      'lib/modules/live_room/player/ohos_video_player.dart',
+    ).readAsStringSync();
+    final native = File(
+      'third_party/video_player_ohos/ohos/src/main/ets/'
+      'components/videoplayer/VideoPlayer.ets',
+    ).readAsStringSync();
+
+    // 门控放在 Dart：SDK 说 loop "not supported in live mode"，而原生 setLooping
+    // 的 duration>0 守卫在 isLooping=true 时恒真，挡不住直播源。
+    expect(controller, contains('bool get ohosLoopRecordSource =>'));
+    expect(
+      controller,
+      contains('Utils.isOhos && (detail.value?.isRecord ?? false)'),
+    );
+    expect(page, contains('loopPlayback: controller.ohosLoopRecordSource,'));
+    expect(player, contains('if (widget.loopPlayback) {'));
+    expect(player, contains('await controller.setLooping(true);'));
+    // 循环时原生自己回到开头继续放；再上报完成会让恢复链去拆正在放的播放器。
+    expect(native, contains('if (!this.loop) {'));
+    expect(native, contains('this.sendCompleted();'));
+  });
+
+  test('background completion defers recovery instead of rebuilding silently',
+      () {
+    final controller = File(
+      'lib/modules/live_room/live_room_controller.dart',
+    ).readAsStringSync();
+
+    // 后台新建的 AVPlayer 起不了声，所以完成/错误信号在后台到达时只记账不动作。
+    expect(
+      controller,
+      contains('if (_deferOhosRecoveryToForeground("播放结束")) {'),
+    );
+    expect(
+      controller,
+      contains('if (_deferOhosRecoveryToForeground("播放失败")) {'),
+    );
+    expect(
+      controller,
+      contains('if (!Utils.isOhos || !isBackground) {'),
+    );
+    // 守卫必须在 super 之前：super 会关常亮并停后台播放服务，正是续播需要的。
+    expect(
+      controller.indexOf('_deferOhosRecoveryToForeground("播放结束")'),
+      lessThan(controller.indexOf('super.mediaEnd();')),
+    );
+    expect(
+      controller.indexOf('_deferOhosRecoveryToForeground("播放失败")'),
+      lessThan(controller.indexOf('super.mediaError(error);')),
+    );
+    // 被延后的动作要在 resumed 时无条件补做一次（那时播放器可能已经停在 completed，
+    // 既不在播放也没在缓冲，常规恢复条件都判不出来）。
+    expect(controller, contains('forceOhos: deferredOhosRecovery,'));
+    expect(controller, contains('bool forceOhos = false,'));
+    expect(controller, contains('(!forceOhos && ohosWasPlaying != true) ||'));
   });
 }

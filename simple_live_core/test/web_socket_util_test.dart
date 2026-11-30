@@ -246,4 +246,180 @@ void main() {
     ]);
     socket.close();
   });
+
+  test('随机模式下换轮换样本，不漏掉被 maxConnectAttempts 截掉的地址', () async {
+    final calls = <String>[];
+    final timers = <_FakeTimer>[];
+    // 候选共 3 个，一轮只取 2 个：旧实现里纯随机复用同一轮，第三地址可能永远试不到。
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      backupUrls: const ['wss://b2.test/ws', 'wss://b3.test/ws'],
+      heartBeatTime: 0,
+      shuffleUrls: true,
+      maxConnectAttempts: 2,
+      maxReconnectTime: 10,
+      connector: (url, _) {
+        calls.add(url);
+        throw StateError('failure');
+      },
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    for (var i = 0; i < 3 && i < timers.length; i++) {
+      timers[i].fire();
+      await _flushAsync();
+    }
+
+    // 前三次之内必须把三个候选都碰一遍。
+    expect(calls.take(3).toSet(), {
+      'wss://primary.test/ws',
+      'wss://b2.test/ws',
+      'wss://b3.test/ws',
+    });
+    socket.close();
+  });
+
+  test('maxReconnectDelay 让重连间隔指数增长并封顶', () async {
+    final delays = <Duration>[];
+    final timers = <_FakeTimer>[];
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      reconnectDelay: const Duration(seconds: 5),
+      maxReconnectDelay: const Duration(seconds: 60),
+      maxReconnectTime: 10,
+      connector: (_, __) => throw StateError('failure'),
+      retryTimerFactory: (delay, callback) {
+        delays.add(delay);
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    for (var i = 0; i < 6 && i < timers.length; i++) {
+      timers[i].fire();
+      await _flushAsync();
+    }
+
+    expect(delays.take(4), [
+      const Duration(seconds: 5),
+      const Duration(seconds: 10),
+      const Duration(seconds: 20),
+      const Duration(seconds: 40),
+    ]);
+    expect(delays[4], const Duration(seconds: 60));
+    expect(delays[5], const Duration(seconds: 60));
+    socket.close();
+  });
+
+  test('默认不传 maxReconnectDelay 时保持固定重连间隔', () async {
+    final delays = <Duration>[];
+    final timers = <_FakeTimer>[];
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      reconnectDelay: const Duration(seconds: 5),
+      maxReconnectTime: 10,
+      connector: (_, __) => throw StateError('failure'),
+      retryTimerFactory: (delay, callback) {
+        delays.add(delay);
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    for (var i = 0; i < 3 && i < timers.length; i++) {
+      timers[i].fire();
+      await _flushAsync();
+    }
+
+    expect(delays, hasLength(4));
+    expect(delays.toSet(), {const Duration(seconds: 5)});
+    socket.close();
+  });
+
+  test('读侧静默超时触发主动重建，且不冒"断开连接"提示', () async {
+    final connections = <_FakeConnection>[_FakeConnection(), _FakeConnection()];
+    final timers = <_FakeTimer>[];
+    var notices = 0;
+    var idleHits = 0;
+    var calls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      rxIdleTimeout: const Duration(milliseconds: 1),
+      onRxIdle: (_) => idleHits += 1,
+      connector: (_, __) {
+        final c = connections[calls % connections.length];
+        calls += 1;
+        return c;
+      },
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+      onReconnect: () => notices += 1,
+    );
+
+    await socket.connect();
+    expect(socket.status, SocketStatus.connected);
+    expect(timers, hasLength(1));
+    // 故意不喂任何下行数据，等真实时间超过 rxIdleTimeout 再触发看门狗。
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    timers[0].fire();
+    await _flushAsync();
+    expect(idleHits, 1);
+    // 静默刷新是维护性重建，不该在弹幕流里报一条"与服务器断开连接"。
+    expect(notices, 0);
+    // 重连预算被清零后重新计数（不是一次次累加到"重连超过最大次数"）。
+    expect(socket.reconnectTime, 1);
+
+    timers[1].fire();
+    await _flushAsync();
+    expect(calls, 2);
+    expect(socket.status, SocketStatus.connected);
+    socket.close();
+  });
+
+  test('收到下行数据会顺延静默看门狗，不误判超时', () async {
+    final connection = _FakeConnection();
+    final timers = <_FakeTimer>[];
+    var calls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      rxIdleTimeout: const Duration(days: 1),
+      connector: (_, __) {
+        calls += 1;
+        return connection;
+      },
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    final before = timers.length;
+    expect(before, greaterThan(0));
+    timers.last.fire();
+    await _flushAsync();
+    // 未超时：只是重新排期，不能重连。
+    expect(timers.length, before + 1);
+    expect(timers.last.isActive, isTrue);
+    expect(calls, 1);
+    expect(socket.status, SocketStatus.connected);
+    socket.close();
+  });
 }

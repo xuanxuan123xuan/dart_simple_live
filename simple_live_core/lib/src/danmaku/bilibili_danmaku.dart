@@ -49,6 +49,9 @@ class BiliBiliDanmaku implements LiveDanmaku {
   @override
   Function()? onReady;
 
+  @override
+  Function(String msg)? onNotice;
+
   //String serverUrl = "wss://broadcastlv.chat.bilibili.com/sub";
 
   WebScoketUtils? webScoketUtils;

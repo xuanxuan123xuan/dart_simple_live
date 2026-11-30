@@ -240,11 +240,19 @@ class BiliBiliSite implements LiveSite {
     );
     final playUrl = _readBilibiliPlayUrl(result, detail.roomId);
     final streamList = _mapList(playUrl["stream"]);
+    // 房间标记为直播中、主播端却已停止推流时，B站仍会返回结构完整的播放信息，
+    // 只是每条地址背后没有内容，向 CDN 请求只会得到 404 或超时。先按推流状态
+    // 过滤掉这类地址，全部为空时给出提示，而不是把错误丢给播放器。
+    var hasStoppedPushing = false;
     for (final streamItem in streamList) {
       final formatList = _mapList(streamItem["format"]);
       for (final formatItem in formatList) {
         final codecList = _mapList(formatItem["codec"]);
         for (final codecItem in codecList) {
+          if (_isStoppedPushingCodec(codecItem)) {
+            hasStoppedPushing = true;
+            continue;
+          }
           final baseUrl = codecItem["base_url"];
           if (baseUrl is! String || baseUrl.isEmpty) {
             continue;
@@ -261,6 +269,10 @@ class BiliBiliSite implements LiveSite {
       }
     }
     if (urls.isEmpty) {
+      if (hasStoppedPushing) {
+        CoreLog.w("B站房间仍标记直播中但主播未推流：roomId=${detail.roomId}");
+        throw CoreError("主播暂未推流或直播已结束，请稍后重试");
+      }
       CoreLog.w("B站播放信息未返回可用地址：roomId=${detail.roomId}");
       throw CoreError("B站暂时无法获取播放地址，请稍后重试");
     }
@@ -286,6 +298,24 @@ class BiliBiliSite implements LiveSite {
       return const [];
     }
     return value.whereType<Map>().toList();
+  }
+
+  /// 判断主播是否已经停止推流。
+  ///
+  /// 停止推流后 B站仍会返回这条流：`is_pushing` 为 false，`video_codecs.base` 与
+  /// `media_info` 都是空串，拼出来的地址请求不到内容。三项同时成立才算没有内容：
+  /// 正常直播中的流三项都有值，字段缺失时一律保留，避免把还能播的地址过滤掉。
+  bool _isStoppedPushingCodec(Map codecItem) {
+    if (codecItem["is_pushing"] != false) {
+      return false;
+    }
+    final videoCodecs = codecItem["video_codecs"];
+    final videoBase = videoCodecs is Map ? videoCodecs["base"] : null;
+    if (videoBase is String && videoBase.isNotEmpty) {
+      return false;
+    }
+    final mediaInfo = codecItem["media_info"];
+    return mediaInfo is! String || mediaInfo.isEmpty;
   }
 
   Future<dynamic> _getRoomPlayInfo({

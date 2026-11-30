@@ -3,7 +3,7 @@
 // found in the LICENSE_ODID file.
 
 import { FlutterPlugin, FlutterPluginBinding} from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/FlutterPlugin';
-import { AbilityPluginBinding } from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/ability/AbilityPluginBinding';
+import { AbilityPluginBinding, WindowFocusChangedListener } from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/ability/AbilityPluginBinding';
 import { BinaryMessenger } from '@ohos/flutter_ohos/src/main/ets/plugin/common/BinaryMessenger';
 import BasicMessageChannel, { Reply } from '@ohos/flutter_ohos/src/main/ets/plugin/common/BasicMessageChannel';
 import Log from '@ohos/flutter_ohos/src/main/ets/util/Log';
@@ -26,27 +26,199 @@ import { FlutterState } from './VideoPlayerPlugin';
 import resourceManager from '@ohos.resourceManager';
 import common from '@ohos.app.ability.common';
 import { media } from '@kit.MediaKit';
-import { EventChannel } from '@ohos/flutter_ohos';
+import { EventChannel, FlutterEngine } from '@ohos/flutter_ohos';
 import { GlobalContext } from './util/GlobalContext';
 import { window } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import { OhosPipManager } from './OhosPipManager';
 
 const TAG: string = "VideoPlayerApiImpl";
-export class VideoPlayerApiImpl {
+
+/**
+ * When the recovery passes run, measured from the foreground signal that started them.
+ *
+ * The first entry folds the signals of one transition together — returning to the app
+ * raises window focus and delivers the Dart-side resume within a few milliseconds. The
+ * later passes are cheap insurance against the engine having re-entered aggressive
+ * reclaim in the meantime: re-sending the resumed state is a no-op while the engine is
+ * already resumed (the lifecycle channel deduplicates on both of its inputs, so nothing
+ * even reaches Dart), which makes repeating free.
+ *
+ * Only the first pass re-binds player output surfaces. That operation is supported and
+ * idempotent — the picture-in-picture handover performs the same assignment on every
+ * start — but it is not free, so it runs once per transition instead of once per pass.
+ */
+const RECOVERY_PASS_DELAYS_MS: number[] = [150, 600, 1500, 3000, 6000];
+
+/** The pending recovery pass, -1 when none. */
+let recoveryTimer: number = -1;
+
+/** When the recovery chain for the current foreground transition started, 0 when idle. */
+let recoveryChainStartMs: number = 0;
+
+/** How many passes of the current chain have run. */
+let recoveryPass: number = 0;
+
+function resetRecoveryChain(): void {
+  recoveryChainStartMs = 0;
+  recoveryPass = 0;
+}
+
+/**
+ * Runs the next recovery pass of the current foreground transition, then the bounded
+ * retries that follow it.
+ */
+function scheduleForegroundRecovery(source: string): void {
+  const api = VideoPlayerApiImpl.instance;
+  if (api === null || api.playerCount() === 0) {
+    resetRecoveryChain();
+    return;
+  }
+  if (recoveryChainStartMs === 0) {
+    recoveryChainStartMs = Date.now();
+    recoveryPass = 0;
+    Log.i(TAG, `foreground recovery started by ${source}`);
+  }
+  if (recoveryTimer !== -1 || recoveryPass >= RECOVERY_PASS_DELAYS_MS.length) {
+    return;
+  }
+  const delay = Math.max(0, recoveryChainStartMs + RECOVERY_PASS_DELAYS_MS[recoveryPass] - Date.now());
+  recoveryTimer = setTimeout(() => {
+    recoveryTimer = -1;
+    const current = VideoPlayerApiImpl.instance;
+    if (current === null || current.playerCount() === 0) {
+      resetRecoveryChain();
+      return;
+    }
+    current.recoverPresentation(source, recoveryPass === 0);
+    recoveryPass++;
+    if (!current.windowHasFocus()) {
+      // Went back to the background: the chain is over, and a backgrounded app must not
+      // keep asserting a resumed lifecycle state.
+      resetRecoveryChain();
+      return;
+    }
+    if (recoveryPass >= RECOVERY_PASS_DELAYS_MS.length) {
+      resetRecoveryChain();
+      return;
+    }
+    scheduleForegroundRecovery("retry");
+  }, delay);
+}
+
+export class VideoPlayerApiImpl implements WindowFocusChangedListener {
+  /** The live instance, used by the module-level recovery scheduler above. */
+  static instance: VideoPlayerApiImpl | null = null;
+
   private videoPlayers: HashMap<String, VideoPlayer> = new HashMap<String, VideoPlayer>();
   private flutterState: FlutterState | null = null;
   private binding: AbilityPluginBinding | null = null;
+  private flutterEngine: FlutterEngine | null = null;
   private AudioFocus: Boolean = false;
   private pixelMaps: HashMap<string, image.PixelMap> = new HashMap();
   private pipManager: OhosPipManager | null = null;
+  private focusListenerRegistered: boolean = false;
+  private hasFocus: boolean = true;
 
-  constructor(flutterState: FlutterState | null, binding: AbilityPluginBinding | null) {
+  constructor(flutterState: FlutterState | null, binding: AbilityPluginBinding | null,
+    flutterEngine: FlutterEngine | null) {
     this.flutterState = flutterState;
     this.binding = binding;
+    this.flutterEngine = flutterEngine;
     if (binding != null) {
       this.pipManager = new OhosPipManager(binding.getAbility().context);
+      // Window focus is the only foreground hint this binding exposes. It is a trigger,
+      // not the fix on its own: re-binding the output surface does nothing when the
+      // engine has stopped presenting externally produced textures at all, which is what
+      // recoverPresentation addresses.
+      binding.addOnWindowFocusChangedListener(this);
+      this.focusListenerRegistered = true;
+      VideoPlayerApiImpl.instance = this;
     }
+  }
+
+  onWindowFocusChanged(hasFocus: boolean): void {
+    this.hasFocus = hasFocus;
+    if (!hasFocus) {
+      return;
+    }
+    // A newly focused window is a new foreground transition, so it gets the full set of
+    // passes even if a previous chain is still running.
+    if (recoveryChainStartMs !== 0) {
+      resetRecoveryChain();
+    }
+    scheduleForegroundRecovery("window focus");
+  }
+
+  windowHasFocus(): boolean {
+    return this.hasFocus;
+  }
+
+  /**
+   * Restores video presentation after the app comes back to the foreground.
+   *
+   * Two independent things have to be undone, and doing only the first is what left the
+   * picture frozen for a few seconds before settling:
+   *
+   * 1. The engine's background resource reclaim. On the paused lifecycle message it
+   *    enters an aggressive level that both frees the GPU cache, tears down the
+   *    on-screen context, and stops scheduling frames for externally produced textures.
+   *    Only a restore decision turns that off, and the restore decision is driven purely
+   *    by the "flutter/lifecycle" message — which the embedding layer deduplicates
+   *    (LifecycleChannel.sendState compares both the platform state and the last
+   *    resulting Flutter state). When that dedup swallows the resume, the engine keeps
+   *    the aggressive level forever: audio plays, AVPlayer keeps reporting itself as
+   *    playing with a running clock, and the picture never advances again. Re-sending
+   *    the resume is safe and idempotent here — the same dedup guarantees that if the
+   *    engine really was already resumed, this call is a no-op.
+   *
+   * 2. AVPlayer's output binding. The texture surface id never changes for the life of a
+   *    player, but AVPlayer has to resolve it again after the surface behind it was torn
+   *    down and rebuilt, which is what re-assigning the same id makes it do.
+   *
+   * @param rebindPlayers when false only the lifecycle state is re-asserted. Later passes
+   *    of one recovery chain pass false: they exist to cover a reclaim re-entry, and the
+   *    surface was already re-bound by the first pass.
+   */
+  recoverPresentation(source: string, rebindPlayers: boolean): void {
+    const engine = this.flutterEngine;
+    if (engine !== null) {
+      try {
+        engine.getLifecycleChannel()?.appIsResumed();
+      } catch (error) {
+        Log.w(TAG, `Failed to re-send the resumed lifecycle state: ${error}`);
+      }
+    }
+    if (!rebindPlayers) {
+      return;
+    }
+    const reattached = this.rebindLivePlayers();
+    Log.i(TAG, `foreground recovery from ${source}, re-bound ${reattached} player(s)`);
+  }
+
+  /**
+   * Re-binds the output surface of every player that is still bound to it.
+   * @returns how many players were re-bound
+   */
+  rebindLivePlayers(): number {
+    if (this.pipManager?.isSurfaceOccupied() === true) {
+      // PiP owns the output surface right now; leaving it alone is what keeps the
+      // floating window playing.
+      return 0;
+    }
+    let reattached = 0;
+    this.videoPlayers.forEach(videoPlayer => {
+      if (videoPlayer != null && videoPlayer.isBoundToEngineOutput()) {
+        if (videoPlayer.reattachOutputSurface()) {
+          reattached++;
+        }
+      }
+    });
+    return reattached;
+  }
+
+  playerCount(): number {
+    return this.videoPlayers.length;
   }
 
   private disposeAllPlayers(): void {
@@ -78,6 +250,18 @@ export class VideoPlayerApiImpl {
 
   detach(): void {
     Log.i(TAG, "enter detach")
+    if (VideoPlayerApiImpl.instance === this) {
+      VideoPlayerApiImpl.instance = null;
+    }
+    resetRecoveryChain();
+    if (recoveryTimer !== -1) {
+      clearTimeout(recoveryTimer);
+      recoveryTimer = -1;
+    }
+    if (this.focusListenerRegistered && this.binding != null) {
+      this.binding.removeOnWindowFocusChangedListener(this);
+      this.focusListenerRegistered = false;
+    }
     this.disposeAllPlayers();
     this.pipManager?.detach();
   }

@@ -52,6 +52,16 @@ export class OhosPipManager implements MethodCallHandler {
     }
   }
 
+  /**
+   * Whether the picture-in-picture window currently owns the player output surface.
+   *
+   * While PiP is starting or running, the player is bound to the PiP XComponent surface,
+   * so anything that re-binds the in-app surface has to stay out of the way.
+   */
+  isSurfaceOccupied(): boolean {
+    return this.pipActive || this.pipStarting;
+  }
+
   syncPlaybackState(player: VideoPlayer): void {
     if (this.controllerPlayer !== player || this.controller === undefined) {
       return;

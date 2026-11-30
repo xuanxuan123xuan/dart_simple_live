@@ -4,7 +4,14 @@ publish_to: none
 description: "Simple Live APP"
 environment:
   sdk: ">=3.5.0 <4.0.0"
-  flutter: ">=3.44.7"
+  # 原为 ">=3.44.7"（build_android.yml / release_all_platforms.yml 里注明 3.44.7 含
+  # Android external-texture fence leak 修复）。鸿蒙侧用不了 3.44：仓库自身的鸿蒙工具线
+  # 是 3.41.x（README「本分支所有目标 3.41.x」、runner 需 oh-3.41.9-release），而 OHOS
+  # 构建 job 直接取 runner 上预装的 FLUTTER_OHOS_ROOT，不读这条约束，所以它在鸿蒙侧
+  # 从未生效过。放宽下限即可让 3.41.9 与 3.41.9+ohos-1.0.4 这两种形态都能装上当前的
+  # flutter_ohos SDK；Android 与全平台 release 仍固定 3.44.7，其余平台 CI 本来就是
+  # 3.41.x，放宽下限对它们没有影响。
+  flutter: ">=3.41.0"
 
 dependencies:
   simple_live_core:
