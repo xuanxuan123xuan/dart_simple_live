@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
@@ -11,6 +12,7 @@ import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
+import 'package:simple_live_app/widgets/glass/ohos_glass_surface.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class CategoryDetailPage extends GetView<CategoryDetailController> {
@@ -31,37 +33,42 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       MediaQuery.sizeOf(context).width,
       detailsExtent: 0,
     );
+    final content = KeepAliveWrapper(
+      child: PageGridView(
+        pageController: controller,
+        padding: AppStyle.edgeInsetsA12,
+        firstRefresh: true,
+        mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
+        crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
+        crossAxisCount: layout.crossAxisCount,
+        itemBuilder: (_, i) {
+          var item = controller.list[i];
+          return LiveRoomCard(
+            controller.site,
+            item,
+            onTap: controller.onRoomSelected == null
+                ? null
+                : () {
+                    final onRoomSelected = controller.onRoomSelected!;
+                    Get.back();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      onRoomSelected(controller.site, item.roomId);
+                    });
+                  },
+          );
+        },
+      ),
+    );
     return Scaffold(
       appBar: AppBar(
         title: Text(controller.subCategory.name),
       ),
-      body: KeepAliveWrapper(
-        child: PageGridView(
-          pageController: controller,
-          padding: AppStyle.edgeInsetsA12,
-          firstRefresh: true,
-          mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
-          crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
-          crossAxisCount: layout.crossAxisCount,
-          itemBuilder: (_, i) {
-            var item = controller.list[i];
-            return LiveRoomCard(
-              controller.site,
-              item,
-              onTap: controller.onRoomSelected == null
-                  ? null
-                  : () {
-                      final onRoomSelected = controller.onRoomSelected!;
-                      final site = controller.site;
-                      Get.back();
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        onRoomSelected(site, item.roomId);
-                      });
-                    },
-            );
-          },
-        ),
-      ),
+      body: Utils.isOhos
+          ? OhosGlassSurface(
+              radius: 0,
+              child: SafeArea(top: false, child: content),
+            )
+          : content,
     );
   }
 
@@ -72,56 +79,62 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
         children.where((item) => item.id != controller.subCategory.id).toList();
     final crossAxisCount =
         (MediaQuery.sizeOf(context).width ~/ 96).clamp(1, 12).toInt();
-    return Scaffold(
-      appBar: AppBar(title: Text(controller.subCategory.name)),
-      body: GridView.builder(
-        padding: AppStyle.edgeInsetsA12,
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: crossAxisCount,
-          crossAxisSpacing: 8,
-          mainAxisSpacing: 8,
-          childAspectRatio: 1.15,
-        ),
-        itemCount: subCategories.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _buildChildTile(
-              context,
-              name: "全部",
-              pic: controller.subCategory.pic,
-              icon: Icons.grid_view_rounded,
-              onTap: () {
-                AppNavigator.toCategoryDetail(
-                  site: controller.site,
-                  category: LiveSubCategory(
-                    id: controller.subCategory.id,
-                    name: controller.subCategory.name,
-                    parentId: controller.subCategory.parentId,
-                    pic: controller.subCategory.pic,
-                  ),
-                  onRoomSelected: controller.onRoomSelected,
-                  excludedRoomId: controller.excludedRoomId,
-                );
-              },
-            );
-          }
-          final child = subCategories[index - 1];
+    final content = GridView.builder(
+      padding: AppStyle.edgeInsetsA12,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        childAspectRatio: 1.15,
+      ),
+      itemCount: subCategories.length + 1,
+      itemBuilder: (context, index) {
+        if (index == 0) {
           return _buildChildTile(
             context,
-            name: child.name,
-            pic: child.pic,
-            icon: _categoryIcon(child.name),
+            name: "全部",
+            pic: controller.subCategory.pic,
+            icon: Icons.grid_view_rounded,
             onTap: () {
               AppNavigator.toCategoryDetail(
                 site: controller.site,
-                category: child,
+                category: LiveSubCategory(
+                  id: controller.subCategory.id,
+                  name: controller.subCategory.name,
+                  parentId: controller.subCategory.parentId,
+                  pic: controller.subCategory.pic,
+                ),
                 onRoomSelected: controller.onRoomSelected,
                 excludedRoomId: controller.excludedRoomId,
               );
             },
           );
-        },
-      ),
+        }
+        final child = subCategories[index - 1];
+        return _buildChildTile(
+          context,
+          name: child.name,
+          pic: child.pic,
+          icon: _categoryIcon(child.name),
+          onTap: () {
+            AppNavigator.toCategoryDetail(
+              site: controller.site,
+              category: child,
+              onRoomSelected: controller.onRoomSelected,
+              excludedRoomId: controller.excludedRoomId,
+            );
+          },
+        );
+      },
+    );
+    return Scaffold(
+      appBar: AppBar(title: Text(controller.subCategory.name)),
+      body: Utils.isOhos
+          ? OhosGlassSurface(
+              radius: 0,
+              child: SafeArea(top: false, child: content),
+            )
+          : content,
     );
   }
 

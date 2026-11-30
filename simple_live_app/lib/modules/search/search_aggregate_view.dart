@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/search/search_aggregate_error_presentation.dart';
 import 'package:simple_live_app/modules/search/search_aggregate_models.dart';
 import 'package:simple_live_app/modules/search/search_list_view.dart';
