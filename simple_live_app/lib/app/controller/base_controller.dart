@@ -64,6 +64,7 @@ class BasePageController<T> extends BaseController {
   DateTime? _lastRefreshAt;
 
   Future refreshData() async {
+    if (loadding) return;
     final now = DateTime.now();
     final lastRefreshAt = _lastRefreshAt;
     if (lastRefreshAt != null &&
@@ -79,8 +80,11 @@ class BasePageController<T> extends BaseController {
   }
 
   Future loadData() async {
+    if (loadding ||
+        ((currentPage > 1 || list.isNotEmpty) && !canLoadMore.value)) {
+      return;
+    }
     try {
-      if (loadding || (list.isNotEmpty && !canLoadMore.value)) return;
       loadding = true;
       pageError.value = false;
       pageEmpty.value = false;

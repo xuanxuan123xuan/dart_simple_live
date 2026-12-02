@@ -13,11 +13,15 @@ class SiteGlassTabBar extends StatelessWidget {
   const SiteGlassTabBar({
     required this.controller,
     this.iconOnly,
+    this.sites,
     super.key,
   });
 
   final TabController controller;
   final bool? iconOnly;
+  final List<Site>? sites;
+
+  List<Site> get _sites => sites ?? Sites.supportSites;
 
   bool _iconOnlyFor(BuildContext context) =>
       iconOnly ??
@@ -63,7 +67,7 @@ class SiteGlassTabBar extends StatelessWidget {
     return GlassTabBar.inline(
       key: const ValueKey<String>('site-glass-tab-bar'),
       tabs: [
-        for (final site in Sites.supportSites)
+        for (final site in _sites)
           GlassTab(
             icon: Image.asset(site.logo, width: 21, height: 21),
             label: iconOnly ? null : site.name,
@@ -130,11 +134,11 @@ class SiteGlassTabBar extends StatelessWidget {
       builder: (context, constraints) {
         final availableWidth = constraints.maxWidth.isFinite
             ? constraints.maxWidth
-            : Sites.supportSites.length * (iconOnly ? 56.0 : 112.0);
+            : _sites.length * (iconOnly ? 56.0 : 112.0);
         final maxTabWidth = iconOnly ? 56.0 : 112.0;
-        final tabWidth = (availableWidth / Sites.supportSites.length)
-            .clamp(0.0, maxTabWidth);
-        final barWidth = tabWidth * Sites.supportSites.length;
+        final tabWidth =
+            (availableWidth / _sites.length).clamp(0.0, maxTabWidth);
+        final barWidth = tabWidth * _sites.length;
         return Align(
           alignment: Alignment.center,
           child: SizedBox(
@@ -154,14 +158,14 @@ class SiteGlassTabBar extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (var i = 0; i < Sites.supportSites.length; i++)
+                    for (var i = 0; i < _sites.length; i++)
                       SizedBox(
                         width: tabWidth,
                         height: double.infinity,
                         child: Semantics(
                           button: true,
                           selected: controller.index == i,
-                          label: Sites.supportSites[i].name,
+                          label: _sites[i].name,
                           child: InkWell(
                             onTap: () => controller.animateTo(i),
                             borderRadius:
@@ -185,7 +189,7 @@ class SiteGlassTabBar extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   Image.asset(
-                                    Sites.supportSites[i].logo,
+                                    _sites[i].logo,
                                     width: 21,
                                     height: 21,
                                   ),
@@ -193,7 +197,7 @@ class SiteGlassTabBar extends StatelessWidget {
                                     const SizedBox(width: 6),
                                     Flexible(
                                       child: Text(
-                                        Sites.supportSites[i].name,
+                                        _sites[i].name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(

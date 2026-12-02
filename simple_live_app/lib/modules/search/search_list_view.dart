@@ -1,4 +1,3 @@
-import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:flutter/material.dart';
 
 import 'package:get/get.dart';
@@ -12,6 +11,8 @@ import 'package:simple_live_app/widgets/live_room_card.dart';
 import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
+import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
+import 'package:simple_live_app/widgets/status/app_error_widget.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class SearchListView extends StatelessWidget {
@@ -26,9 +27,6 @@ class SearchListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.site.id == Constant.kXiaohongshu) {
-      return const Center(child: XiaohongshuLinkOnlyNotice());
-    }
     // Masonry 自适应高度，mainAxisExtent 仅 useFixedGrid 预留。
     final roomLayout = LiveRoomGridLayout.resolve(
       MediaQuery.sizeOf(context).width,
@@ -40,9 +38,27 @@ class SearchListView extends StatelessWidget {
     return KeepAliveWrapper(
       child: Obx(
         () {
+          final site = controller.site;
+          final isDouyin = site.id == Constant.kDouyin;
+          final needsAuth = controller.douyinAuthRequired.value;
+          final keywordUnavailable = site.id == Constant.kXiaohongshu &&
+              controller.searchMetadata?.origin == SearchOrigin.fallback;
+          const unavailable = AppEmptyWidget(message: '小红书直播关键词搜索暂不可用');
+          final errorWidget = needsAuth && controller.pageError.value
+              ? Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppErrorWidget(
+                      errorMsg: controller.errorMsg.value,
+                      onRefresh: controller.refreshData,
+                    ),
+                    const _DouyinSearchConfigButton(),
+                  ],
+                )
+              : null;
           final headerSlivers = <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topClearance)),
-            if (controller.site.id == "douyin" &&
+            if (isDouyin &&
                 controller.searchMode.value == 1 &&
                 !controller.pageEmpty.value)
               const SliverToBoxAdapter(child: DouyinAnchorSearchNotice()),
@@ -56,10 +72,12 @@ class SearchListView extends StatelessWidget {
                         padding: AppStyle.edgeInsetsA12,
                         headerSlivers: headerSlivers,
                         firstRefresh: false,
+                        errorWidget: errorWidget,
                         mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
                         crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
                         crossAxisCount: roomLayout.crossAxisCount,
                         showPageLoadding: true,
+                        emptyWidget: keywordUnavailable ? unavailable : null,
                         itemBuilder: (_, i) {
                           var item = controller.list[i] as LiveRoomItem;
                           return LiveRoomCard(controller.site, item);
@@ -71,9 +89,12 @@ class SearchListView extends StatelessWidget {
                         pageController: controller,
                         headerSlivers: headerSlivers,
                         firstRefresh: false,
-                        emptyWidget: controller.site.id == "douyin"
-                            ? const DouyinAnchorSearchEmpty()
-                            : null,
+                        errorWidget: errorWidget,
+                        emptyWidget: keywordUnavailable
+                            ? unavailable
+                            : isDouyin
+                                ? const DouyinAnchorSearchEmpty()
+                                : null,
                         itemBuilder: (_, i) {
                           var item = controller.list[i] as LiveAnchorItem;
                           return SearchAnchorTile(
@@ -84,7 +105,9 @@ class SearchListView extends StatelessWidget {
                         },
                       ),
               ),
-              if (controller.paginationUnavailable.value)
+              if (needsAuth && !controller.pageError.value)
+                const _DouyinSearchConfigButton(),
+              if (controller.paginationUnavailable.value && !keywordUnavailable)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
@@ -98,6 +121,16 @@ class SearchListView extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DouyinSearchConfigButton extends StatelessWidget {
+  const _DouyinSearchConfigButton();
+
+  @override
+  Widget build(BuildContext context) => const TextButton(
+        onPressed: AppNavigator.toDouyinCookieConfig,
+        child: Text('配置抖音账号'),
+      );
 }
 
 class SearchAnchorTile extends StatelessWidget {

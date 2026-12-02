@@ -107,9 +107,14 @@ void main() {
     }
   });
 
-  for (final mode in [0, 1]) {
+  for (final (siteId, mode) in [
+    ('huya', 0),
+    ('huya', 1),
+    ('douyu', 0),
+    ('bilibili', 1)
+  ]) {
     final type = mode == 0 ? 'rooms' : 'anchors';
-    test('deduplicates Huya $type and follows pagination across empty pages',
+    test('deduplicates $siteId $type and follows pagination across empty pages',
         () async {
       const pages = {
         1: ['101', ' 101 ', '102'],
@@ -138,9 +143,10 @@ void main() {
           ],
         ),
       );
-      final tag = 'huya-$type';
-      final controller = _putController(fake, tag, siteId: 'huya');
-      addTearDown(() => Get.delete<SearchListController>(tag: tag, force: true));
+      final tag = '-$type';
+      final controller = _putController(fake, tag, siteId: siteId);
+      addTearDown(
+          () => Get.delete<SearchListController>(tag: tag, force: true));
       List<String> resultIds() => mode == 0
           ? _roomIds(controller)
           : controller.list

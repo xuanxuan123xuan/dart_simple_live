@@ -1,17 +1,51 @@
 import 'package:flutter/material.dart';
-import 'package:simple_live_core/simple_live_core.dart';
+import 'package:get/get.dart';
+import 'package:simple_live_app/routes/route_path.dart';
 
 class XiaohongshuLinkOnlyNotice extends StatelessWidget {
-  const XiaohongshuLinkOnlyNotice({super.key});
+  const XiaohongshuLinkOnlyNotice({
+    super.key,
+    this.title = '暂无小红书直播推荐',
+    this.errorMessage,
+    this.onRetry,
+  });
+
+  final String title;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
+
+  static void _openLinkSearch() {
+    Get.toNamed(RoutePath.kSearch, arguments: const {'pasteLiveLink': true});
+  }
+
   @override
-  Widget build(BuildContext context) => const Padding(
-        padding: EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.link, size: 36),
-          SizedBox(height: 12),
-          Text(XiaohongshuDiscoveryClient.unavailableReason),
-          SizedBox(height: 8),
-          Text('在搜索框粘贴小红书直播分享链接即可进入。关注会保存在本地。', textAlign: TextAlign.center),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final message = errorMessage?.trim();
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.link, size: 36),
+          const SizedBox(height: 12),
+          Text(title, textAlign: TextAlign.center),
+          if (message != null && message.isNotEmpty)
+            Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            children: [
+              if (onRetry != null)
+                TextButton(onPressed: onRetry, child: const Text('重试')),
+              const TextButton(
+                onPressed: _openLinkSearch,
+                child: Text('粘贴直播链接'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

@@ -34,15 +34,17 @@ void main() {
     expect(liveSite.requestedPages, <int>[1]);
   });
 
-  test('home keeps loading until the platform reports the last page', () async {
+  test('home skips duplicate cards and continues through duplicate pages',
+      () async {
     final liveSite = _FakeLiveSite(<LiveCategoryResult>[
       LiveCategoryResult(
         hasMore: true,
         items: <LiveRoomItem>[_room('1')],
       ),
+      LiveCategoryResult(hasMore: true, items: <LiveRoomItem>[_room('1')]),
       LiveCategoryResult(
         hasMore: false,
-        items: <LiveRoomItem>[_room('2')],
+        items: <LiveRoomItem>[_room(' 1 '), _room('2'), _room('2')],
       ),
     ]);
     final controller = HomeListController(_site(liveSite));
@@ -50,10 +52,13 @@ void main() {
     await controller.loadData();
     expect(controller.canLoadMore.value, isTrue);
     await controller.loadData();
+    expect(controller.list.map((item) => item.roomId), ['1']);
+    expect(controller.canLoadMore.value, isTrue);
+    await controller.loadData();
 
     expect(controller.list.map((item) => item.roomId), <String>['1', '2']);
     expect(controller.canLoadMore.value, isFalse);
-    expect(liveSite.requestedPages, <int>[1, 2]);
+    expect(liveSite.requestedPages, <int>[1, 2, 3]);
   });
 }
 
