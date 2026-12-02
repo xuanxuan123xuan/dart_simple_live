@@ -118,6 +118,9 @@ class KuaishouRequestCoordinator {
     return _cooldownActive;
   }
 
+  /// Credential traffic also waits for the single recovery probe after expiry.
+  bool get isCredentialRecoveryPaused => inCooldown || _awaitingCooldownProbe;
+
   /// 当前冷却截止时间。冷却已结束或未启用时返回 null。
   DateTime? get cooldownUntil {
     _refreshCooldownState();
@@ -207,7 +210,7 @@ class KuaishouRequestCoordinator {
     for (final pending in _pending.values.toList(growable: false)) {
       if (!pending.completer.isCompleted) {
         pending.completer.completeError(
-          KuaishouCooldownError('协调器已重置'),
+          KuaishouSessionResetError('协调器已重置'),
         );
       }
     }
@@ -253,7 +256,7 @@ class KuaishouRequestCoordinator {
       return pending.completer.future.then((value) {
         // 会话已重置（账号切换）：丢弃旧会话结果，等待者失败而非拿到旧数据。
         if (mergeEpoch != _epoch) {
-          throw KuaishouCooldownError('协调器已重置');
+          throw KuaishouSessionResetError('协调器已重置');
         }
         return value as T;
       });
@@ -318,10 +321,14 @@ class KuaishouRequestCoordinator {
   /// 已经进入 [task] 的物理请求不能由通用协调器强行取消，但其结果仍会
   /// 交给调用方的超时/代次保护处理。
   void cancelScope(String scopeId) {
-    final canceled = _queue
-        .where((request) => request.scopeId == scopeId)
+    final canceled = _pending.values
+        .where((request) =>
+            request.scopeId == scopeId && !_running.contains(request))
         .toList(growable: false);
     for (final request in canceled) {
+      if (request.cooldownProbe && _awaitingCooldownProbe) {
+        _cooldownProbeClaimed = false;
+      }
       _completeError(request, KuaishouRequestCanceledError('请求作用域已取消'));
     }
     _queue.removeWhere((request) => request.scopeId == scopeId);
@@ -379,7 +386,7 @@ class KuaishouRequestCoordinator {
           _completeReset(next);
           break;
         }
-        if (_rejectForCooldown(next)) {
+        if (next.completer.isCompleted || _rejectForCooldown(next)) {
           continue;
         }
         await _runNext(next, epoch);
@@ -413,9 +420,9 @@ class KuaishouRequestCoordinator {
 
   Future<void> _runNext(_QueuedRequest next, int epoch) async {
     _lastRequestAt = _now();
+    _running.add(next);
     final future = Future<Object?>.sync(next.task);
     _inFlight[next.key] = future;
-    _running.add(next);
     try {
       final value = next.timeout == null
           ? await future
@@ -425,7 +432,7 @@ class KuaishouRequestCoordinator {
       if (epoch != _epoch) {
         if (!next.completer.isCompleted) {
           next.completer.completeError(
-            KuaishouCooldownError('协调器已重置'),
+            KuaishouSessionResetError('协调器已重置'),
           );
         }
         return;
@@ -480,7 +487,7 @@ class KuaishouRequestCoordinator {
   }
 
   void _completeReset(_QueuedRequest request) {
-    _completeError(request, KuaishouCooldownError('协调器已重置'));
+    _completeError(request, KuaishouSessionResetError('协调器已重置'));
   }
 
   void _completeError(_QueuedRequest request, Object error) {
@@ -544,7 +551,7 @@ class KuaishouRequestCoordinator {
     final epoch = _epoch;
     final future = Future<T>.sync(task).then((value) {
       if (epoch != _epoch) {
-        throw KuaishouCooldownError('协调器已重置');
+        throw KuaishouSessionResetError('协调器已重置');
       }
       final ttl = cacheTtlForValue?.call(value) ?? cacheTtl;
       if (ttl != null && ttl > Duration.zero) {
@@ -580,6 +587,11 @@ class KuaishouCooldownError extends Error {
 
   @override
   String toString() => 'KuaishouCooldownError: $message';
+}
+
+/// An account/session reset invalidates the request instead of pausing it.
+class KuaishouSessionResetError extends KuaishouCooldownError {
+  KuaishouSessionResetError(super.message);
 }
 
 class KuaishouRequestCanceledError extends Error {
