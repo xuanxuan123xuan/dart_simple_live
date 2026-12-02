@@ -3,9 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
-import 'package:simple_live_core/src/common/http_client.dart' as core_http;
 import 'package:simple_live_core/src/common/web_socket_util.dart';
 import 'package:simple_live_core/src/danmaku/kuaishou_emoji_assets.dart';
 import 'package:simple_live_core/src/danmaku/kuaishou_mobile_emoji_assets.dart';
@@ -96,7 +94,8 @@ void main() {
   });
   test('decodes Kuaishou comment feed', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(_socketMessage(_feedPush(), compressionType: 0));
 
@@ -109,7 +108,8 @@ void main() {
 
   test('extracts known kuaishou emoji into image spans', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -135,7 +135,8 @@ void main() {
 
   test('unknown bracket tokens stay as plain text', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -153,7 +154,8 @@ void main() {
 
   test('mixed multiple emoji and unknown tokens', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -177,7 +179,8 @@ void main() {
   group('上游截断的尾部表情残片', () {
     LiveMessage? decodeContent(String content) {
       final messages = <LiveMessage>[];
-      final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+      final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+        ..onMessage = messages.add;
       danmaku.decodeMessage(
         _socketMessage(
           _feedPushWithContent(content),
@@ -287,7 +290,8 @@ void main() {
           '{"data":{"$token":"https://cdn.test/emoji/long.png"}}',
     );
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -306,7 +310,8 @@ void main() {
 
   test('decodes gzip-compressed Kuaishou comment feed', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(_socketMessage(_feedPush(), compressionType: 2));
 
@@ -315,7 +320,8 @@ void main() {
 
   test('decrypts and decodes AES-compressed Kuaishou comment feed', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -335,7 +341,8 @@ void main() {
 
   test('rejects malformed AES payload without emitting a message', () {
     final messages = <LiveMessage>[];
-    final danmaku = KuaishouDanmaku()..onMessage = messages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onMessage = messages.add;
 
     danmaku.decodeMessage(
       _socketMessage(
@@ -355,6 +362,7 @@ void main() {
     var resolverCalls = 0;
     var readyCalls = 0;
     final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
       connector: (_, __) => connection,
       credentialRetryTimerFactory: (_, callback) {
         final timer = _FakeTimer(callback);
@@ -390,7 +398,8 @@ void main() {
 
   test('anonymous playback without danmaku data stays silent', () async {
     final closeMessages = <String>[];
-    final danmaku = KuaishouDanmaku()..onClose = closeMessages.add;
+    final danmaku = KuaishouDanmaku(autoRefreshEmoji: false)
+      ..onClose = closeMessages.add;
 
     await danmaku.start(null);
 
@@ -402,6 +411,7 @@ void main() {
     final timers = <_FakeTimer>[];
     var resolverCalls = 0;
     final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
       credentialRetryTimerFactory: (_, callback) {
         final timer = _FakeTimer(callback);
         timers.add(timer);
@@ -432,6 +442,7 @@ void main() {
     final closeMessages = <String>[];
     var resolverCalls = 0;
     final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
       credentialRetryTimerFactory: (_, callback) {
         final timer = _FakeTimer(callback);
         timers.add(timer);
@@ -473,6 +484,7 @@ void main() {
     var now = DateTime(2026, 1, 1);
     var cooldownActive = false;
     final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
       credentialRetryTimerFactory: (_, callback) {
         final timer = _FakeTimer(callback);
         timers.add(timer);
@@ -511,6 +523,238 @@ void main() {
     expect(resolverCalls, 2, reason: '冷却空转时间不应计入时长预算');
   });
 
+  group('credential recovery after socket exhaustion', () {
+    late List<_FakeTimer> socketTimers;
+    late List<_FakeTimer> credentialTimers;
+    late List<_FakeConnection> connections;
+    late List<String> urls;
+    late KuaishouDanmaku danmaku;
+
+    setUp(() {
+      socketTimers = [];
+      credentialTimers = [];
+      connections = [];
+      urls = [];
+      danmaku = KuaishouDanmaku(
+        autoRefreshEmoji: false,
+        connector: (url, _) {
+          urls.add(url);
+          final connection = _FakeConnection();
+          connections.add(connection);
+          return connection;
+        },
+        socketRetryTimerFactory: (delay, callback) {
+          final timer = _FakeTimer(callback, delay: delay);
+          socketTimers.add(timer);
+          return timer;
+        },
+        credentialRetryTimerFactory: (delay, callback) {
+          final timer = _FakeTimer(callback, delay: delay);
+          credentialTimers.add(timer);
+          return timer;
+        },
+      );
+    });
+
+    tearDown(() => danmaku.stop());
+
+    Future<void> exhaustSocketRetries() async {
+      for (var attempt = 0; attempt <= 5; attempt++) {
+        final rejected = connections.last;
+        rejected.controller.add(_serverErrorFrame());
+        await _flushAsync();
+        expect(rejected.closed, isTrue);
+        if (attempt < 5) {
+          expect(danmaku.status, KuaishouDanmakuStatus.reconnecting);
+          socketTimers.last.fire();
+          await _flushAsync();
+        }
+      }
+    }
+
+    test(
+        'repeated server errors rotate candidates, then rejoin with fresh credentials',
+        () async {
+      var resolverCalls = 0;
+      final statuses = <KuaishouDanmakuStatus>[];
+      danmaku.onStatusChanged = statuses.add;
+      await danmaku.start(_readyCredentials().copyWith(
+        websocketUrls: ['wss://old.test/ws', 'wss://backup.test/ws'],
+        credentialResolver: () async {
+          resolverCalls += 1;
+          return _readyCredentials().copyWith(
+            token: 'new-token',
+            websocketUrls: ['wss://new.test/ws'],
+          );
+        },
+      ));
+
+      await exhaustSocketRetries();
+
+      expect(resolverCalls, 1);
+      expect(urls, [
+        'wss://old.test/ws',
+        'wss://backup.test/ws',
+        'wss://old.test/ws',
+        'wss://backup.test/ws',
+        'wss://old.test/ws',
+        'wss://backup.test/ws',
+        'wss://new.test/ws',
+      ]);
+      expect(statuses, contains(KuaishouDanmakuStatus.refreshingCredentials));
+      expect(danmaku.status, KuaishouDanmakuStatus.connected);
+      final payload = (_ProtoWriter()
+            ..writeString(1, 'new-token')
+            ..writeString(2, 'stream')
+            ..writeString(7, 'page'))
+          .takeBytes();
+      final registration = (_ProtoWriter()
+            ..writeVarint(1, 200)
+            ..writeBytes(3, payload))
+          .takeBytes();
+      expect(connections.last.sent.single, registration);
+    });
+
+    test('refreshed credentials that are repeatedly rejected are bounded',
+        () async {
+      var resolverCalls = 0;
+      await danmaku.start(_readyCredentials().copyWith(
+        credentialResolver: () async {
+          resolverCalls += 1;
+          return _readyCredentials().copyWith(token: 'token-$resolverCalls');
+        },
+      ));
+
+      for (var round = 0; round < 4; round++) {
+        await exhaustSocketRetries();
+      }
+
+      expect(resolverCalls, 3);
+      expect(connections, hasLength(24));
+      expect(socketTimers.where((timer) => timer.isActive), isEmpty);
+      expect(credentialTimers, isEmpty);
+      expect(danmaku.status, KuaishouDanmakuStatus.reconnectExhausted);
+    });
+
+    test('cooldown rejection preserves the three-call refresh budget',
+        () async {
+      var resolverCalls = 0;
+      await danmaku.start(_readyCredentials().copyWith(
+        credentialResolver: () async {
+          resolverCalls += 1;
+          if (resolverCalls <= 2) {
+            throw KuaishouCooldownError('waiting for recovery probe');
+          }
+          return null;
+        },
+      ));
+
+      await exhaustSocketRetries();
+      expect(danmaku.status, KuaishouDanmakuStatus.waitingForCooldown);
+      for (var retry = 0; retry < 4; retry++) {
+        credentialTimers.last.fire();
+        await _flushAsync();
+      }
+
+      expect(resolverCalls, 5);
+      expect(danmaku.status, KuaishouDanmakuStatus.credentialRetryExhausted);
+      expect(credentialTimers.where((timer) => timer.isActive), isEmpty);
+    });
+
+    for (final stop in [false, true]) {
+      test(
+          'ignores late refresh completion after ${stop ? "stop" : "room change"}',
+          () async {
+        final pending = Completer<KuaishouDanmakuArgs?>();
+        await danmaku.start(_readyCredentials().copyWith(
+          credentialResolver: () => pending.future,
+        ));
+        await exhaustSocketRetries();
+        expect(danmaku.status, KuaishouDanmakuStatus.refreshingCredentials);
+
+        if (stop) {
+          await danmaku.stop();
+        } else {
+          await danmaku.start(_readyCredentials().copyWith(
+            roomId: 'next-room',
+            websocketUrls: ['wss://next.test/ws'],
+          ));
+        }
+        pending.complete(_readyCredentials());
+        // Invoke the callback directly to simulate delivery after cancellation.
+        socketTimers.last.callback();
+        await _flushAsync();
+
+        expect(connections, hasLength(stop ? 6 : 7));
+        expect(danmaku.danmakuArgs?.roomId, stop ? null : 'next-room');
+        expect(credentialTimers, isEmpty);
+      });
+    }
+  });
+
+  test('credential backoff cannot launch a resolver past its time budget',
+      () async {
+    final timers = <_FakeTimer>[];
+    var now = DateTime(2026);
+    var calls = 0;
+    final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
+      maxCredentialRetryDuration: const Duration(seconds: 3),
+      credentialRetryNow: () => now,
+      credentialRetryTimerFactory: (delay, callback) {
+        final timer = _FakeTimer(callback, delay: delay);
+        timers.add(timer);
+        return timer;
+      },
+    );
+    addTearDown(danmaku.stop);
+
+    await danmaku.start(_missingCredentials(resolver: () async {
+      calls += 1;
+      return null;
+    }));
+    expect(timers.single.delay, const Duration(seconds: 3));
+    now = now.add(timers.single.delay);
+    timers.single.fire();
+    await _flushAsync();
+
+    expect(calls, 1);
+    expect(danmaku.status, KuaishouDanmakuStatus.credentialRetryExhausted);
+  });
+
+  test(
+      'starting another room cancels an old credential timer and ignores its late callback',
+      () async {
+    final timers = <_FakeTimer>[];
+    var oldCalls = 0;
+    var newCalls = 0;
+    final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
+      credentialRetryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+    addTearDown(danmaku.stop);
+    await danmaku.start(_missingCredentials(resolver: () async {
+      oldCalls += 1;
+      return null;
+    }));
+    await danmaku.start(_missingCredentials(resolver: () async {
+      newCalls += 1;
+      return null;
+    }).copyWith(roomId: 'next-room'));
+
+    expect(timers.first.isActive, isFalse);
+    timers.first.callback();
+    timers[1].fire();
+    await _flushAsync();
+    expect(oldCalls, 1);
+    expect(newCalls, 2);
+    expect(timers.last.isActive, isTrue);
+  });
+
   group('server error frame reconnect', () {
     late Completer<void> closeBarrier;
     late List<_FakeConnection> connections;
@@ -518,30 +762,13 @@ void main() {
     late List<String> closeMessages;
     late KuaishouDanmaku danmaku;
 
-    setUpAll(() {
-      final interceptors = core_http.HttpClient.instance.dio.interceptors;
-      final emojiInterceptor =
-          InterceptorsWrapper(onRequest: (options, handler) {
-        if (options.uri.path.endsWith('/emoji/panel')) {
-          handler.resolve(Response<String>(
-            requestOptions: options,
-            data: '{"data":{}}',
-            statusCode: 200,
-          ));
-        } else {
-          handler.next(options);
-        }
-      });
-      interceptors.add(emojiInterceptor);
-      addTearDown(() => interceptors.remove(emojiInterceptor));
-    });
-
     setUp(() {
       closeBarrier = Completer<void>();
       connections = [];
       timers = [];
       closeMessages = [];
       danmaku = KuaishouDanmaku(
+        autoRefreshEmoji: false,
         connector: (_, __) {
           final connection = _FakeConnection(
             closeBarrier: connections.isEmpty ? closeBarrier.future : null,
@@ -755,7 +982,9 @@ class _FakeTimer implements Timer {
   bool _active = true;
   int _tick = 0;
 
-  _FakeTimer(this.callback);
+  final Duration delay;
+
+  _FakeTimer(this.callback, {this.delay = Duration.zero});
 
   void fire() {
     if (!_active) return;

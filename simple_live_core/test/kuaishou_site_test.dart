@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
@@ -1514,8 +1516,10 @@ void main() {
   });
 
   group('KuaishouSite 弹幕冷却注入', () {
-    test('getDanmaku 注入协调器冷却检查，冷却时返回 true', () {
-      final site = KuaishouSite();
+    test('凭证恢复等待冷却和探针成功', () async {
+      var now = DateTime(2026);
+      final coordinator = KuaishouRequestCoordinator(nowProvider: () => now);
+      final site = KuaishouSite(coordinator: coordinator);
       final danmaku = site.getDanmaku();
       expect(danmaku, isA<KuaishouDanmaku>());
 
@@ -1526,7 +1530,15 @@ void main() {
 
       site.coordinator.beginCooldown(const Duration(minutes: 5));
       expect(check(), isTrue, reason: '协调器冷却时凭证重试应感知并暂停');
-      site.coordinator.endCooldown();
+      now = now.add(const Duration(minutes: 5));
+      expect(coordinator.inCooldown, isFalse);
+      expect(check(), isTrue, reason: '探针成功前，凭证请求仍暂停');
+      await coordinator.schedule(
+        priority: KuaishouRequestPriority.userEnter,
+        key: 'probe',
+        task: () async => true,
+      );
+      expect(check(), isFalse);
     });
   });
 
@@ -1638,6 +1650,70 @@ void main() {
       expect(danmakuArgs.websocketUrls, ['wss://example.com/live']);
       expect(danmakuArgs.cookie, contains('primary-token'));
       expect(authenticatedRequests, 0, reason: '页面凭证可用时不应再发认证请求');
+    });
+
+    test('stopped danmaku skips follow-up requests after a late handshake',
+        () async {
+      final handshake = Completer<RequestInterceptorHandler>();
+      late RequestOptions handshakeOptions;
+      var subsequentRequests = 0;
+      final anonymousDio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data: _kuaishouLivePage(roomId: 'late-handshake-room'),
+          ));
+        }));
+      final authenticatedDio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handshakeOptions = options;
+          handshake.complete(handler);
+        }));
+      final interceptors = HttpClient.instance.dio.interceptors;
+      final unexpected = InterceptorsWrapper(onRequest: (options, handler) {
+        subsequentRequests++;
+        handler.resolve(Response<String>(
+          requestOptions: options,
+          statusCode: 200,
+          data: '{}',
+        ));
+      });
+      interceptors.add(unexpected);
+      addTearDown(() => interceptors.remove(unexpected));
+
+      final coordinator =
+          KuaishouRequestCoordinator(minInterval: Duration.zero);
+      final site = KuaishouSite(
+        anonymousDio: anonymousDio,
+        authenticatedDioFactory: () => authenticatedDio,
+        coordinator: coordinator,
+      )..activateAccountSession(
+          sessionKey: 'primary',
+          cookie: 'kuaishou.live.web_st=primary-token',
+          kww: '',
+        );
+      final detail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.userEnter,
+        () => site.getRoomDetail(roomId: 'late-handshake-room'),
+      );
+      final danmaku = KuaishouDanmaku(autoRefreshEmoji: false);
+      final started = danmaku.start(detail.danmakuData);
+      final handler = await handshake.future;
+      await danmaku.stop();
+      handler.resolve(Response<String>(
+        requestOptions: handshakeOptions,
+        statusCode: 200,
+        data: '<html>incomplete room page</html>',
+      ));
+      await started;
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(coordinator.inFlightCount, 0);
+      expect(coordinator.queuedCount, 0);
+      expect(subsequentRequests, 0);
+      expect(danmaku.status, KuaishouDanmakuStatus.idle);
     });
 
     test('credential resolver succeeds without playback urls on the page',

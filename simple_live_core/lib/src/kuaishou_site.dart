@@ -160,6 +160,33 @@ class KuaishouRequestTrace {
   static const _sourceKey = #kuaishouRequestSource;
   static const _scopeKey = #kuaishouRequestScope;
   static const _forceNetworkKey = #kuaishouForceNetwork;
+  static const _credentialCancellationKey = #kuaishouCredentialCancellation;
+  static int _nextCredentialScope = 0;
+
+  static Future<T> runCredentialRequest<T>(
+    CoreCancellation cancellation,
+    Future<T> Function() action,
+  ) {
+    final scope = 'kuaishou:danmaku:${++_nextCredentialScope}';
+    return runZoned(action, zoneValues: {
+      _scopeKey: scope,
+      _credentialCancellationKey: cancellation,
+    });
+  }
+
+  static CoreCancellation? get _credentialCancellation =>
+      Zone.current[_credentialCancellationKey] as CoreCancellation?;
+
+  // A cancellable request owns its physical work. A later start, even for
+  // the same room, cannot merge into an attempt being canceled.
+  static String _credentialRequestKey(String key) =>
+      _credentialCancellation == null ? key : '$key:$scopeId';
+
+  static void _ensureCredentialRequestActive() {
+    if (_credentialCancellation?.isCancelled ?? false) {
+      throw KuaishouRequestCanceledError('快手弹幕凭证请求已取消');
+    }
+  }
 
   static KuaishouRequestSource get current =>
       Zone.current[_sourceKey] as KuaishouRequestSource? ??
@@ -900,7 +927,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       ? LiveDanmaku()
       : KuaishouDanmaku(
           credentialCooldownCheck: () =>
-              coordinator.inCooldown ||
+              coordinator.isCredentialRecoveryPaused ||
               _activeTransport.hardBlocked ||
               (_activeTransport.cooldownUntil?.isAfter(DateTime.now()) ??
                   false),
@@ -2072,6 +2099,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       );
     }
 
+    final sessionEpoch = transport.epoch;
     late final KuaishouDanmakuArgs args;
     args = KuaishouDanmakuArgs(
       roomId: detail.roomId,
@@ -2084,7 +2112,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       cookie: _currentCookieHeaderFor(transport),
       userAgent: userAgent,
       credentialResolver: () =>
-          _resolveDanmakuCredentials(args, transport, forceFresh: true),
+          _resolveDanmakuCredentials(args, transport, sessionEpoch),
     );
     return _withDanmakuData(detail, args);
   }
@@ -2167,8 +2195,10 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     bool requireLive = false,
   }) {
     return coordinator.coalesce(
-      key: '${transport.cacheNamespace}:room_detail:$roomId:'
-          '${requireLive ? "live" : "any"}',
+      key: KuaishouRequestTrace._credentialRequestKey(
+        '${transport.cacheNamespace}:room_detail:$roomId:'
+        '${requireLive ? "live" : "any"}',
+      ),
       cacheTtl: roomDetailCacheTtlForSource(source),
       bypassCache: KuaishouRequestTrace.forceNetwork,
       task: () => _fetchRoomDetailUncoordinated(
@@ -2278,6 +2308,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       'source=${source.name} concurrency=$activeDetailRequests',
     );
     try {
+      KuaishouRequestTrace._ensureCredentialRequestActive();
       final url = KuaishouLiveLink.publicRoomUrl(roomId);
       final prefetchedPage = await _getCookie(
         url,
@@ -2285,6 +2316,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         transport: transport,
       );
       _ensureCurrentSession(transport, sessionEpoch);
+      KuaishouRequestTrace._ensureCredentialRequestActive();
       final prefetchMs = stopwatch.elapsedMilliseconds;
 
       LiveRoomDetail? detail;
@@ -2296,6 +2328,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         );
         _ensureCurrentSession(transport, sessionEpoch);
       }
+      KuaishouRequestTrace._ensureCredentialRequestActive();
       if (_needsAuthenticatedRoomPage(
             detail,
             requirePlayback: requirePlayback,
@@ -2440,7 +2473,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     int sessionEpoch,
   ) {
     if (sessionEpoch != transport.epoch) {
-      throw KuaishouCooldownError('快手 Cookie 会话已重置');
+      throw KuaishouSessionResetError('快手 Cookie 会话已重置');
     }
   }
 
@@ -2482,8 +2515,9 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       // App-level concurrency still bounds how many flows arrive here.
       final resultText = await coordinator.schedule<String>(
         priority: _priorityForSource(source),
-        key: '${transport.cacheNamespace}:http:room_page:'
-            '${authenticated ? "auth" : "anon"}:$roomId',
+        key: KuaishouRequestTrace._credentialRequestKey(
+            '${transport.cacheNamespace}:http:room_page:'
+            '${authenticated ? "auth" : "anon"}:$roomId'),
         logLabel: maskedRoom,
         scopeId: KuaishouRequestTrace.scopeId,
         timeout: const Duration(seconds: 5),
@@ -2525,6 +2559,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         );
         return null;
       }
+      if (e is KuaishouRequestCanceledError) rethrow;
       // 冷却/探针拒绝必须原样上抛：吞掉会让调用方把它误判为解析失败，
       // 弹幕凭证重试因此白白消耗预算（KuaishouDanmaku 靠这个错误类型
       // 区分"被治理层拒绝"与"真实解析失败"）。
@@ -2851,6 +2886,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
 
       KuaishouDanmakuArgs? danmakuArgs;
       if (allowDanmaku && transport != null) {
+        final sessionEpoch = transport.epoch;
         late final KuaishouDanmakuArgs resolvedArgs;
         resolvedArgs = KuaishouDanmakuArgs(
           roomId: resolvedRoomId,
@@ -2867,7 +2903,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
           credentialResolver: () => _resolveDanmakuCredentials(
             resolvedArgs,
             transport,
-            forceFresh: true,
+            sessionEpoch,
           ),
         );
         danmakuArgs = resolvedArgs;
@@ -3000,60 +3036,64 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
 
   Future<KuaishouDanmakuArgs?> _resolveDanmakuCredentials(
     KuaishouDanmakuArgs initial,
-    _KuaishouAccountTransport transport, {
-    bool forceFresh = false,
-  }) async {
-    var args = initial;
-    if (args.hasConnectionInfo && !forceFresh) {
-      return args;
+    _KuaishouAccountTransport transport,
+    int sessionEpoch,
+  ) async {
+    final cancellation = KuaishouRequestTrace._credentialCancellation;
+    final scopeId = KuaishouRequestTrace.scopeId;
+    void cancelQueuedRequests() {
+      if (cancellation != null && scopeId != null) {
+        coordinator.cancelScope(scopeId);
+      }
     }
 
-    // forceFresh：WS 连接最终失败后的凭证刷新。初始凭证虽完整，但可能
-    // 已失效（token 过期/会话不匹配/推流重启），必须重新抓认证房间页。
-    if (forceFresh || args.liveStreamId.isEmpty) {
-      LiveRoomDetail? freshDetail;
-      try {
-        freshDetail = await KuaishouRequestTrace.run(
-          KuaishouRequestSource.danmakuCredential,
-          () => _getRoomDetailForTransport(
-            args.roomId,
-            source: KuaishouRequestSource.danmakuCredential,
-            transport: transport,
-            requireLive: true,
-          ),
-          // 协调器队列 + Cookie 握手 + 房间页串行执行，4s 在队列繁忙时
-          // 必然超时；放宽到 10s（内层各请求仍有独立 5s 超时）。
-        ).timeout(const Duration(seconds: 10));
-      } on TimeoutException {
-        return null;
-      }
+    cancellation?.addListener(cancelQueuedRequests);
+    try {
+      KuaishouRequestTrace._ensureCredentialRequestActive();
+      _ensureCurrentSession(transport, sessionEpoch);
+      // A disconnected socket may have used an expired token. Read the
+      // authenticated page again even if the initial arguments were complete.
+      final freshDetail = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.danmakuCredential,
+        () => _getRoomDetailForTransport(
+          initial.roomId,
+          source: KuaishouRequestSource.danmakuCredential,
+          transport: transport,
+          requireLive: true,
+        ),
+      ).timeout(const Duration(seconds: 10));
+      KuaishouRequestTrace._ensureCredentialRequestActive();
+      _ensureCurrentSession(transport, sessionEpoch);
       final freshArgs = freshDetail.danmakuData;
-      if (freshArgs is KuaishouDanmakuArgs) {
-        args = freshArgs;
-      }
-    }
-    if (args.hasConnectionInfo) {
-      return args;
-    }
-    if (args.liveStreamId.isEmpty) {
-      return null;
-    }
+      final args = freshArgs is KuaishouDanmakuArgs
+          ? freshArgs
+          : initial.copyWith(token: '', websocketUrls: const []);
+      if (args.hasConnectionInfo) return args;
+      if (args.liveStreamId.isEmpty) return null;
 
-    final info = await KuaishouRequestTrace.run(
-      KuaishouRequestSource.danmakuCredential,
-      () => _getWebsocketInfoWithRetry(
-        roomId: args.roomId,
-        liveStreamId: args.liveStreamId,
-        transport: transport,
-      ),
-    );
-    final resolved = args.copyWith(
-      token: args.token.isNotEmpty ? args.token : info.token,
-      websocketUrls: args.websocketUrls.isNotEmpty
-          ? args.websocketUrls
-          : info.websocketUrls,
-    );
-    return resolved.hasConnectionInfo ? resolved : null;
+      final info = await KuaishouRequestTrace.run(
+        KuaishouRequestSource.danmakuCredential,
+        () => _getWebsocketInfoWithRetry(
+          roomId: args.roomId,
+          liveStreamId: args.liveStreamId,
+          transport: transport,
+        ),
+      );
+      KuaishouRequestTrace._ensureCredentialRequestActive();
+      _ensureCurrentSession(transport, sessionEpoch);
+      final resolved = args.copyWith(
+        token: args.token.isNotEmpty ? args.token : info.token,
+        websocketUrls: args.websocketUrls.isNotEmpty
+            ? args.websocketUrls
+            : info.websocketUrls,
+      );
+      return resolved.hasConnectionInfo ? resolved : null;
+    } on TimeoutException {
+      return null;
+    } finally {
+      cancelQueuedRequests();
+      cancellation?.removeListener(cancelQueuedRequests);
+    }
   }
 
   @override
@@ -3323,7 +3363,8 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       // while the host was supposed to be paused.
       final response = await coordinator.schedule<Response<String>>(
         priority: _priorityForSource(source),
-        key: '${transport.cacheNamespace}:http:cookie_handshake:$roomId',
+        key: KuaishouRequestTrace._credentialRequestKey(
+            '${transport.cacheNamespace}:http:cookie_handshake:$roomId'),
         logLabel: maskedRoom,
         scopeId: KuaishouRequestTrace.scopeId,
         timeout: const Duration(seconds: 5),
@@ -3380,6 +3421,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
         );
         return null;
       }
+      if (e is KuaishouRequestCanceledError) rethrow;
       // 同 room_page：冷却/探针拒绝原样上抛，供弹幕层识别并暂停预算消耗。
       if (e is KuaishouCooldownError) {
         CoreLog.i(
@@ -3448,7 +3490,8 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
   }) {
     return coordinator.schedule(
       priority: KuaishouRequestPriority.danmakuCredential,
-      key: '${transport.cacheNamespace}:websocket_info:$liveStreamId',
+      key: KuaishouRequestTrace._credentialRequestKey(
+          '${transport.cacheNamespace}:websocket_info:$liveStreamId'),
       logLabel: _maskRoomId(roomId),
       scopeId: KuaishouRequestTrace.scopeId,
       timeout: const Duration(seconds: 5),
@@ -3520,10 +3563,10 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
       );
     } catch (e) {
       if (sessionEpoch != transport.epoch) {
-        throw KuaishouCooldownError('快手 Cookie 会话已重置');
+        throw KuaishouSessionResetError('快手 Cookie 会话已重置');
       }
       // 冷却/探针拒绝原样上抛（同 room_page / cookie_handshake）。
-      if (e is KuaishouCooldownError) {
+      if (e is KuaishouCooldownError || e is KuaishouRequestCanceledError) {
         rethrow;
       }
       final statusCode = e is CoreError

@@ -7,9 +7,12 @@ class _FakeConnection implements WebSocketConnection {
   final StreamController<dynamic> controller = StreamController<dynamic>();
   final List<dynamic> sent = <dynamic>[];
   bool closed = false;
+  final Future<void>? readyBarrier;
+
+  _FakeConnection({this.readyBarrier});
 
   @override
-  Future<void> get ready => Future<void>.value();
+  Future<void> get ready => readyBarrier ?? Future<void>.value();
 
   @override
   Stream<dynamic> get stream => controller.stream;
@@ -83,6 +86,79 @@ void main() {
     expect(calls, ['wss://primary.test/ws', 'wss://backup.test/ws']);
     expect(socket.status, SocketStatus.connected);
     socket.close();
+  });
+
+  test('default callbacks report ready, disconnect error, retry and ready',
+      () async {
+    final first = _FakeConnection();
+    final second = _FakeConnection();
+    final connections = [first, second].iterator;
+    final timers = <_FakeTimer>[];
+    final events = <String>[];
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      connector: (_, __) {
+        connections.moveNext();
+        return connections.current;
+      },
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+      onReady: () => events.add('ready'),
+      onClose: (_) => events.add('error'),
+      onReconnect: () => events.add('retry'),
+      onMessage: (data) => events.add(data as String),
+    );
+
+    await socket.connect();
+    first.controller.add('first message');
+    first.controller.addError(StateError('stream error'));
+    await _flushAsync();
+    expect(first.closed, isTrue);
+    timers.single.fire();
+    await _flushAsync();
+    second.controller.add('second message');
+    await _flushAsync();
+
+    expect(events, [
+      'ready',
+      'first message',
+      'error',
+      'retry',
+      'ready',
+      'second message'
+    ]);
+    expect(socket.reconnectTime, 0);
+    socket.close();
+    await _flushAsync();
+    expect(second.closed, isTrue);
+    expect(events.last, 'second message');
+  });
+
+  test('late handshake cannot rearm heartbeat or report ready after close',
+      () async {
+    final readyBarrier = Completer<void>();
+    final connection = _FakeConnection(readyBarrier: readyBarrier.future);
+    var readyCalls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 1,
+      connector: (_, __) => connection,
+      onReady: () => readyCalls += 1,
+    );
+
+    final connecting = socket.connect();
+    await _flushAsync();
+    socket.close();
+    readyBarrier.complete();
+    await connecting;
+    expect(connection.closed, isTrue);
+    expect(socket.heartBeatTimer, isNull);
+    expect(socket.status, SocketStatus.closed);
+    expect(readyCalls, 0);
   });
 
   test('stream errors enter the same retry path', () async {

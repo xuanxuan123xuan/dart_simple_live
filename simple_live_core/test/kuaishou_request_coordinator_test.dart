@@ -497,6 +497,42 @@ void main() {
       expect(await kept, 'kept');
     });
 
+    test('cancelScope stops a credential request waiting for the interval',
+        () async {
+      final coordinator = KuaishouRequestCoordinator(
+        minInterval: const Duration(milliseconds: 100),
+        maxJitter: Duration.zero,
+      );
+      await coordinator.schedule(
+        priority: KuaishouRequestPriority.userEnter,
+        key: 'first',
+        task: () async => true,
+      );
+      var staleCalls = 0;
+      final stale = coordinator.schedule(
+        priority: KuaishouRequestPriority.danmakuCredential,
+        key: 'credential',
+        scopeId: 'old-room',
+        task: () async => ++staleCalls,
+      );
+      expect(coordinator.queuedCount, 0,
+          reason: 'already waiting for interval');
+      final canceled = expectLater(
+        stale,
+        throwsA(isA<KuaishouRequestCanceledError>()),
+      );
+      coordinator.cancelScope('old-room');
+      await canceled;
+      final next = await coordinator.schedule(
+        priority: KuaishouRequestPriority.danmakuCredential,
+        key: 'credential',
+        scopeId: 'new-room',
+        task: () async => 'new',
+      );
+      expect(next, 'new');
+      expect(staleCalls, 0);
+    });
+
     test('reset during interval wait prevents stale queued task from executing',
         () async {
       final coordinator = KuaishouRequestCoordinator(

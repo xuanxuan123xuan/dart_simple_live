@@ -90,6 +90,18 @@ class KuaishouDanmakuArgs {
   }
 }
 
+enum KuaishouDanmakuStatus {
+  idle,
+  connecting,
+  connected,
+  reconnecting,
+  refreshingCredentials,
+  waitingForCooldown,
+  credentialUnavailable,
+  credentialRetryExhausted,
+  reconnectExhausted,
+}
+
 class KuaishouDanmaku extends LiveDanmaku {
   KuaishouDanmaku({
     WebSocketConnector? connector,
@@ -100,6 +112,7 @@ class KuaishouDanmaku extends LiveDanmaku {
     this.maxCredentialRetryAttempts = _kMaxCredentialRetryAttempts,
     this.maxCredentialRetryDuration = _kMaxCredentialRetryDuration,
     DateTime Function()? credentialRetryNow,
+    this.autoRefreshEmoji = true,
   })  : _connector = connector,
         _socketRetryTimerFactory = socketRetryTimerFactory,
         _credentialRetryTimerFactory =
@@ -109,23 +122,11 @@ class KuaishouDanmaku extends LiveDanmaku {
     _maybeRefreshEmoji();
   }
 
-  /// S5-T3：凭证自动重试的收敛参数（阶段 6 真机验收后再定稿）。
-  ///
-  /// 背景（docs/快手直播请求频率限制设计.md 7.2 / 9.5）：房间 HTML 缺
-  /// liveStreamId/token 时，`_resolveDanmakuCredentials` 会再抓房间详情并
-  /// 请求 websocketinfo，而凭证重试每 5s 一次、无总次数/总时长上限，形成
-  /// "越失败越请求"的正反馈（受限后延长恢复）。这里给自动重试加硬上限：
-  ///
-  /// 1. 连续解析失败 [maxCredentialRetryAttempts] 次（默认 10）即停止；
-  /// 2. 从首次失败起超过 [maxCredentialRetryDuration]（默认 60s）也停止；
-  ///    达到上限后等待显式触发（重新 start / 房间刷新），不再后台请求。
-  ///
-  /// 另按失败次数线性退避重试间隔（基础 [credentialRetryDelay] × 次数，
-  /// 封顶 [_kMaxCredentialRetryBackoffFactor] 倍，默认 30s），保证"播放画面
-  /// 已可用而弹幕凭证缺失"时不会继续高频打详情/websocketinfo 接口。
   static const int _kMaxCredentialRetryAttempts = 10;
   static const Duration _kMaxCredentialRetryDuration = Duration(seconds: 60);
   static const int _kMaxCredentialRetryBackoffFactor = 6;
+  static const int _kMaxCredentialRefreshAttempts = 3;
+  static const Duration _kCooldownPollInterval = Duration(seconds: 5);
 
   /// 全局只拉取一次最新表情映射（进程内）；cookie 变化（用户登录
   /// 后带 cookie 再刷一次）除外。失败静默走内置表。
@@ -133,6 +134,7 @@ class KuaishouDanmaku extends LiveDanmaku {
   static String? _lastRefreshCookie;
 
   void _maybeRefreshEmoji([String? cookie]) {
+    if (!autoRefreshEmoji) return;
     final effective = (cookie == null || cookie.isEmpty) ? null : cookie;
     if (_emojiRefreshStarted && effective == _lastRefreshCookie) {
       return;
@@ -147,30 +149,32 @@ class KuaishouDanmaku extends LiveDanmaku {
   final WebSocketRetryTimerFactory _credentialRetryTimerFactory;
   final Duration credentialRetryDelay;
 
-  /// 可选：协调器冷却检查，如 `() => site.coordinator.inCooldown`。
-  ///
-  /// KuaishouDanmaku 不持有 KuaishouSite 引用（`kuaishou_site.dart` 用
-  /// `KuaishouDanmaku()` 无参构造），resolver 闭包也不暴露协调器，因此
-  /// 由接线方注入冷却状态检查。默认 null = 不检查，保持与现有调用方兼容。
-  /// 注入后：冷却期间凭证重试暂停（不发起任何敏感请求），冷却结束自动恢复，
-  /// 且不消耗重试预算。阶段 6 在站点侧接线。
+  /// True while the request coordinator is holding credential traffic.
   final bool Function()? credentialCooldownCheck;
 
-  /// 凭证自动重试的总次数/总时长上限（S5-T3，阶段 6 真机验收后定稿）。
+  /// Bounds a credential acquisition episode, excluding cooldown waits.
   final int maxCredentialRetryAttempts;
   final Duration maxCredentialRetryDuration;
-
-  /// 凭证重试计时的时钟源（可注入以便测试总时长上限）。
+  final bool autoRefreshEmoji;
   final DateTime Function() _credentialNow;
+
+  /// Transport and credential recovery state for the current room.
+  KuaishouDanmakuStatus get status => _status;
+  KuaishouDanmakuStatus _status = KuaishouDanmakuStatus.idle;
+  void Function(KuaishouDanmakuStatus status)? onStatusChanged;
 
   WebScoketUtils? webScoketUtils;
   KuaishouDanmakuArgs? danmakuArgs;
   Timer? _credentialRetryTimer;
+  CoreCancellationToken? _credentialRequest;
   KuaishouDanmakuCredentialResolver? _credentialResolver;
   int _startGeneration = 0;
   bool _credentialRetryNotified = false;
+  bool _refreshingAfterDisconnect = false;
   int _credentialRetryAttempts = 0;
-  DateTime? _credentialRetryStartedAt;
+  int _credentialRefreshAttempts = 0;
+  DateTime? _credentialDeadline;
+  DateTime? _credentialPausedAt;
 
   static Timer _defaultCredentialRetryTimer(
     Duration delay,
@@ -181,17 +185,17 @@ class KuaishouDanmaku extends LiveDanmaku {
 
   @override
   Future start(dynamic args) async {
-    final generation = ++_startGeneration;
-    _credentialRetryTimer?.cancel();
-    _credentialRetryTimer = null;
-    _credentialRetryNotified = false;
-    _credentialRetryAttempts = 0;
-    _credentialRetryStartedAt = null;
+    final generation = _resetRoom();
     if (args == null) {
+      _setStatus(KuaishouDanmakuStatus.idle);
       return;
     }
     if (args is! KuaishouDanmakuArgs) {
-      onClose?.call("快手弹幕凭证尚未就绪，请稍后刷新直播间重试");
+      _report(
+        generation,
+        KuaishouDanmakuStatus.credentialUnavailable,
+        "快手弹幕凭证尚未就绪，请稍后刷新直播间重试",
+      );
       return;
     }
 
@@ -205,96 +209,146 @@ class KuaishouDanmaku extends LiveDanmaku {
     await _connect(args, generation);
   }
 
-  Future<void> _resolveCredentials(int generation) async {
-    if (generation != _startGeneration) {
-      return;
-    }
-    // S5-T3：协调器冷却期间暂停凭证请求（不发起任何敏感请求），仅保留
-    // 本地轮询定时器，冷却结束后自动恢复；冷却等待不消耗重试预算——
-    // 将时长起点推进到当前时刻，使冷却空转时间不计入 60s 时长上限。
-    if (credentialCooldownCheck?.call() ?? false) {
-      _credentialRetryStartedAt = _credentialNow();
-      _armCredentialRetryTimer(generation);
-      return;
-    }
+  Future<void> _resolveCredentials(
+    int generation, {
+    DateTime? scheduledAt,
+  }) async {
+    if (generation != _startGeneration) return;
     final resolver = _credentialResolver;
     if (resolver == null) {
-      onClose?.call("快手弹幕凭证尚未就绪，请稍后刷新直播间重试");
-      return;
-    }
-    try {
-      final resolved = await resolver();
-      if (generation != _startGeneration) {
-        return;
-      }
-      if (resolved != null && resolved.hasConnectionInfo) {
-        danmakuArgs = resolved;
-        await _connect(resolved, generation);
-        return;
-      }
-    } catch (e) {
-      CoreLog.error(e);
-    }
-    _scheduleCredentialRetry(generation);
-  }
-
-  /// S5-T3：记录一次凭证解析失败并安排下一次重试；
-  /// 超过总次数/总时长上限后停止自动重试，等待显式触发（重新 start / 刷新）。
-  void _scheduleCredentialRetry(int generation) {
-    if (generation != _startGeneration || _credentialRetryTimer != null) {
-      return;
-    }
-    _credentialRetryAttempts += 1;
-    _credentialRetryStartedAt ??= _credentialNow();
-    if (_credentialRetryBudgetExhausted()) {
-      onClose?.call(
-        "快手弹幕凭证持续获取失败，已停止自动重试，请刷新直播间重试",
+      _report(
+        generation,
+        KuaishouDanmakuStatus.credentialUnavailable,
+        "快手弹幕凭证尚未就绪，请稍后刷新直播间重试",
       );
       return;
     }
-    _armCredentialRetryTimer(generation);
-  }
-
-  /// 安排一次凭证重试定时器（含冷却等待期的空转轮询，不发请求）。
-  ///
-  /// 重试间隔按失败次数线性退避：`credentialRetryDelay × attempts`，
-  /// 封顶 [_kMaxCredentialRetryBackoffFactor] 倍，避免"播放画面已可用而弹幕
-  /// 凭证缺失"时继续高频打详情/websocketinfo 接口（设计文档 9.5）。
-  void _armCredentialRetryTimer(int generation) {
-    if (generation != _startGeneration || _credentialRetryTimer != null) {
+    final now = _credentialNow();
+    if (credentialCooldownCheck?.call() ?? false) {
+      _pauseCredentialRetry(generation, scheduledAt ?? now);
       return;
     }
+
+    final pausedAt = _credentialPausedAt;
+    _credentialPausedAt = null;
+    final deadline = _credentialDeadline;
+    if (deadline != null && pausedAt != null) {
+      _credentialDeadline = deadline.add(now.difference(pausedAt));
+    }
+    _credentialDeadline ??= now.add(maxCredentialRetryDuration);
+    final remaining = _credentialDeadline!.difference(now);
+    if (remaining <= Duration.zero ||
+        _credentialRetryAttempts >= maxCredentialRetryAttempts ||
+        (_refreshingAfterDisconnect &&
+            _credentialRefreshAttempts >= _kMaxCredentialRefreshAttempts)) {
+      _reportCredentialRetryExhausted(generation);
+      return;
+    }
+    _setStatus(KuaishouDanmakuStatus.refreshingCredentials);
+    if (generation != _startGeneration) return;
+    final cancellation = CoreCancellationToken();
+    _credentialRequest = cancellation;
+    final canceled = Completer<KuaishouDanmakuArgs?>();
+    cancellation.addListener(() => canceled.complete(null));
+    KuaishouDanmakuArgs? resolved;
+    try {
+      resolved = await Future.any([
+        KuaishouRequestTrace.runCredentialRequest(cancellation, resolver),
+        canceled.future,
+      ]).timeout(remaining);
+    } on KuaishouSessionResetError {
+      _report(
+        generation,
+        KuaishouDanmakuStatus.credentialUnavailable,
+        "快手弹幕凭证会话已失效，请刷新直播间重试",
+      );
+      return;
+    } on KuaishouCooldownError {
+      _pauseCredentialRetry(generation, now);
+      return;
+    } catch (error) {
+      if (generation != _startGeneration) return;
+      if (credentialCooldownCheck?.call() ?? false) {
+        _pauseCredentialRetry(generation, now);
+        return;
+      }
+      CoreLog.error(error);
+    } finally {
+      cancellation.cancel();
+      if (identical(_credentialRequest, cancellation)) {
+        _credentialRequest = null;
+      }
+    }
+    if (generation != _startGeneration) return;
+    if (_refreshingAfterDisconnect) _credentialRefreshAttempts += 1;
+    if (resolved != null && resolved.hasConnectionInfo) {
+      danmakuArgs = resolved;
+      await _connect(resolved, generation);
+      return;
+    }
+
+    _credentialRetryAttempts += 1;
+    if (_credentialRetryAttempts >= maxCredentialRetryAttempts ||
+        (_refreshingAfterDisconnect &&
+            _credentialRefreshAttempts >= _kMaxCredentialRefreshAttempts)) {
+      _reportCredentialRetryExhausted(generation);
+      return;
+    }
+    final factor =
+        _credentialRetryAttempts.clamp(1, _kMaxCredentialRetryBackoffFactor);
+    final delay = credentialRetryDelay * factor;
+    final budget = _credentialDeadline!.difference(_credentialNow());
+    if (budget <= Duration.zero) {
+      _reportCredentialRetryExhausted(generation);
+      return;
+    }
+    _armCredentialRetryTimer(generation, delay < budget ? delay : budget);
+  }
+
+  void _pauseCredentialRetry(int generation, DateTime pausedAt) {
+    if (generation != _startGeneration) return;
+    _credentialPausedAt ??= pausedAt;
+    _setStatus(KuaishouDanmakuStatus.waitingForCooldown);
+    _armCredentialRetryTimer(generation, _kCooldownPollInterval);
+  }
+
+  void _armCredentialRetryTimer(int generation, Duration delay) {
+    if (generation != _startGeneration || _credentialRetryTimer != null) return;
+    final scheduledAt = _credentialNow();
+    late final Timer timer;
+    timer = _credentialRetryTimerFactory(delay, () {
+      if (generation != _startGeneration ||
+          !identical(_credentialRetryTimer, timer)) {
+        return;
+      }
+      _credentialRetryTimer = null;
+      unawaited(_resolveCredentials(generation, scheduledAt: scheduledAt));
+    });
+    _credentialRetryTimer = timer;
     if (!_credentialRetryNotified) {
       _credentialRetryNotified = true;
       onClose?.call("快手弹幕凭证尚未就绪，正在自动重试");
     }
-    final factor = _credentialRetryAttempts.clamp(
-      1,
-      _kMaxCredentialRetryBackoffFactor,
-    );
-    _credentialRetryTimer = _credentialRetryTimerFactory(
-      credentialRetryDelay * factor,
-      () {
-        _credentialRetryTimer = null;
-        if (generation != _startGeneration) {
-          return;
-        }
-        unawaited(_resolveCredentials(generation));
-      },
+  }
+
+  void _reportCredentialRetryExhausted(int generation) {
+    _report(
+      generation,
+      KuaishouDanmakuStatus.credentialRetryExhausted,
+      "快手弹幕凭证持续获取失败，已停止自动重试，请刷新直播间重试",
     );
   }
 
-  /// 自动重试预算是否已耗尽：次数达上限，或自首次失败起总时长达上限。
-  bool _credentialRetryBudgetExhausted() {
-    if (_credentialRetryAttempts >= maxCredentialRetryAttempts) {
-      return true;
-    }
-    final startedAt = _credentialRetryStartedAt;
-    if (startedAt != null &&
-        _credentialNow().difference(startedAt) >= maxCredentialRetryDuration) {
-      return true;
-    }
-    return false;
+  void _setStatus(KuaishouDanmakuStatus value) {
+    if (_status == value) return;
+    _status = value;
+    onStatusChanged?.call(value);
+  }
+
+  void _report(int generation, KuaishouDanmakuStatus value, String message) {
+    if (generation != _startGeneration) return;
+    _setStatus(value);
+    if (generation == _startGeneration) onClose?.call(message);
   }
 
   Future<void> _connect(
@@ -304,8 +358,15 @@ class KuaishouDanmaku extends LiveDanmaku {
     if (generation != _startGeneration) {
       return;
     }
+    _credentialDeadline = null;
+    _credentialPausedAt = null;
+    _credentialRetryAttempts = 0;
+    _credentialRetryNotified = false;
+    _setStatus(KuaishouDanmakuStatus.connecting);
+    if (generation != _startGeneration) return;
     webScoketUtils?.close();
-    webScoketUtils = WebScoketUtils(
+
+    final socket = WebScoketUtils(
       url: args.websocketUrls.first,
       backupUrls: args.websocketUrls.skip(1).toList(),
       heartBeatTime: heartbeatTime,
@@ -315,39 +376,94 @@ class KuaishouDanmaku extends LiveDanmaku {
         "Referer": "https://live.kuaishou.com/u/${args.roomId}",
         if (args.cookie.isNotEmpty) "Cookie": args.cookie,
       },
-      onMessage: decodeMessage,
+      onMessage: (data) {
+        if (generation == _startGeneration) decodeMessage(data);
+      },
       onReady: () {
+        if (generation != _startGeneration) return;
+        _setStatus(KuaishouDanmakuStatus.connected);
+        if (generation != _startGeneration) return;
         onReady?.call();
-        joinRoom();
+        if (generation == _startGeneration) joinRoom();
       },
-      onHeartBeat: heartbeat,
+      onHeartBeat: () {
+        if (generation == _startGeneration) heartbeat();
+      },
       onReconnect: () {
-        onClose?.call("与服务器断开连接，正在尝试重连");
+        _report(
+          generation,
+          KuaishouDanmakuStatus.reconnecting,
+          "与服务器断开连接，正在尝试重连",
+        );
       },
-      onClose: (e) {
-        onClose?.call("服务器连接失败$e");
+      onClose: (error) {
+        if (generation == _startGeneration) {
+          onClose?.call("服务器连接失败$error");
+        }
       },
+      onGiveUp: () => _handleConnectionGivenUp(generation),
+      // Error frames and heartbeat acknowledgements can precede another
+      // registration failure. Reset the budget only after a valid feed.
+      resetReconnectOnMessage: false,
       connector: _connector,
       retryTimerFactory: _socketRetryTimerFactory,
     );
-    await webScoketUtils?.connect();
+    webScoketUtils = socket;
+    await socket.connect();
+  }
+
+  void _handleConnectionGivenUp(int generation) {
+    if (generation != _startGeneration) return;
+    webScoketUtils = null;
+    if (_credentialResolver == null ||
+        _credentialRefreshAttempts >= _kMaxCredentialRefreshAttempts) {
+      _report(
+        generation,
+        KuaishouDanmakuStatus.reconnectExhausted,
+        "与弹幕服务器连接失败，已停止自动重连",
+      );
+      return;
+    }
+    _refreshingAfterDisconnect = true;
+    _report(
+      generation,
+      KuaishouDanmakuStatus.refreshingCredentials,
+      "弹幕连接失败，正在刷新凭证重试",
+    );
+    unawaited(_resolveCredentials(generation));
+  }
+
+  int _resetRoom() {
+    final generation = ++_startGeneration;
+    _credentialRetryTimer?.cancel();
+    _credentialRetryTimer = null;
+    _credentialRequest?.cancel();
+    _credentialRequest = null;
+    _credentialResolver = null;
+    _credentialRetryNotified = false;
+    _refreshingAfterDisconnect = false;
+    _credentialRetryAttempts = 0;
+    _credentialRefreshAttempts = 0;
+    _credentialDeadline = null;
+    _credentialPausedAt = null;
+    webScoketUtils?.close();
+    webScoketUtils = null;
+    danmakuArgs = null;
+    return generation;
   }
 
   @override
   Future stop() async {
-    _startGeneration += 1;
-    _credentialRetryTimer?.cancel();
-    _credentialRetryTimer = null;
-    _credentialResolver = null;
-    _credentialRetryNotified = false;
-    _credentialRetryAttempts = 0;
-    _credentialRetryStartedAt = null;
+    _resetRoom();
     onMessage = null;
     onClose = null;
     onReady = null;
-    webScoketUtils?.close();
-    webScoketUtils = null;
-    danmakuArgs = null;
+    final statusChanged = onStatusChanged;
+    onStatusChanged = null;
+    if (_status != KuaishouDanmakuStatus.idle) {
+      _status = KuaishouDanmakuStatus.idle;
+      statusChanged?.call(_status);
+    }
   }
 
   void joinRoom() {
@@ -355,11 +471,10 @@ class KuaishouDanmaku extends LiveDanmaku {
     if (args == null) {
       return;
     }
+    // reconnectCount (3) and lastErrorCode (4) are proto3 defaults.
     final payload = _KuaishouProtoWriter()
       ..writeString(1, args.token)
       ..writeString(2, args.liveStreamId)
-      ..writeVarintField(3, 0)
-      ..writeVarintField(4, 0)
       ..writeString(5, args.expTag)
       ..writeString(6, args.attach)
       ..writeString(7, args.pageId);
@@ -402,7 +517,9 @@ class KuaishouDanmaku extends LiveDanmaku {
           }
           break;
         case 310:
+          final socket = webScoketUtils;
           _decodeFeedPush(payload);
+          socket?.resetReconnectBudget();
           break;
       }
     } catch (e) {
@@ -483,11 +600,12 @@ class KuaishouDanmaku extends LiveDanmaku {
   }
 
   void _decodeFeedPush(List<int> payload) {
+    final generation = _startGeneration;
     final reader = _KuaishouProtoReader(payload);
     reader.readFields((fieldNumber, wireType) {
       if (fieldNumber == 5 && wireType == 2) {
         final message = _decodeCommentFeed(reader.readBytes());
-        if (message != null) {
+        if (message != null && generation == _startGeneration) {
           onMessage?.call(message);
         }
       } else {
@@ -580,9 +698,8 @@ class KuaishouDanmaku extends LiveDanmaku {
       // 没有未闭合的 `[`，说明尾部不是被切断的 token。
       return content;
     }
-    final residue = content
-        .substring(open + 1)
-        .replaceFirst(_trailingReplacementChars, '');
+    final residue =
+        content.substring(open + 1).replaceFirst(_trailingReplacementChars, '');
     if (residue.length > _kMaxTruncatedEmojiResidue) {
       return content;
     }
