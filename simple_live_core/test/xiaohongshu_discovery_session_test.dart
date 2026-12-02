@@ -16,6 +16,9 @@ void main() {
     'cursorScore': '0',
     'source': 13,
     'size': 27,
+    'preSource': '',
+    'extraInfo': '',
+    'extra_info': '{"image_formats":["jpg","webp","avif"]}',
     'topRoomIds': <String>[]
   };
 

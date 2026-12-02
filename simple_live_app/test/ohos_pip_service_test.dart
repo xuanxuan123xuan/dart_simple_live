@@ -51,6 +51,15 @@ void main() {
     expect(plugin, contains("'pipAvailable': available"));
   });
 
+  test('native PiP aborts before STARTED when its output surface is missing', () {
+    final manager = File(
+      'ohos/entry/src/main/ets/pip/OhosPipManager.ets',
+    ).readAsStringSync();
+
+    expect(manager, contains("surfaceId.trim().length === 0"));
+    expect(manager, contains('controller.stopPiP()'));
+  });
+
   test('manual enter forwards normalized video dimensions', () async {
     MethodCall? received;
     messenger.setMockMethodCallHandler(channel, (call) async {

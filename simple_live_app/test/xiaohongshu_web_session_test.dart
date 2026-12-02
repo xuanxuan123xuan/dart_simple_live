@@ -138,4 +138,52 @@ void main() {
     await service.releaseRoom(room);
     await error;
   });
+
+  const host = '0123456789abcdef01234567';
+
+  test('host lookup rebuilds the profile page after a 406', () async {
+    final service = XiaohongshuWebSessionService(platformSupported: () => true);
+    final request = service.requestHost(hostId: host, roomId: room);
+    const profileUrl = '${XiaohongshuSite.webBaseUrl}/user/profile/$host';
+
+    await Future<void>.delayed(Duration.zero);
+    final firstRevision = service.hostRevision.value;
+    expect(service.hostPageUrl.value, profileUrl);
+    service.attachEvaluator(XiaohongshuSessionKind.host, (script) async {
+      final payload = args(script);
+      expect(payload['hostId'], host);
+      service.receiveHost({'id': payload['id'], 'ok': false, 'status': 406});
+    }, firstRevision);
+    service.loadedHost(url: profileUrl, sessionRevision: firstRevision);
+
+    await Future<void>.delayed(Duration.zero);
+    final nextRevision = service.hostRevision.value;
+    expect(nextRevision, firstRevision + 1);
+    expect(service.hostPageUrl.value, profileUrl);
+    service.attachEvaluator(XiaohongshuSessionKind.host, (script) async {
+      service.receiveHost({
+        'id': args(script)['id'],
+        'ok': true,
+        'data': {'userId': host},
+      });
+    }, nextRevision);
+    service.loadedHost(url: profileUrl, sessionRevision: nextRevision);
+
+    expect(await request, {'userId': host});
+    expect(service.hostPageUrl.value, isNull);
+  });
+
+  test('release cancels a host lookup while the profile page is loading',
+      () async {
+    final service = XiaohongshuWebSessionService(platformSupported: () => true);
+    final request = service.requestHost(hostId: host, roomId: room);
+    final cancelled = expectLater(request, throwsA(isA<CoreCancelledError>()));
+
+    await Future<void>.delayed(Duration.zero);
+    expect(service.hostPageUrl.value, isNotNull);
+    await service.releaseRoom(room);
+
+    await cancelled;
+    expect(service.hostPageUrl.value, isNull);
+  }, timeout: const Timeout(Duration(seconds: 2)));
 }

@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/services/douyu_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
@@ -15,6 +16,8 @@ import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late Directory hiveDirectory;
   late LocalStorageService storage;
   late XiaohongshuAccountService account;
@@ -33,6 +36,7 @@ void main() {
     storage = LocalStorageService()..settingsBox = settingsBox;
     Get.put<LocalStorageService>(storage);
     account = Get.put(XiaohongshuAccountService());
+    Get.put(DouyuAccountService());
     Get.put(KuaishouAccountService());
   });
 

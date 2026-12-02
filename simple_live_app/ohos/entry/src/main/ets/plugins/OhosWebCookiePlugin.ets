@@ -30,6 +30,21 @@ export default class OhosWebCookiePlugin implements FlutterPlugin, MethodCallHan
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
     if (call.method === 'clearCookies') {
+      const names = call.argument('names') as Array<string> | null;
+      const url = call.argument('url') as string | null;
+      if (names !== null && names !== undefined && names.length > 0 &&
+        url !== null && url !== undefined && url.length > 0) {
+        try {
+          names
+            .filter((name: string) => /^[A-Za-z0-9_.-]+$/.test(name))
+            .forEach((name: string) => web_webview.WebCookieManager.setCookie(url,
+              `${name}=; Max-Age=0; Path=/; Domain=.xiaohongshu.com`));
+          result.success(null);
+        } catch (error) {
+          result.error('cookie_clear_failed', `${error}`, null);
+        }
+        return;
+      }
       web_webview.WebCookieManager.clearAllCookies()
         .then(() => result.success(null))
         .catch((error: Error) => {

@@ -24,7 +24,7 @@ void main() {
               data: '<script>private-response-value</script>'),
           ResponseInterceptorHandler());
       expect(messages.join(), isNot(contains('private-response-value')));
-      expect(messages.join(), contains('Response Data：<redacted>'));
+      expect(messages.join(), contains('Response Data：[REDACTED]'));
       messages.clear();
       options.extra['redactResponse'] = false;
       CustomInterceptor().onResponse(

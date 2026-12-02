@@ -31,6 +31,7 @@ export class OhosPipManager implements MethodCallHandler {
   private controllerSurface?: XComponentController;
   private pipActive: boolean = false;
   private pipStarting: boolean = false;
+  private pipOutputReady: boolean = false;
   private autoStartEnabled: boolean = false;
   private pipStartTimer: number | undefined = undefined;
   private contentWidth: number = 16;
@@ -237,8 +238,19 @@ export class OhosPipManager implements MethodCallHandler {
       // briefly return a stale id while ArkUI is replacing the XComponent.
       const snapshot = PipSurfaceRegistry.getSurfaceSnapshot();
       const surfaceId = snapshot?.surfaceId ?? surfaceController.getXComponentSurfaceId();
+      this.pipOutputReady = false;
       if (surfaceId.trim().length === 0) {
         Log.w(TAG, 'PiP ABOUT_TO_START arrived before the output surface was ready');
+        // Do not let PiP continue with an unbound output. The system window
+        // can still report STARTED after this callback, which would leave the
+        // main texture black and make the failure look like a successful
+        // transition.
+        this.pipStarting = false;
+        controller.stopPiP().catch((error: Error) => {
+          Log.w(TAG, `Failed to cancel PiP without an output surface: ${error.message}`);
+        });
+        this.channel?.invokeMethod('stateChanged', { 'enabled': false });
+        return;
       }
       PipSurfaceRegistry.activatePipPlaybackTarget(
         player,
@@ -246,6 +258,7 @@ export class OhosPipManager implements MethodCallHandler {
         this.contentWidth,
         this.contentHeight
       );
+      this.pipOutputReady = true;
       this.pipStarting = true;
       return;
     }
@@ -253,10 +266,21 @@ export class OhosPipManager implements MethodCallHandler {
       // The original page is about to become visible again. Move mpv back
       // before the restore animation completes so Flutter does not reveal a
       // stale/blank texture for one frame.
+      this.pipOutputReady = false;
       this.restorePlayerSurface();
       return;
     }
     if (state === PiPWindow.PiPState.STARTED) {
+      if (!this.pipOutputReady) {
+        Log.w(TAG, 'PiP STARTED arrived without an output surface');
+        controller.stopPiP().catch((error: Error) => {
+          Log.w(TAG, `Failed to cancel PiP without an output surface: ${error.message}`);
+        });
+        this.pipStarting = false;
+        this.pipActive = false;
+        this.channel?.invokeMethod('stateChanged', { 'enabled': false });
+        return;
+      }
       this.clearPiPTimeout();
       this.pipStarting = false;
       this.pipActive = true;
@@ -273,6 +297,7 @@ export class OhosPipManager implements MethodCallHandler {
       this.restorePlayerSurface();
       this.pipStarting = false;
       this.pipActive = false;
+      this.pipOutputReady = false;
       this.autoStartEnabled = false;
       this.channel?.invokeMethod('stateChanged', { 'enabled': false });
       if (this.controller === controller) {
@@ -309,6 +334,7 @@ export class OhosPipManager implements MethodCallHandler {
       this.restorePlayerSurface();
       this.pipActive = false;
       this.pipStarting = false;
+      this.pipOutputReady = false;
       this.autoStartEnabled = false;
       if (this.controller === controller) {
         this.disposeController();

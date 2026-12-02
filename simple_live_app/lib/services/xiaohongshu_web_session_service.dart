@@ -29,6 +29,13 @@ class XiaohongshuWebSessionService extends GetxService
   final bool Function() _platformSupported;
   final Duration requestTimeout;
 
+  static const _profileUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+      'AppleWebKit/537.36 (KHTML, like Gecko) '
+      'Chrome/141.0.0.0 Safari/537.36';
+
+  static String userAgentFor({required bool profile}) =>
+      profile ? _profileUserAgent : XiaohongshuSite.defaultUserAgent;
+
   static XiaohongshuWebSessionService get instance => Get.find();
   static bool get isSupported =>
       Utils.isOhos || Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
@@ -265,14 +272,17 @@ class XiaohongshuWebSessionService extends GetxService
       }
       final id = 'host:${++_sequence}';
       final response = Completer<dynamic>();
+      _pendingHost[id] = response;
+      _pendingHostRooms[id] = roomId;
       try {
-        await _hostReady!.future.timeout(requestTimeout);
+        await Future.any<void>([
+          _hostReady!.future,
+          response.future.then<void>((_) {}),
+        ]).timeout(requestTimeout);
         if (_hostSessionEpoch != sessionEpoch) throw CoreCancelledError();
         _checkRoom(roomId, epoch);
         final run = evaluateHost;
         if (run == null) throw CoreError('此设备无法建立小红书主播会话');
-        _pendingHost[id] = response;
-        _pendingHostRooms[id] = roomId;
         await run(buildHostRequestScript(
           id: id,
           hostId: hostId,
@@ -288,8 +298,6 @@ class XiaohongshuWebSessionService extends GetxService
         }
         rethrow;
       } on TimeoutException {
-        _cancelHostRequests();
-        _resetHostPage(clearUrl: true);
         throw CoreError('小红书主播会话超时', kind: CoreErrorKind.network);
       } finally {
         _pendingHost.remove(id);

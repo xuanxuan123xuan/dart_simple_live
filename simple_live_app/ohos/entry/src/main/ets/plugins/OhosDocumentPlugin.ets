@@ -217,7 +217,7 @@ export default class OhosDocumentPlugin implements FlutterPlugin, MethodCallHand
       if ((error as BusinessError).code === 13900042) {
         return null;
       }
-      throw error;
+      throw error as Error;
     }
   }
 }
