@@ -66,6 +66,7 @@ class HttpClient {
     Map<String, dynamic>? queryParameters,
     Map<String, dynamic>? header,
     CancelToken? cancel,
+    bool sensitive = false,
   }) async {
     try {
       queryParameters ??= {};
@@ -76,6 +77,7 @@ class HttpClient {
         options: Options(
           responseType: ResponseType.json,
           headers: header,
+          extra: {if (sensitive) CustomLogInterceptor.sensitive: true},
         ),
         cancelToken: cancel,
       );
@@ -139,6 +141,7 @@ class HttpClient {
     Map<String, dynamic>? header,
     bool formUrlEncoded = false,
     CancelToken? cancel,
+    bool sensitive = false,
   }) async {
     try {
       queryParameters ??= {};
@@ -151,6 +154,7 @@ class HttpClient {
         options: Options(
           responseType: ResponseType.json,
           headers: header,
+          extra: {if (sensitive) CustomLogInterceptor.sensitive: true},
           contentType:
               formUrlEncoded ? Headers.formUrlEncodedContentType : null,
         ),

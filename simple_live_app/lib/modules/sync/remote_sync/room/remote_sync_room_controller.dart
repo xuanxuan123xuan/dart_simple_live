@@ -12,12 +12,16 @@ import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
+import 'package:simple_live_app/services/douyu_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
+import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
+import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -34,9 +38,7 @@ class RemoteSyncRoomController extends BaseController {
   StreamSubscription? _onFavoriteSubscription;
   StreamSubscription? _onHistorySubscription;
   StreamSubscription? _onShieldWordSubscription;
-  StreamSubscription? _onBiliAccountSubscription;
-  StreamSubscription? _onDouyinAccountSubscription;
-  StreamSubscription? _onKuaishouAccountSubscription;
+  StreamSubscription<RoomSyncPayload>? _onAccountSubscription;
   var currentRoomId = "--".obs;
   RxList<RoomUser> roomUsers = <RoomUser>[].obs;
   bool get hasValidRoomId =>
@@ -236,16 +238,7 @@ class RemoteSyncRoomController extends BaseController {
     _onShieldWordSubscription = signalR.onShieldWordStream.listen((data) {
       onReceiveShieldWord(data);
     });
-    _onBiliAccountSubscription = signalR.onBiliAccountStream.listen((data) {
-      onReceiveBiliAccount(data);
-    });
-    _onDouyinAccountSubscription = signalR.onDouyinAccountStream.listen((data) {
-      onReceiveDouyinAccount(data);
-    });
-    _onKuaishouAccountSubscription =
-        signalR.onKuaishouAccountStream.listen((data) {
-      onReceiveKuaishouAccount(data);
-    });
+    _onAccountSubscription = signalR.onAccountStream.listen(onReceiveAccount);
   }
 
   SyncProgress _stageProgress(String stage, RoomSyncPayload payload) {
@@ -373,54 +366,22 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveBiliAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveAccount(RoomSyncPayload payload) async {
     try {
-      var jsonBody = json.decode(payload.content);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      var cookie = jsonBody['cookie']?.toString() ?? "";
-      if (cookie.isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      BiliBiliAccountService.instance.setCookie(cookie);
-      BiliBiliAccountService.instance.loadUserInfo();
-      SmartDialog.showToast('已同步哔哩哔哩账号');
+      final type = payload.accountType;
+      final body = jsonDecode(payload.content);
+      final credentials = !SyncAccountType.legacy.contains(type) && body is Map
+          ? body['credentials']
+          : body;
+      final imported = await ProfileBackupService.instance.importAccount(
+        type,
+        credentials,
+        verifyBilibili: true,
+      );
+      SmartDialog.showToast(imported ? "已同步账号" : "账号数据无效，已跳过");
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
-    }
-  }
-
-  void onReceiveDouyinAccount(RoomSyncPayload payload) async {
-    try {
-      var jsonBody = json.decode(payload.content);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      var cookie = jsonBody['cookie']?.toString() ?? "";
-      if (cookie.isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      DouyinAccountService.instance.setCookie(cookie);
-      SmartDialog.showToast('已同步抖音账号');
-    } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
-    }
-  }
-
-  void onReceiveKuaishouAccount(RoomSyncPayload payload) async {
-    try {
-      var jsonBody = json.decode(payload.content);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      KuaishouAccountService.instance.importBackupMap(jsonBody);
-      SmartDialog.showToast('已同步快手账号');
-    } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
+      SmartDialog.showToast("同步账号失败，请重试");
+      Log.w("房间账号导入失败：${e.runtimeType}");
     }
   }
 
@@ -528,18 +489,20 @@ class RemoteSyncRoomController extends BaseController {
       return;
     }
     final items = <_AccountSyncItem>[
-      if (BiliBiliAccountService.instance.logined.value)
+      if (BiliBiliAccountService.instance.logined.value &&
+          BiliBiliAccountService.instance.cookie.trim().isNotEmpty)
         _AccountSyncItem(
           label: "哔哩哔哩",
           action: "SendBiliAccount",
           content: {"cookie": BiliBiliAccountService.instance.cookie},
         ),
-      if (DouyinAccountService.instance.hasCookie.value)
+      if (DouyinAccountService.instance.hasCookie.value &&
+          DouyinAccountService.instance.cookie.trim().isNotEmpty)
         _AccountSyncItem(
           label: "抖音",
           action: "SendDouyinAccount",
           content: {
-            "accountType": "douyin",
+            "accountType": SyncAccountType.douyin,
             "cookie": DouyinAccountService.instance.cookie,
           },
         ),
@@ -550,8 +513,26 @@ class RemoteSyncRoomController extends BaseController {
           action: "SendKuaishouAccount",
           content: {
             ...KuaishouAccountService.instance.exportBackupMap(),
-            "accountType": "kuaishou",
+            "accountType": SyncAccountType.kuaishou,
           },
+        ),
+      if (DouyuAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "斗鱼",
+          action: "SendDouyuAccount",
+          content: SyncAccountType.credentialsEnvelope(
+            SyncAccountType.douyu,
+            DouyuAccountService.instance.cookie,
+          ),
+        ),
+      if (XiaohongshuAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "小红书",
+          action: "SendXiaohongshuAccount",
+          content: SyncAccountType.credentialsEnvelope(
+            SyncAccountType.xiaohongshu,
+            XiaohongshuAccountService.instance.cookie,
+          ),
         ),
     ];
     if (items.isEmpty) {
@@ -580,7 +561,7 @@ class RemoteSyncRoomController extends BaseController {
             content: json.encode(item.content),
           );
           if (!response.isSuccess) {
-            failed.add("${item.label}（${response.message}）");
+            failed.add(item.label);
           }
         } catch (e) {
           failed.add(item.label);
@@ -600,8 +581,8 @@ class RemoteSyncRoomController extends BaseController {
         );
       }
     } catch (e) {
-      SmartDialog.showToast("同步登录信息失败：${exceptionToString(e)}");
-      Log.logPrint(e);
+      SmartDialog.showToast("同步登录信息失败，请重试");
+      Log.w("房间登录信息发送失败：${e.runtimeType}");
     } finally {
       SyncProgressDialog.dismiss();
     }
@@ -647,14 +628,11 @@ class RemoteSyncRoomController extends BaseController {
     _onFavoriteSubscription?.cancel();
     _onHistorySubscription?.cancel();
     _onShieldWordSubscription?.cancel();
-    _onBiliAccountSubscription?.cancel();
-    _onDouyinAccountSubscription?.cancel();
-    _onKuaishouAccountSubscription?.cancel();
+    _onAccountSubscription?.cancel();
     signalR.dispose();
     super.onClose();
   }
 }
-
 
 class _AccountSyncItem {
   const _AccountSyncItem({

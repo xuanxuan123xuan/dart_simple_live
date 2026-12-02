@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:web_socket_channel/io.dart';
 
@@ -58,20 +59,10 @@ class SignalRService {
   Stream<RoomSyncPayload> get onShieldWordStream =>
       _onShieldWordStreamController.stream;
 
-  final _onBiliAccountStreamController =
+  final _onAccountStreamController =
       StreamController<RoomSyncPayload>.broadcast();
-  Stream<RoomSyncPayload> get onBiliAccountStream =>
-      _onBiliAccountStreamController.stream;
-
-  final _onDouyinAccountStreamController =
-      StreamController<RoomSyncPayload>.broadcast();
-  Stream<RoomSyncPayload> get onDouyinAccountStream =>
-      _onDouyinAccountStreamController.stream;
-
-  final _onKuaishouAccountStreamController =
-      StreamController<RoomSyncPayload>.broadcast();
-  Stream<RoomSyncPayload> get onKuaishouAccountStream =>
-      _onKuaishouAccountStreamController.stream;
+  Stream<RoomSyncPayload> get onAccountStream =>
+      _onAccountStreamController.stream;
 
   final _onRoomDestroyedStreamController = StreamController<String>.broadcast();
   Stream<String> get onRoomDestroyedStream =>
@@ -169,9 +160,8 @@ class SignalRService {
     }
     final stopwatch = Stopwatch()..start();
     try {
-      final request = await client
-          .getUrl(healthUrl)
-          .timeout(const Duration(seconds: 5));
+      final request =
+          await client.getUrl(healthUrl).timeout(const Duration(seconds: 5));
       final response =
           await request.close().timeout(const Duration(seconds: 5));
       await response.drain<void>();
@@ -205,7 +195,8 @@ class SignalRService {
     if (error is TimeoutException || text.contains("TimeoutException")) {
       return "连接超时";
     }
-    if (text.contains("SocketException") || text.contains("HandshakeException")) {
+    if (text.contains("SocketException") ||
+        text.contains("HandshakeException")) {
       return "无法连接";
     }
     return text.replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
@@ -295,8 +286,8 @@ class SignalRService {
       payload: {
         "overlay": overlay,
         "content": content,
-        if (action == "SendDouyinAccount") "accountType": "douyin",
-        if (action == "SendKuaishouAccount") "accountType": "kuaishou",
+        if (_accountSendTypes[action] case final accountType?)
+          "accountType": accountType,
         ...extraPayload,
       },
       successTypes: const {"ack"},
@@ -314,9 +305,7 @@ class SignalRService {
     _onFavoriteStreamController.close();
     _onHistoryStreamController.close();
     _onShieldWordStreamController.close();
-    _onBiliAccountStreamController.close();
-    _onDouyinAccountStreamController.close();
-    _onKuaishouAccountStreamController.close();
+    _onAccountStreamController.close();
     _onRoomDestroyedStreamController.close();
     _onRoomUserUpdatedStreamController.close();
     _stopHeartbeat();
@@ -406,13 +395,14 @@ class SignalRService {
           _emitBoolString(data, _onShieldWordStreamController);
           break;
         case "biliAccountReceived":
-          _emitAccountPayload(data);
-          break;
         case "douyinAccountReceived":
-          _emitBoolString(data, _onDouyinAccountStreamController);
-          break;
         case "kuaishouAccountReceived":
-          _emitBoolString(data, _onKuaishouAccountStreamController);
+        case "douyuAccountReceived":
+        case "xiaohongshuAccountReceived":
+          final account = RoomSyncPayload.fromAccountMessage(data);
+          if (account != null) {
+            _onAccountStreamController.add(account);
+          }
           break;
         case "roomDestroyed":
           _onRoomDestroyedStreamController
@@ -433,7 +423,7 @@ class SignalRService {
           break;
       }
     } catch (e) {
-      Log.logPrint(e);
+      Log.w("同步消息解析失败：${e.runtimeType}");
     }
   }
 
@@ -446,35 +436,6 @@ class SignalRService {
       return;
     }
     controller.add(RoomSyncPayload.fromMap(Map<String, dynamic>.from(payload)));
-  }
-
-  // The deployed sync service historically exposed only the Bili account
-  // message type. Account payloads carry their provider so newer account
-  // types can use that stable transport without breaking older servers.
-  void _emitAccountPayload(Map<String, dynamic> message) {
-    final payload = message["payload"];
-    var accountType = payload is Map
-        ? payload["accountType"]?.toString().toLowerCase()
-        : null;
-    if (accountType == null || accountType.isEmpty) {
-      final content = payload is Map ? payload["content"] : null;
-      if (content is String) {
-        try {
-          final decoded = jsonDecode(content);
-          if (decoded is Map) {
-            accountType = decoded["accountType"]?.toString().toLowerCase();
-          }
-        } catch (_) {
-          // The normal account handlers report malformed content.
-        }
-      }
-    }
-    final target = switch (accountType) {
-      "douyin" => _onDouyinAccountStreamController,
-      "kuaishou" => _onKuaishouAccountStreamController,
-      _ => _onBiliAccountStreamController,
-    };
-    _emitBoolString(message, target);
   }
 
   void _handleSocketError(Object error, StackTrace stackTrace) {
@@ -593,6 +554,13 @@ class SignalRService {
         "version": Utils.packageInfo.version,
       };
 
+  static const _accountSendTypes = {
+    "SendDouyinAccount": SyncAccountType.douyin,
+    "SendKuaishouAccount": SyncAccountType.kuaishou,
+    "SendDouyuAccount": SyncAccountType.douyu,
+    "SendXiaohongshuAccount": SyncAccountType.xiaohongshu,
+  };
+
   String _mapSendAction(String action) {
     switch (action) {
       case "SendFavorite":
@@ -602,12 +570,10 @@ class SignalRService {
       case "SendShieldWord":
         return "sendShieldWord";
       case "SendBiliAccount":
-        return "sendBiliAccount";
       case "SendDouyinAccount":
-        // Keep compatibility with sync servers deployed before the
-        // Douyin/Kuaishou message types were added.
-        return "sendBiliAccount";
       case "SendKuaishouAccount":
+      case "SendDouyuAccount":
+      case "SendXiaohongshuAccount":
         return "sendBiliAccount";
       default:
         return action;
@@ -660,7 +626,8 @@ class SyncServerPreset {
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || (other is SyncServerPreset && other.wsUrl == wsUrl);
+      identical(this, other) ||
+      (other is SyncServerPreset && other.wsUrl == wsUrl);
 
   @override
   int get hashCode => wsUrl.hashCode;
@@ -703,27 +670,51 @@ class RoomSyncPayload {
   });
 
   factory RoomSyncPayload.fromMap(Map<String, dynamic> payload) {
-    var accountType = payload["accountType"]?.toString().toLowerCase() ?? "";
-    if (accountType.isEmpty) {
-      final content = payload["content"];
-      if (content is String) {
-        try {
-          final decoded = jsonDecode(content);
-          if (decoded is Map) {
-            accountType = decoded["accountType"]?.toString().toLowerCase() ?? "";
-          }
-        } catch (_) {}
-      }
-    }
     return RoomSyncPayload(
       overlay: payload["overlay"] == true,
       content: payload["content"]?.toString() ?? "",
-      accountType: accountType,
       chunkIndex: _readInt(payload["chunkIndex"], fallback: 1),
       chunkTotal: _readInt(payload["chunkTotal"], fallback: 1),
       itemStart: _readInt(payload["itemStart"], fallback: 0),
       itemEnd: _readInt(payload["itemEnd"], fallback: 0),
       itemTotal: _readInt(payload["itemTotal"], fallback: 0),
+    );
+  }
+
+  static RoomSyncPayload? fromAccountMessage(Map<String, dynamic> message) {
+    final payload = message['payload'];
+    final content = payload is Map ? payload['content'] : null;
+    if (content is! String) return null;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(content);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map) return null;
+
+    final eventType = message['type'];
+    final dedicatedType = switch (eventType) {
+      'douyinAccountReceived' => SyncAccountType.douyin,
+      'kuaishouAccountReceived' => SyncAccountType.kuaishou,
+      'douyuAccountReceived' => SyncAccountType.douyu,
+      'xiaohongshuAccountReceived' => SyncAccountType.xiaohongshu,
+      _ => null,
+    };
+    if (eventType != 'biliAccountReceived' && dedicatedType == null) {
+      return null;
+    }
+    String? type = dedicatedType;
+    for (final raw in [payload['accountType'], decoded['accountType']]) {
+      if (raw == null || (raw is String && raw.trim().isEmpty)) continue;
+      final declared = SyncAccountType.parse(raw);
+      if (declared == null || (type != null && type != declared)) return null;
+      type = declared;
+    }
+    return RoomSyncPayload(
+      overlay: payload['overlay'] == true,
+      content: content,
+      accountType: type ?? SyncAccountType.bilibili,
     );
   }
 

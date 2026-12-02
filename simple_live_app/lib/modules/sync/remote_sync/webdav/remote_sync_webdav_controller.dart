@@ -3,21 +3,18 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/constant.dart';
-import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/webdav_client.dart';
-import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
-import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
@@ -37,6 +34,17 @@ class RemoteSyncWebDAVController extends BaseController {
   var isSyncBlockWord = true.obs;
   var isSyncBilibiliAccount = true.obs;
   var isSyncDouyinAccount = true.obs;
+  final isSyncKuaishouAccount = false.obs;
+  final isSyncDouyuAccount = false.obs;
+  final isSyncXiaohongshuAccount = false.obs;
+
+  Set<String> get _selectedAccountSiteIds => {
+        if (isSyncBilibiliAccount.value) SyncAccountType.bilibili,
+        if (isSyncDouyinAccount.value) SyncAccountType.douyin,
+        if (isSyncKuaishouAccount.value) SyncAccountType.kuaishou,
+        if (isSyncDouyuAccount.value) SyncAccountType.douyu,
+        if (isSyncXiaohongshuAccount.value) SyncAccountType.xiaohongshu,
+      };
 
   late DAVClient davClient;
   var user = "--".obs;
@@ -46,15 +54,18 @@ class RemoteSyncWebDAVController extends BaseController {
   final _userFollowJsonName = 'SimpleLive_follows.json';
   final _userHistoriesJsonName = 'SimpleLive_histories.json';
   final _userBlockedWordJsonName = 'SimpleLive_blocked_word.json';
-  final _userBilibiliAccountJsonName = 'SimpleLive_bilibili_account.json';
-  final _userDouyinAccountJsonName = 'SimpleLive_douyin_account.json';
+  static const _legacyAccountFiles = {
+    SyncAccountType.bilibili: 'SimpleLive_bilibili_account.json',
+    SyncAccountType.douyin: 'SimpleLive_douyin_account.json',
+  };
   final _userSettingsJsonName = 'SimpleLive_Settings.json';
   final _userTagsJsonName = 'SimpleLive_Tags.json';
-  final _profileJsonName = 'SimpleLive_Profile_v4.json';
-  final _legacyProfileJsonNames = const {
+  static const _profileJsonNames = [
+    'SimpleLive_Profile_v4.json',
     'SimpleLive_Profile_v3.json',
     'SimpleLive_Profile_v2.json',
-  };
+    'SimpleLive_Profile_v1.json',
+  ];
 
   @override
   void onInit() {
@@ -149,7 +160,7 @@ class RemoteSyncWebDAVController extends BaseController {
   Future<void> doWebDAVUpload() async {
     SyncProgressDialog.show(const SyncProgress(stage: "正在打包备份"));
     try {
-      final value = await _backupData();
+      final value = ZipEncoder().encode(buildBackupArchive()) ?? <int>[];
       if (value.isNotEmpty) {
         SyncProgressDialog.update(const SyncProgress(stage: "正在上传到云端"));
         var result = await davClient.backup(Uint8List.fromList(value));
@@ -168,78 +179,61 @@ class RemoteSyncWebDAVController extends BaseController {
         SmartDialog.showToast("上传失败");
       }
     } catch (e) {
-      Log.e("WebDAV 上传失败：$e", StackTrace.current);
-      SmartDialog.showToast("上传失败：${exceptionToString(e)}");
+      Log.w("WebDAV 上传失败：${e.runtimeType}");
+      SmartDialog.showToast("上传失败，请重试");
     } finally {
       SyncProgressDialog.dismiss();
     }
   }
 
-  // 备份所有数据
-  Future<List<int>> _backupData() async {
+  Archive buildBackupArchive() {
+    final selected = _selectedAccountSiteIds;
+    final follows = isSyncFollows.value;
+    final histories = isSyncHistories.value;
+    final shields = isSyncBlockWord.value;
+    final profile = ProfileBackupService.instance.exportProfileMap(
+      accountSiteIds: selected,
+      options: ProfileExportOptions(
+        accounts: selected.isNotEmpty,
+        follows: follows,
+        histories: histories,
+        shields: shields,
+        shieldPresets: shields,
+      ),
+    );
     final archive = Archive();
-    List<int> zipBytes = [];
-    try {
-      final profileMap = ProfileBackupService.instance.exportProfileMap(
-        includeXiaohongshuAccount: false,
-      );
-      final profileJson =
-          const JsonEncoder.withIndent("  ").convert(profileMap);
-      archive.addFile(
-        ArchiveFile.string(
-          _profileJsonName,
-          profileJson,
-        ),
-      );
+    _addJsonFile(archive, _profileJsonNames.first, profile);
+    if (follows) {
       _addJsonFile(
-        archive,
-        _userFollowJsonName,
-        {'data': profileMap['followUsers'] ?? const []},
-      );
+          archive, _userFollowJsonName, {'data': profile['followUsers']});
       _addJsonFile(
-        archive,
-        _userTagsJsonName,
-        {'data': profileMap['followUserTags'] ?? const []},
-      );
-      _addJsonFile(
-        archive,
-        _userHistoriesJsonName,
-        {'data': profileMap['histories'] ?? const []},
-      );
-      _addJsonFile(
-        archive,
-        _userBlockedWordJsonName,
-        {'data': AppSettingsController.instance.allShieldValues.toList()},
-      );
-      _addJsonFile(
-        archive,
-        _userBilibiliAccountJsonName,
-        {
-          'data': {'cookie': BiliBiliAccountService.instance.cookie}
-        },
-      );
-      _addJsonFile(
-        archive,
-        _userDouyinAccountJsonName,
-        {
-          'data': {'cookie': DouyinAccountService.instance.cookie}
-        },
-      );
-      final transportSettings = Map<dynamic, dynamic>.from(
-        LocalStorageService.instance.settingsBox.toMap(),
-      )..remove(LocalStorageService.kXiaohongshuCookie);
-      _addJsonFile(
-        archive,
-        _userSettingsJsonName,
-        {'data': transportSettings},
-      );
-      final zipEncoder = ZipEncoder();
-      zipBytes = zipEncoder.encode(archive) ?? <int>[];
-    } catch (e) {
-      Log.logPrint(e);
-      SmartDialog.showToast("备份失败：$e");
+          archive, _userTagsJsonName, {'data': profile['followUserTags']});
     }
-    return zipBytes;
+    if (histories) {
+      _addJsonFile(
+          archive, _userHistoriesJsonName, {'data': profile['histories']});
+    }
+    if (shields) {
+      final shield = profile['danmuShield'] as Map;
+      _addJsonFile(archive, _userBlockedWordJsonName, {'data': shield['raw']});
+    }
+    final accounts = profile['accounts'] as Map?;
+    final items = accounts?['items'] as List? ?? const [];
+    for (final item in items.whereType<Map>()) {
+      final name = _legacyAccountFiles[item['siteId']];
+      final cookie = SyncAccountType.readCookie(item);
+      if (name != null && cookie != null) {
+        _addJsonFile(archive, name, {
+          'data': {'cookie': cookie}
+        });
+      }
+    }
+    _addJsonFile(
+      archive,
+      _userSettingsJsonName,
+      {'data': profile['settings']},
+    );
+    return archive;
   }
 
   void _addJsonFile(Archive archive, String name, Map<String, dynamic> data) {
@@ -271,44 +265,8 @@ class RemoteSyncWebDAVController extends BaseController {
       SyncProgressDialog.update(const SyncProgress(stage: "正在解压备份"));
       final data = await downloadFile.readAsBytes();
       final archive = _decodeWebDavBackupArchive(data);
-      final profileFile = archive
-          .where(
-            (file) =>
-                file.isFile &&
-                (file.name == _profileJsonName ||
-                    _legacyProfileJsonNames.contains(file.name)),
-          )
-          .firstOrNull;
-      if (profileFile != null) {
-        try {
-          final summary = await ProfileBackupService.instance.importProfileJson(
-            utf8.decode(profileFile.content),
-            overwrite: true,
-            options: ProfileImportOptions(
-              settings: true,
-              follows: isSyncFollows.value,
-              histories: isSyncHistories.value,
-              shields: isSyncBlockWord.value,
-              shieldPresets: isSyncBlockWord.value,
-            ),
-            onProgress: SyncProgressDialog.update,
-          );
-          Log.i("已同步完整配置包：${summary.message}");
-        } catch (e) {
-          Log.e("同步完整配置包失败：$e", StackTrace.current);
-          rethrow;
-        }
-        for (ArchiveFile file in archive) {
-          if (file.name == _userBilibiliAccountJsonName ||
-              file.name == _userDouyinAccountJsonName) {
-            await _recovery(file, onProgress: SyncProgressDialog.update);
-          }
-        }
-      } else {
-        for (ArchiveFile file in archive) {
-          await _recovery(file, onProgress: SyncProgressDialog.update);
-        }
-      }
+      await restoreBackupArchive(archive,
+          onProgress: SyncProgressDialog.update);
       SmartDialog.showToast('同步完成');
       DateTime recoverTime = DateTime.now();
       lastRecoverTime.value = Utils.parseTime(recoverTime);
@@ -316,8 +274,8 @@ class RemoteSyncWebDAVController extends BaseController {
           LocalStorageService.kWebDAVLastRecoverTime,
           recoverTime.millisecondsSinceEpoch);
     } catch (e) {
-      Log.e("WebDAV 恢复失败：$e", StackTrace.current);
-      SmartDialog.showToast("恢复失败：${exceptionToString(e)}");
+      Log.w("WebDAV 恢复失败：${e.runtimeType}");
+      SmartDialog.showToast("恢复失败，备份无效或无法读取");
     } finally {
       SyncProgressDialog.dismiss();
       try {
@@ -331,98 +289,127 @@ class RemoteSyncWebDAVController extends BaseController {
     }
   }
 
-  Future<void> _recovery(
-    ArchiveFile file, {
+  Future<void> restoreBackupArchive(
+    Archive archive, {
     SyncProgressCallback? onProgress,
   }) async {
-    if (file.isFile && file.name.endsWith('.json')) {
-      var jsonString = utf8.decode(file.content);
-      var jsonData = json.decode(jsonString)['data'];
-      // 同步follows
-      if (file.name == _userFollowJsonName && isSyncFollows.value) {
-        try {
-          final result = await BulkDataImportService.importFollowUsers(
-            jsonData,
-            overwrite: true,
-            onProgress: onProgress,
-          );
-          EventBus.instance.emit(Constant.kUpdateFollow, 0);
-          Log.i('已同步关注用户列表：${result.logSummary}');
-        } catch (e) {
-          Log.e('同步关注用户列表失败: $e', StackTrace.current);
-        }
-      } else if (file.name == _userHistoriesJsonName && isSyncHistories.value) {
-        try {
-          final result = await BulkDataImportService.importHistories(
-            jsonData,
-            onProgress: onProgress,
-          );
-          EventBus.instance.emit(Constant.kUpdateHistory, 0);
-          Log.i('已同步用户观看历史记录：${result.logSummary}');
-        } catch (e) {
-          Log.e('同步用户观看历史记录失败: $e', StackTrace.current);
-        }
-      } else if (file.name == _userBlockedWordJsonName &&
-          isSyncBlockWord.value) {
-        try {
-          final result = await BulkDataImportService.importShieldValues(
-            jsonData,
-            onProgress: onProgress,
-          );
-          Log.i('已同步用户屏蔽词：${result.logSummary}');
-        } catch (e) {
-          Log.e('同步用户屏蔽词失败:$e', StackTrace.current);
-        }
-      } else if (file.name == _userBilibiliAccountJsonName &&
-          isSyncBilibiliAccount.value) {
-        try {
-          var cookie = jsonData['cookie'];
-          BiliBiliAccountService.instance.setCookie(cookie);
-          BiliBiliAccountService.instance.loadUserInfo();
-          Log.i('已同步哔哩哔哩账号');
-        } catch (e) {
-          Log.e('同步哔哩哔哩账号失败：$e', StackTrace.current);
-        }
-      } else if (file.name == _userDouyinAccountJsonName &&
-          isSyncDouyinAccount.value) {
-        try {
-          final cookie = jsonData['cookie']?.toString() ?? "";
-          if (cookie.isEmpty) {
-            DouyinAccountService.instance.clearCookie();
-          } else {
-            DouyinAccountService.instance.setCookie(cookie);
-          }
-          Log.i('已同步抖音账号');
-        } catch (e) {
-          Log.e('同步抖音账号失败：$e', StackTrace.current);
-        }
-      } else if (file.name == _userSettingsJsonName) {
-        try {
-          await LocalStorageService.instance.settingsBox.clear();
-          LocalStorageService.instance.settingsBox.putAll(jsonData);
-          AppSettingsController.instance.reloadFromStorage();
-          Log.i('已同步用户设置');
-        } catch (e) {
-          Log.e("同步用户设置失败：$e", StackTrace.current);
-        }
-      } else if (file.name == _userTagsJsonName && isSyncFollows.value) {
-        try {
-          final result = await BulkDataImportService.importFollowTags(
-            jsonData,
-            overwrite: true,
-            onProgress: onProgress,
-          );
-          EventBus.instance.emit(Constant.kUpdateFollow, 0);
-          Log.i('已同步用户自定义标签：${result.logSummary}');
-        } catch (e) {
-          Log.e('同步用户自定义标签失败:$e', StackTrace.current);
-        }
-      } else {
-        return;
-      }
-    } else {
-      Log.i('不是正确的文件名');
+    final selected = _selectedAccountSiteIds;
+    final follows = isSyncFollows.value;
+    final histories = isSyncHistories.value;
+    final shields = isSyncBlockWord.value;
+    final files = <String, ArchiveFile>{};
+    for (final file in archive) {
+      if (file.isFile) files.putIfAbsent(file.name, () => file);
     }
+    ArchiveFile? profile;
+    for (final name in _profileJsonNames) {
+      profile = files[name];
+      if (profile != null) break;
+    }
+
+    final backup = ProfileBackupService.instance;
+    if (profile != null) {
+      final inspection = backup.inspectProfileJson(utf8.decode(profile.content));
+      final summary = await backup.importInspectedProfile(
+        inspection,
+        overwrite: true,
+        options: ProfileImportOptions(
+          accounts: selected.isNotEmpty,
+          verifyBilibili: true,
+          accountSiteIds: selected,
+          follows: follows,
+          histories: histories,
+          shields: shields,
+          shieldPresets: shields,
+        ),
+        onProgress: onProgress,
+      );
+      final included = inspection.payload['included'];
+      if (included is Map && included['accounts'] == false) {
+        selected.clear();
+      } else {
+        selected.removeAll(summary.importedAccountSiteIds);
+      }
+      Log.i("已同步配置包：${summary.message}");
+    }
+
+    // Split legacy files supply credentials absent from the profile.
+    for (final entry in _legacyAccountFiles.entries) {
+      if (!selected.contains(entry.key)) continue;
+      final file = files[entry.value];
+      if (file == null) continue;
+      try {
+        if (await backup.importAccount(
+          entry.key,
+          _legacyFileData(file),
+          verifyBilibili: true,
+        )) {
+          selected.remove(entry.key);
+        }
+      } catch (e) {
+        Log.w("WebDAV 旧版账号恢复失败：${e.runtimeType}");
+      }
+    }
+    if (profile != null) return;
+
+    final settings = files[_userSettingsJsonName];
+    if (settings != null) {
+      final raw = _legacyFileData(settings);
+      if (raw is Map && raw.isNotEmpty) {
+        await backup.importLegacyProfileMap(
+          {'config': raw},
+          overwrite: true,
+          options: ProfileImportOptions(
+            accounts: selected.isNotEmpty,
+            verifyBilibili: true,
+            accountSiteIds: selected,
+            follows: false,
+            histories: false,
+            shields: false,
+            shieldPresets: false,
+          ),
+        );
+      }
+    }
+    if (follows) {
+      final tags = files[_userTagsJsonName];
+      final users = files[_userFollowJsonName];
+      if (tags != null) {
+        await BulkDataImportService.importFollowTags(
+          _legacyFileData(tags),
+          overwrite: true,
+          onProgress: onProgress,
+        );
+      }
+      if (users != null) {
+        await BulkDataImportService.importFollowUsers(
+          _legacyFileData(users),
+          overwrite: true,
+          onProgress: onProgress,
+        );
+      }
+      EventBus.instance.emit(Constant.kUpdateFollow, 0);
+    }
+    final history = files[_userHistoriesJsonName];
+    if (histories && history != null) {
+      await BulkDataImportService.importHistories(
+        _legacyFileData(history),
+        onProgress: onProgress,
+      );
+      EventBus.instance.emit(Constant.kUpdateHistory, 0);
+    }
+    final shield = files[_userBlockedWordJsonName];
+    if (shields && shield != null) {
+      await BulkDataImportService.importShieldValues(
+        _legacyFileData(shield),
+        onProgress: onProgress,
+      );
+    }
+  }
+
+  Object? _legacyFileData(ArchiveFile file) {
+    final decoded = jsonDecode(utf8.decode(file.content));
+    return decoded is Map ? decoded['data'] : null;
   }
 
   // ui控制--密码可见控制

@@ -9,11 +9,8 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
-import 'package:simple_live_app/services/bilibili_account_service.dart';
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
-import 'package:simple_live_app/services/douyu_account_service.dart';
-import 'package:simple_live_app/services/douyin_account_service.dart';
-import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -224,13 +221,11 @@ class SyncService extends GetxService {
       serverRouter.post('/sync/history', _syncHistoryReuqest);
       serverRouter.post('/sync/blocked_word', _syncBlockedWordReuqest);
       serverRouter.post('/sync/profile', _syncProfileReuqest);
-      serverRouter.post('/sync/account/bilibili', _syncBiliAccountReuqest);
-      serverRouter.post('/sync/account/douyin', _syncDouyinAccountReuqest);
-      serverRouter.post('/sync/account/douyu', _syncDouyuAccountRequest);
-      serverRouter.post(
-        '/sync/account/xiaohongshu',
-        _syncXiaohongshuAccountRequest,
-      );
+      for (final type in SyncAccountType.values) {
+        if (type == SyncAccountType.kuaishou) continue;
+        serverRouter.post('/sync/account/$type',
+            (shelf.Request request) => _syncAccount(request, type));
+      }
 
       server = await shelf_io.serve(
         serverRouter,
@@ -297,13 +292,7 @@ class SyncService extends GetxService {
       'version': Utils.packageInfo.version,
       'address': ipAddress.value,
       'port': httpPort,
-      'supportedAccountTypes': const [
-        'bilibili',
-        'douyin',
-        'kuaishou',
-        'douyu',
-        'xiaohongshu',
-      ],
+      'supportedAccountTypes': SyncAccountType.values.toList(),
     });
   }
 
@@ -489,6 +478,7 @@ class SyncService extends GetxService {
       final summary = await ProfileBackupService.instance.importProfileJson(
         body,
         overwrite: overlay == 1,
+        options: const ProfileImportOptions(verifyBilibili: true),
         onProgress: SyncProgressDialog.update,
       );
       SmartDialog.showToast('已同步配置包');
@@ -500,6 +490,7 @@ class SyncService extends GetxService {
       });
     } catch (e) {
       SyncProgressDialog.dismiss();
+      Log.w("局域网配置包导入失败：${e.runtimeType}");
       return toJsonResponse({
         'status': false,
         'message': '配置包无效或导入失败',
@@ -549,114 +540,28 @@ class SyncService extends GetxService {
     };
   }
 
-  /// 同步哔哩哔哩账号
-  Future<shelf.Response> _syncBiliAccountReuqest(shelf.Request request) async {
+  Future<shelf.Response> _syncAccount(
+      shelf.Request request, String type) async {
     try {
-      var body = await request.readAsString();
-      Log.d('_syncBiliAccountReuqest');
-      var jsonBody = json.decode(body);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
+      final body = jsonDecode(await request.readAsString());
+      if (body is Map &&
+          (!body.containsKey('accountType') ||
+              SyncAccountType.parse(body['accountType']) == type) &&
+          await ProfileBackupService.instance.importAccount(
+            type,
+            body,
+            verifyBilibili: true,
+          )) {
+        SmartDialog.showToast('已同步账号');
+        return toJsonResponse({'status': true, 'message': 'success'});
       }
-      var cookie = jsonBody['cookie']?.toString() ?? "";
-      if (cookie.isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      BiliBiliAccountService.instance.setCookie(cookie);
-      BiliBiliAccountService.instance.loadUserInfo();
-      SmartDialog.showToast('已同步哔哩哔哩账号');
-      return toJsonResponse({
-        'status': true,
-        'message': 'success',
-      });
     } catch (e) {
-      return toJsonResponse({
-        'status': false,
-        'message': '账号数据无效或凭据未能保存',
-      });
+      Log.w("局域网账号导入失败：${e.runtimeType}");
     }
-  }
-
-  /// 同步抖音账号
-  Future<shelf.Response> _syncDouyinAccountReuqest(
-      shelf.Request request) async {
-    try {
-      var body = await request.readAsString();
-      Log.d('_syncDouyinAccountReuqest');
-      var jsonBody = json.decode(body);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      var cookie = jsonBody['cookie']?.toString() ?? "";
-      if (cookie.isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      DouyinAccountService.instance.setCookie(cookie);
-      SmartDialog.showToast('已同步抖音账号');
-      return toJsonResponse({
-        'status': true,
-        'message': 'success',
-      });
-    } catch (e) {
-      return toJsonResponse({
-        'status': false,
-        'message': '账号数据无效或凭据未能保存',
-      });
-    }
-  }
-
-  Future<shelf.Response> _syncDouyuAccountRequest(
-    shelf.Request request,
-  ) async {
-    try {
-      final jsonBody = json.decode(await request.readAsString());
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      final cookie = jsonBody['cookie']?.toString() ?? '';
-      if (cookie.trim().isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      if (!await DouyuAccountService.instance.setCookie(cookie)) {
-        throw const FormatException("斗鱼 Cookie 格式无效");
-      }
-      SmartDialog.showToast('已同步斗鱼账号');
-      return toJsonResponse({'status': true, 'message': 'success'});
-    } catch (_) {
-      return toJsonResponse({
-        'status': false,
-        'message': '账号数据无效或凭据未能保存',
-      });
-    }
-  }
-
-  /// 同步小红书账号，不输出请求体以保护 Cookie。
-  Future<shelf.Response> _syncXiaohongshuAccountRequest(
-    shelf.Request request,
-  ) async {
-    try {
-      final body = await request.readAsString();
-      Log.d('_syncXiaohongshuAccountRequest');
-      final jsonBody = json.decode(body);
-      if (jsonBody is! Map) {
-        throw const FormatException("账号数据格式不是对象");
-      }
-      final cookie = jsonBody['cookie']?.toString() ?? '';
-      if (cookie.trim().isEmpty) {
-        throw const FormatException("账号 Cookie 为空");
-      }
-      final saved = await XiaohongshuAccountService.instance.setCookie(cookie);
-      if (!saved) {
-        throw const FormatException("小红书 Cookie 格式无效");
-      }
-      SmartDialog.showToast('已同步小红书账号');
-      return toJsonResponse({'status': true, 'message': 'success'});
-    } catch (e) {
-      return toJsonResponse({
-        'status': false,
-        'message': '账号数据无效或凭据未能保存',
-      });
-    }
+    return toJsonResponse({
+      'status': false,
+      'message': '账号数据无效或凭据未能保存',
+    });
   }
 
   shelf.Response toJsonResponse(Map<String, dynamic> data) {

@@ -32,7 +32,7 @@ class SyncDevicePage extends GetView<SyncDeviceController> {
                 ListTile(
                   leading: const Icon(Remix.file_transfer_line),
                   title: const Text("同步完整配置包"),
-                  subtitle: const Text("设置、关注、历史和屏蔽数据一起同步"),
+                  subtitle: const Text("包含设置、关注、历史、屏蔽数据及接收端支持的登录信息"),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     controller.syncProfile();

@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class CustomLogInterceptor extends Interceptor {
+  static const sensitive = "sensitive";
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     options.extra["ts"] = DateTime.now().millisecondsSinceEpoch;
@@ -13,6 +14,10 @@ class CustomLogInterceptor extends Interceptor {
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
+    if (err.requestOptions.extra[sensitive] == true) {
+      handler.next(err);
+      return;
+    }
     var time =
         DateTime.now().millisecondsSinceEpoch - err.requestOptions.extra["ts"];
     if (!kReleaseMode) {
@@ -26,7 +31,8 @@ Request Query：${HttpLogSanitizer.redact(err.requestOptions.queryParameters)}
 Request Data：${HttpLogSanitizer.redact(err.requestOptions.data)}
 Request Headers：${HttpLogSanitizer.redact(err.requestOptions.headers)}
 Response Headers：${HttpLogSanitizer.redact(err.response?.headers.map)}
-Response Data：${HttpLogSanitizer.redact(err.response?.data)}''', err.stackTrace);
+Response Data：${HttpLogSanitizer.redact(err.response?.data)}''',
+          err.stackTrace);
     } else {
       CoreLog.e('''[HTTP Error] [${err.type}] [Time:${time}ms]
 ${HttpLogSanitizer.redactText(err.message, requestUri: err.requestOptions.uri)}
@@ -38,7 +44,8 @@ Request Query：${HttpLogSanitizer.redact(err.requestOptions.queryParameters)}
 Request Data：${HttpLogSanitizer.redact(err.requestOptions.data)}
 Request Headers：${HttpLogSanitizer.redact(err.requestOptions.headers)}
 Response Headers：${HttpLogSanitizer.redact(err.response?.headers.map)}
-Response Data：${HttpLogSanitizer.redact(err.response?.data)}''', err.stackTrace);
+Response Data：${HttpLogSanitizer.redact(err.response?.data)}''',
+          err.stackTrace);
     }
 
     super.onError(err, handler);
@@ -46,6 +53,10 @@ Response Data：${HttpLogSanitizer.redact(err.response?.data)}''', err.stackTrac
 
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
+    if (response.requestOptions.extra[sensitive] == true) {
+      handler.next(response);
+      return;
+    }
     var time = DateTime.now().millisecondsSinceEpoch -
         response.requestOptions.extra["ts"];
     if (!kReleaseMode) {

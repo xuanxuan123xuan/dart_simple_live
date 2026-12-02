@@ -1,3 +1,4 @@
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/models/sync_client_info_model.dart';
 import 'package:simple_live_app/requests/http_client.dart';
 import 'package:simple_live_app/services/sync_service.dart';
@@ -111,6 +112,7 @@ class SyncClientRequest {
     var data = await HttpClient.instance.postJson(
       url,
       data: body,
+      sensitive: true,
       queryParameters: {
         'overlay': overlay ? '1' : '0',
       },
@@ -123,63 +125,30 @@ class SyncClientRequest {
     }
   }
 
-  Future<bool> syncBiliAccount(SyncClinet client, String cookie) async {
-    var url = "http://${client.address}:${client.port}/sync/account/bilibili";
-    var data = await HttpClient.instance.postJson(
-      url,
-      data: {
-        "cookie": cookie,
-      },
-    );
+  Future<bool> syncBiliAccount(SyncClinet client, String cookie) =>
+      _syncAccount(client, SyncAccountType.bilibili, cookie);
 
-    if (data["status"]) {
-      return true;
-    } else {
-      throw data["message"];
+  Future<bool> syncDouyinAccount(SyncClinet client, String cookie) =>
+      _syncAccount(client, SyncAccountType.douyin, cookie);
+
+  Future<bool> syncDouyuAccount(SyncClinet client, String cookie) =>
+      _syncAccount(client, SyncAccountType.douyu, cookie);
+
+  Future<bool> syncXiaohongshuAccount(SyncClinet client, String cookie) =>
+      _syncAccount(client, SyncAccountType.xiaohongshu, cookie);
+
+  Future<bool> _syncAccount(
+      SyncClinet client, String type, String cookie) async {
+    try {
+      final data = await HttpClient.instance.postJson(
+        "http://${client.address}:${client.port}/sync/account/$type",
+        data: {"cookie": cookie},
+        sensitive: true,
+      );
+      if (data is Map && data["status"] == true) return true;
+    } catch (_) {
+      // Transport errors can contain the submitted request body.
     }
-  }
-
-  Future<bool> syncDouyinAccount(SyncClinet client, String cookie) async {
-    var url = "http://${client.address}:${client.port}/sync/account/douyin";
-    var data = await HttpClient.instance.postJson(
-      url,
-      data: {
-        "cookie": cookie,
-      },
-    );
-
-    if (data["status"]) {
-      return true;
-    } else {
-      throw data["message"];
-    }
-  }
-
-  Future<bool> syncDouyuAccount(SyncClinet client, String cookie) async {
-    final url = "http://${client.address}:${client.port}/sync/account/douyu";
-    final data = await HttpClient.instance.postJson(
-      url,
-      data: {"cookie": cookie},
-    );
-    if (data["status"]) {
-      return true;
-    }
-    throw data["message"];
-  }
-
-  Future<bool> syncXiaohongshuAccount(
-    SyncClinet client,
-    String cookie,
-  ) async {
-    final url =
-        "http://${client.address}:${client.port}/sync/account/xiaohongshu";
-    final data = await HttpClient.instance.postJson(
-      url,
-      data: {"cookie": cookie},
-    );
-    if (data["status"]) {
-      return true;
-    }
-    throw data["message"];
+    throw StateError("账号同步失败");
   }
 }

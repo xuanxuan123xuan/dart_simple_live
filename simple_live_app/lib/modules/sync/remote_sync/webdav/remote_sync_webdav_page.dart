@@ -49,7 +49,17 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                           title: const Text("上传到云端"),
                           subtitle: Text("上次上传：${controller.lastUploadTime}"),
                           leading: const Icon(Icons.cloud_upload_outlined),
-                          trailing: const Icon(Icons.chevron_right),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: '同步选项',
+                                icon: const Icon(Icons.settings),
+                                onPressed: showSetting,
+                              ),
+                              const Icon(Icons.chevron_right),
+                            ],
+                          ),
                           onTap: () {
                             controller.doWebDAVUpload();
                           },
@@ -85,10 +95,9 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
 
   void showSetting() {
     Utils.showBottomSheet(
-      title: '同步选项',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      title: '上传与恢复选项',
+      child: ListView(
+        shrinkWrap: true,
         children: [
           AppStyle.divider,
           Obx(
@@ -140,6 +149,22 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
               onChanged: (value) => controller.changeIsSyncDouyinAccount(),
             ),
           ),
+          for (final (label, selected) in [
+            ('同步快手账号池', controller.isSyncKuaishouAccount),
+            ('同步斗鱼账号', controller.isSyncDouyuAccount),
+            ('同步小红书账号', controller.isSyncXiaohongshuAccount),
+          ]) ...[
+            AppStyle.divider,
+            Obx(
+              () => CheckboxListTile(
+                secondary: const Icon(Icons.account_circle_outlined),
+                title: Text(label),
+                value: selected.value,
+                controlAffinity: ListTileControlAffinity.trailing,
+                onChanged: (value) => selected.value = value ?? false,
+              ),
+            ),
+          ],
           AppStyle.divider,
         ],
       ),
