@@ -35,6 +35,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   RecordingSession? _active;
   RecordingSource? _source;
   RecordingSource? _pendingReleaseSource;
+  String? _pendingReleaseSessionId;
   Future<void> Function()? _beforeStop;
   IOSink? _frames;
   bool _transitioning = false, _workerRunning = false, _foreground = true;
@@ -52,13 +53,38 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   Object? _materialError;
   final Map<String, Future<void>> _saves = {};
   Future<void> _materialWrites = Future.value();
+  Future<bool> _hasRawFile(RecordingSession session) async {
+    final stat = await File(session.rawPath).stat();
+    return stat.type == FileSystemEntityType.file && stat.size > 0;
+  }
+
+  /// Resolve the original under the session's file lease, including a partial
+  /// capture. The document picker copies it; it never rewrites the session.
+  Future<File> originalFile(RecordingSession session) async {
+    if (!await _hasRawFile(session)) throw StateError('原始录制文件不存在');
+    return File(session.rawPath);
+  }
+
+  Future<String> playbackPath(RecordingSession session) async {
+    final path = session.outputPath;
+    if (path != null && path.isNotEmpty && path != session.rawPath &&
+        await File(path).exists()) {
+      return path;
+    }
+    final original = await originalFile(session);
+    if (savesOriginalOnly) await _captureBackend.probe(original.path);
+    return original.path;
+  }
+
   Future<void> _captureOperations = Future.value();
   StreamSubscription<FileSystemEvent>? _directoryWatch;
   bool _directoryRefreshScheduled = false;
+  bool get savesOriginalOnly => _backend is OhosRecordingBackend;
   List<RecordingSession> get sessions => List.unmodifiable(_sessions);
   RecordingSession? get activeSession => _active;
   bool get isRecording => _active != null;
   bool get isScanningDirectory => _scanningRoot;
+  bool isFinalizing(String id) => _pendingReleaseSessionId == id;
   String? get directoryPath => _root;
 
   /// Whether this service still owns source-side work for the player.
@@ -167,7 +193,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         }.contains(session.status)) {
           session.status = RecordingStatus.interrupted;
           session.phase = RecordingLifecycleState.failed;
-          session.error = '上次任务未正常结束，原始文件已保留，可重试导出';
+          session.error = '上次任务未正常结束，请检查保留的原始文件';
           try {
             await _save(session);
           } on Object catch (error) {
@@ -217,12 +243,18 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
 
   void _watchDirectory(String root) {
     unawaited(_directoryWatch?.cancel());
-    _directoryWatch = Directory(root).watch(recursive: true).listen((_) {
-      _scheduleDirectoryRefresh();
-    }, onError: (Object error, StackTrace stack) {
+    _directoryWatch = null;
+    void onError(Object error, StackTrace stack) {
       RecordingDiagnostics.instance.write('service.directory.watchFailed',
           data: {'directory': root}, error: error, stackTrace: stack);
-    });
+    }
+    try {
+      _directoryWatch = Directory(root)
+          .watch(recursive: Platform.operatingSystem != 'ohos')
+          .listen((_) => _scheduleDirectoryRefresh(), onError: onError);
+    } on Object catch (error, stack) {
+      onError(error, stack);
+    }
   }
 
   void _scheduleDirectoryRefresh() {
@@ -266,19 +298,26 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _refreshFileState(RecordingSession session) async {
+    if (savesOriginalOnly && await _hasRawFile(session)) {
+      session.fileState = RecordingFileState.raw;
+      return;
+    }
     final output = session.outputPath == null || session.outputPath!.isEmpty
         ? null
         : File(session.outputPath!);
-    if (output != null && await output.exists()) {
+    if (output != null &&
+        (!savesOriginalOnly || output.path != session.rawPath) &&
+        await output.exists()) {
       session.fileState = session.status == RecordingStatus.complete
           ? RecordingFileState.playable
           : RecordingFileState.raw;
       return;
     }
-    if (await File(session.rawPath).exists()) {
+    if (!savesOriginalOnly && await _hasRawFile(session)) {
       session.fileState = RecordingFileState.raw;
       return;
     }
+    if (savesOriginalOnly) session.outputPath = null;
     if (session.status == RecordingStatus.recording ||
         session.status == RecordingStatus.interrupted) {
       session.fileState = RecordingFileState.partial;
@@ -324,6 +363,10 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (_active != null || _transitioning) {
       throw StateError('Already recording');
     }
+    if (savesOriginalOnly && request.mode != RecordingMode.videoOnly) {
+      throw UnsupportedError('鸿蒙录制当前仅支持保存原始 MKV');
+    }
+    if (!_foreground) throw StateError('请返回前台后再开始录制');
     _transitioning = true;
     final now = DateTime.now();
     final id = '${now.microsecondsSinceEpoch}';
@@ -351,8 +394,10 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       stage(phase);
-      await Directory(p.join(session.directory, 'sprites'))
-          .create(recursive: true);
+      final directory = session.mode == RecordingMode.videoOnly
+          ? session.directory
+          : p.join(session.directory, 'sprites');
+      await Directory(directory).create(recursive: true);
       stage('saveInitialManifest');
       await _save(session);
       _source = request.source;
@@ -368,10 +413,12 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       _spriteIds.clear();
       _materialError = null;
       _materialWrites = Future.value();
-      _frames = File(p.join(session.directory, 'frames.jsonl')).openWrite();
-      unawaited(_frames!.done.then<void>((_) {}, onError: (Object error) {
-        _materialError = error;
-      }));
+      if (session.mode != RecordingMode.videoOnly) {
+        _frames = File(p.join(session.directory, 'frames.jsonl')).openWrite();
+        unawaited(_frames!.done.then<void>((_) {}, onError: (Object error) {
+          _materialError = error;
+        }));
+      }
       _sessions.insert(0, session);
       stage('ready');
       await _save(session);
@@ -392,7 +439,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       }
       Object? releaseError;
       try {
-        await _releaseSourceOwner(request.source);
+        await _releaseSourceOwner(request.source, sessionId: session.id);
       } on Object catch (error, stack) {
         releaseError = error;
         RecordingDiagnostics.instance.write(
@@ -401,8 +448,14 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
             error: error,
             stackTrace: stack);
       }
+      await _frames?.close().catchError((Object _) {});
+      _frames = null;
+      _beforeStop = null;
+      _active = null;
       session.status = RecordingStatus.failed;
-      session.fileState = RecordingFileState.failed;
+      session.fileState = await _hasRawFile(session)
+          ? RecordingFileState.raw
+          : RecordingFileState.failed;
       session.phase = RecordingLifecycleState.failed;
       session.failure = _recordingError(
         releaseError ?? error,
@@ -536,7 +589,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         await _stop(reason);
       });
 
-  Future<void> _releaseSourceOwner(RecordingSource source) async {
+  Future<void> _releaseSourceOwner(RecordingSource source,
+      {String? sessionId}) async {
     if (source is RecordingSourceLifetime) {
       try {
         await (source as RecordingSourceLifetime).release();
@@ -544,12 +598,14 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         // Retain the source so callers can retry and player mutation stays
         // behind this ownership barrier.
         _pendingReleaseSource = source;
+        _pendingReleaseSessionId ??= sessionId;
         _source = source;
         rethrow;
       }
     }
     if (identical(_pendingReleaseSource, source)) {
       _pendingReleaseSource = null;
+      _pendingReleaseSessionId = null;
     }
     if (identical(_source, source)) _source = null;
   }
@@ -576,6 +632,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (session == null || _transitioning) return;
     _transitioning = true;
     session.phase = RecordingLifecycleState.stopping;
+    session.stopReason = reason;
     final stageClock = Stopwatch()..start();
     void stage(String name) {
       developer.log(
@@ -646,8 +703,9 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         session.outputPath = session.rawPath;
         session.fileState = RecordingFileState.raw;
       }
-      session.stopReason = reason;
-      session.status = RecordingStatus.ready;
+      session.status = savesOriginalOnly
+          ? RecordingStatus.complete
+          : RecordingStatus.ready;
       session.failure = null;
       session.phase = RecordingLifecycleState.idle;
     } on Object catch (error) {
@@ -661,7 +719,9 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       session.captureFailed = session.captureFailed || _materialError != null;
       session.error = session.captureFailed
           ? '弹幕素材捕获失败，原始视频已保留，可单独播放或无损导出'
-          : '录制停止时发生错误，原始文件与弹幕素材已保留';
+          : savesOriginalOnly
+              ? '未能确认录制文件完整'
+              : '录制停止时发生错误，原始文件与弹幕素材已保留';
       final raw = File(session.rawPath);
       if (info?.valid == true) {
         session.outputPath = raw.path;
@@ -686,7 +746,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       final source = _source;
       if (source != null) {
         try {
-          await _releaseSourceOwner(source);
+          await _releaseSourceOwner(source, sessionId: session.id);
         } on Object catch (error, stackTrace) {
           releaseError = error;
           releaseStack = stackTrace;
@@ -703,6 +763,13 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       _beforeStop = null;
       _frames = null;
       _transitioning = false;
+      if (savesOriginalOnly && session.status == RecordingStatus.failed &&
+          await _hasRawFile(session)) {
+        session.fileState = RecordingFileState.raw;
+        if (releaseError == null) {
+          session.error = '录制未正常结束，已保留原文件，可尝试回放或导出';
+        }
+      }
       try {
         await _save(session);
       } on Object {
@@ -773,6 +840,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (_scanningRoot) throw StateError('Recording directory scan is busy');
     final session = _find(id);
     if (session == _active ||
+        isFinalizing(id) ||
         session.status == RecordingStatus.queued ||
         session.status == RecordingStatus.exporting ||
         _mutatingSessions.contains(id) ||
@@ -788,6 +856,9 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> exportSession(String id, {bool burnDanmaku = false}) async {
+    if (savesOriginalOnly) {
+      throw UnsupportedError('请从录制文件导出原格式 MKV');
+    }
     if (_shuttingDown) throw StateError('Recording service is shut down');
     if (_scanningRoot) throw StateError('Recording directory scan is busy');
     final session = _find(id);
@@ -1216,6 +1287,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (_scanningRoot) throw StateError('Recording directory scan is busy');
     final session = _find(id);
     if (session == _active ||
+        isFinalizing(id) ||
         session.status == RecordingStatus.exporting ||
         session.status == RecordingStatus.queued ||
         _leasedSessions.contains(id) ||

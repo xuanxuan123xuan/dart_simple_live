@@ -15,11 +15,13 @@ class RecordingSessionTile extends StatelessWidget {
     required this.onCompose,
     required this.onShareMaterials,
     this.operationBusy = false,
+    this.originalOnly = false,
     super.key,
   });
 
   final RecordingSession session;
   final bool operationBusy;
+  final bool originalOnly;
   final VoidCallback onDelete;
   final VoidCallback onExport;
   final VoidCallback onCancelExport;
@@ -31,7 +33,7 @@ class RecordingSessionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canExport = switch (session.status) {
+    final canExport = !originalOnly && switch (session.status) {
       RecordingStatus.ready ||
       RecordingStatus.interrupted ||
       RecordingStatus.failed ||
@@ -43,8 +45,10 @@ class RecordingSessionTile extends StatelessWidget {
         session.status == RecordingStatus.recording ||
         session.status == RecordingStatus.exporting ||
         session.status == RecordingStatus.queued;
-    final canPlay = !taskBusy && (session.outputPath?.isNotEmpty ?? false);
-    final canCompose = !taskBusy &&
+    final hasRaw = originalOnly && session.fileState == RecordingFileState.raw;
+    final canPlay = !taskBusy &&
+        (hasRaw || (session.outputPath?.isNotEmpty ?? false));
+    final canCompose = !originalOnly && !taskBusy &&
         session.mode != RecordingMode.videoOnly &&
         session.timelineConfirmed &&
         !session.captureFailed;
@@ -93,7 +97,8 @@ class RecordingSessionTile extends StatelessWidget {
                         icon: const Icon(Icons.auto_awesome),
                         label: const Text('合成弹幕'),
                       ),
-                    if (!taskBusy && session.mode != RecordingMode.videoOnly)
+                    if (!originalOnly && !taskBusy &&
+                        session.mode != RecordingMode.videoOnly)
                       TextButton.icon(
                         onPressed: onShareMaterials,
                         icon: const Icon(Icons.folder_zip_outlined),
@@ -124,12 +129,19 @@ class RecordingSessionTile extends StatelessWidget {
                         onPressed: onShare,
                         icon: const Icon(Icons.share_outlined),
                       ),
-                      IconButton(
-                        tooltip: '另存为',
+                      if (!originalOnly)
+                        IconButton(
+                          tooltip: '另存为',
+                          onPressed: onSaveAs,
+                          icon: const Icon(Icons.save_alt),
+                        ),
+                    ],
+                    if (!taskBusy && hasRaw)
+                      TextButton.icon(
                         onPressed: onSaveAs,
                         icon: const Icon(Icons.save_alt),
+                        label: const Text('导出原始 MKV'),
                       ),
-                    ],
                   ],
                 ),
               ),
@@ -142,15 +154,15 @@ class RecordingSessionTile extends StatelessWidget {
   String get _subtitle {
     final date = Utils.parseTime(session.createdAt);
     final duration = _formatDuration(session.durationMs);
-    final mode = recordingModeLabel(session.mode);
+    final mode = originalOnly ? '原始 MKV' : recordingModeLabel(session.mode);
     final statusText = switch (session.status) {
       RecordingStatus.recording => '录制中',
       RecordingStatus.interrupted => '录制中断',
-      RecordingStatus.ready => '等待导出',
+      RecordingStatus.ready => originalOnly ? '已保存原文件' : '等待导出',
       RecordingStatus.queued => '等待处理',
       RecordingStatus.exporting => '正在导出',
       RecordingStatus.complete => '已完成',
-      RecordingStatus.failed => '导出失败',
+      RecordingStatus.failed => originalOnly ? '录制异常' : '导出失败',
     };
     final details = <String>[date, duration, mode, statusText]
         .where((item) => item.isNotEmpty)

@@ -51,6 +51,7 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
   String? _sessionId;
   RecordingSource? _source;
   Future<void>? _togglePending;
+  Future<void>? _stopPending;
   bool _disposed = false;
   bool _choosing = false;
   int _intentRevision = 0;
@@ -62,6 +63,7 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
   bool get busy =>
       _choosing ||
       _togglePending != null ||
+      _stopPending != null ||
       (_source != null && !active && _service.ownsSource(_source!)) ||
       {
         RecordingLifecycleState.starting,
@@ -90,7 +92,7 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
         _state != RecordingLifecycleState.failed) {
       _state = RecordingLifecycleState.idle;
     }
-    _lastError = _service.activeSession?.failure;
+    if (active) _lastError = _service.activeSession?.failure;
     notifyListeners();
   }
 
@@ -122,7 +124,10 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
     _choosing = true;
     notifyListeners();
     try {
-      final mode = await chooseRecordingMode(context);
+      final mode = await chooseRecordingMode(
+        context,
+        originalOnly: _service.savesOriginalOnly,
+      );
       if (mode == null ||
           _disposed ||
           revision != _intentRevision ||
@@ -139,11 +144,13 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
       await _service.initialize(directory.path);
       await rememberRecordingDirectory(directory);
       if (_disposed || revision != _intentRevision || !canRecord()) return;
+      var sourceFailed = false;
       final source = await factory(mode, (error, stack) {
+        sourceFailed = true;
         RecordingDiagnostics.instance.write('ui.source.error',
             error: error, stackTrace: stack);
         if (active) {
-          unawaited(stop(reason: '录制写入中断'));
+          unawaited(stop(reason: '录制写入中断').catchError((Object _) {}));
         }
       });
       if (_disposed || revision != _intentRevision || !canRecord()) {
@@ -165,7 +172,11 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
       _sessionId = _service.activeSession?.id;
       _state = RecordingLifecycleState.recording;
       _lastError = null;
-      if (!_disposed) showMessage('录制已开始');
+      if (sourceFailed && revision == _intentRevision) {
+        await stop(reason: '录制写入中断');
+      } else if (!_disposed && revision == _intentRevision) {
+        showMessage('正在录制，可在停止后检查 MKV');
+      }
     } catch (error, stack) {
       RecordingDiagnostics.instance.write('ui.start.failed',
           error: error, stackTrace: stack);
@@ -189,15 +200,31 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
     }
   }
 
-  Future<void> stop({String reason = '手动停止'}) async {
-    if (_disposed && !active) return;
+  Future<void> stop({String reason = '手动停止'}) {
     ++_intentRevision;
+    if (_stopPending != null) return _stopPending!;
+    if (_source == null) return Future<void>.value();
+    final operation = _stop(reason);
+    return _stopPending = operation.whenComplete(() {
+      _stopPending = null;
+      if (!_disposed) notifyListeners();
+    });
+  }
+
+  Future<void> _stop(String reason) async {
     _state = RecordingLifecycleState.stopping;
     try {
       await _service.stop(reason: reason);
-      _state = RecordingLifecycleState.idle;
-      _lastError = null;
-      if (!_disposed) showMessage('录制已保存，可在“录制文件”中查看');
+      final session = _service.sessions.where(
+        (session) => session.id == _sessionId,
+      ).firstOrNull;
+      _lastError = session?.failure;
+      _state = _lastError == null
+          ? RecordingLifecycleState.idle
+          : RecordingLifecycleState.failed;
+      if (!_disposed && session != null) {
+        showMessage(session.error ?? '录制已保存，可在“录制文件”中查看');
+      }
     } catch (error, stack) {
       RecordingDiagnostics.instance.write('ui.stop.failed',
           error: error, stackTrace: stack);
@@ -224,9 +251,9 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
     ++_intentRevision;
     _state = RecordingLifecycleState.stopping;
     try {
-      if (active || _service.ownsSource(_source ?? _NoopSource.instance)) {
+      if (_source != null) {
         try {
-          await _service.stop(reason: '离开直播间');
+          await stop(reason: '离开直播间');
         } on Object catch (error, stack) {
           RecordingDiagnostics.instance.write('ui.close.stopFailed',
               error: error, stackTrace: stack);
@@ -243,18 +270,4 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
       super.dispose();
     }
   }
-}
-
-/// A sentinel used only to avoid nullable source branching while closing.
-class _NoopSource implements RecordingSource {
-  const _NoopSource._();
-  static const instance = _NoopSource._();
-  @override
-  Future<void> start(String path) async {}
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<Duration> mediaPosition() async => Duration.zero;
-  @override
-  Future<RecordingTimeline?> timeline() async => null;
 }

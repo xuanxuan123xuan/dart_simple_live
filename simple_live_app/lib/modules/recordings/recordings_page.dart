@@ -106,19 +106,26 @@ class _RecordingsPageState extends State<RecordingsPage> {
       );
 
   Future<void> _share(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
+        final path = _service.savesOriginalOnly &&
+                session.fileState == RecordingFileState.raw
+            ? (await _service.originalFile(session)).path
+            : await _output(session);
         await OhosDocumentService.shareFile(path, title: p.basename(path));
       }, '分享失败');
 
   Future<void> _saveAs(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
         if (!Utils.isOhos) throw UnsupportedError('仅鸿蒙文件导出可用');
-        final saved = await OhosDocumentService.saveFile(File(path));
+        final original = await _service.originalFile(session);
+        final saved = await OhosDocumentService.saveFile(
+          original,
+          fileName: '录制-${session.id}.mkv',
+        );
         if (saved) SmartDialog.showToast('录制已导出');
       }, '导出失败');
 
   Future<void> _play(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
+        final path = await _service.playbackPath(session);
+        if (!mounted) return;
         final lifetime = RecordingPlaybackLifetime();
         try {
           await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -159,6 +166,7 @@ class _RecordingsPageState extends State<RecordingsPage> {
             return Center(child: Text(_error!));
           }
           final sessions = _service.sessions;
+          final originalOnly = Utils.isOhos && _service.savesOriginalOnly;
           if (sessions.isEmpty) {
             return Center(
               child: Text(_directory == null ? '暂无录制文件' :
@@ -167,15 +175,21 @@ class _RecordingsPageState extends State<RecordingsPage> {
           }
           return ListView.separated(
             padding: const EdgeInsets.all(16),
-            itemCount: sessions.length,
+            itemCount: sessions.length + (originalOnly ? 1 : 0),
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
-              final session = sessions[index];
+              if (originalOnly && index == 0) {
+                return const Text(
+                  '退出直播间后可在此回放。鸿蒙支持导出原始 MKV，暂不支持 MP4、弹幕时间轴、弹幕数据导出和烧录。',
+                );
+              }
+              final session = sessions[index - (originalOnly ? 1 : 0)];
               final busy = _busy.contains(session.id) ||
-                  _service.isScanningDirectory;
+                  _service.isScanningDirectory || _service.isFinalizing(session.id);
               return RecordingSessionTile(
                 session: session,
                 operationBusy: busy,
+                originalOnly: originalOnly,
                 onDelete: () => _delete(session),
                 onExport: () => _export(session),
                 onCancelExport: () => _service.cancelExport(session.id),

@@ -998,10 +998,14 @@ class LiveRoomController extends PlayerController
     if (controller is! MpvOhosVideoController) {
       return '当前设备不支持录制：AVPlayer 不提供 Native 录制能力';
     }
-    if (listeningMode.value) return '录制前请先恢复视频输出';
+    if (listeningMode.value || listeningModeChanging.value) {
+      return '录制前请先恢复视频输出';
+    }
     final capabilities = _recordingCapabilities;
     if (capabilities == null) return '正在检测 Native 录制能力';
-    return capabilities.supported ? null : capabilities.reason;
+    if (!capabilities.supported) return capabilities.reason;
+    if (!controller.fileLoaded) return '等待当前直播线路加载完成';
+    return null;
   }
 
   String? get ohosRecordingCapabilityStatus {
@@ -1012,21 +1016,14 @@ class LiveRoomController extends PlayerController
         recordingError != null) {
       return '录制失败：${recordingError.message}';
     }
-    final capabilities = _recordingCapabilities;
-    if (capabilities == null) return null;
-    final limitations = <String>[
-      if (!capabilities.recordingTimeline) '时间轴校验不可用',
-      if (!capabilities.danmakuBurn) '弹幕烧录不可用',
-    ];
-    return limitations.isEmpty
-        ? 'Native MPV 录制可用'
-        : 'Native MPV 录制可用，${limitations.join('，')}';
+    return '可尝试录制原始 MKV，录制结果以停止后的文件检查为准';
   }
 
   bool _canStartRecording() =>
       Utils.isOhos &&
       !_roomDisposed &&
       !isPlayerClosing &&
+      !isBackground &&
       ohosPlaybackSource != null &&
       ohosRecordingUnavailableReason == null;
 
@@ -1083,8 +1080,12 @@ class LiveRoomController extends PlayerController
       MpvOhosVideoController controller) async {
     try {
       await controller.waitUntilCreated();
-      final bridge = await controller.initializeRecordingBridge();
-      final capabilities = await bridge.recordingCapabilities();
+      final bridge = OhosMpvRecordingBridge(
+        generation: controller.mpvGeneration,
+      );
+      final capabilities = RecordingCapabilities.fromNative(
+        await bridge.capabilities(),
+      );
       if (identical(ohosVideoController, controller) && !_roomDisposed) {
         _recordingCapabilities = capabilities;
         recordingCapabilitiesRevision.value++;
@@ -3588,6 +3589,14 @@ class LiveRoomController extends PlayerController
   /// 加载直播间信息
   void loadData() async {
     final loadGeneration = ++_loadGeneration;
+    if (recordingCoordinator.requested) {
+      try {
+        await stopOhosRecording(reason: '重新加载直播间');
+      } on Object {
+        return;
+      }
+      if (_roomDisposed || loadGeneration != _loadGeneration) return;
+    }
     _qualityPlaybackRequestInFlight = null;
     _resetQualityPresentation();
     _lockedQualityName.value = null;
@@ -4379,6 +4388,11 @@ class LiveRoomController extends PlayerController
       _ohosCurrentPlayerAllowsAutoLineSelection = allowOhosAutoLineSelection;
       _ohosPlayerStartedDuringRecovery = ohosPlaybackRecovery;
       await withListeningSource(() async {
+        if (_roomDisposed ||
+            !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
+          return;
+        }
+        await stopOhosRecording(reason: '更换直播源');
         if (_roomDisposed ||
             !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
           return;
@@ -7105,7 +7119,9 @@ ${errorStackTrace ?? ""}''');
 
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
-      unawaited(stopOhosRecording(reason: '应用进入后台'));
+      unawaited(
+        stopOhosRecording(reason: '应用进入后台').catchError((Object _) {}),
+      );
       unawaited(closeFollowHoldPreview());
       Log.d("进入后台:$state");
       unawaited(

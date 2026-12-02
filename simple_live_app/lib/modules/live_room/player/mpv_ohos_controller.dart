@@ -15,6 +15,7 @@
 //  - size/aspectRatio: mpv width x height
 //  - visualReady    : native video-frame-presented event for this stream
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
@@ -84,7 +85,14 @@ class MpvOhosVideoController extends VideoPlayerController {
   MpvOhosVideoController({
     required String url,
     Map<String, String> httpHeaders = const <String, String>{},
-  }) : super.networkUrl(Uri.parse(url), httpHeaders: httpHeaders);
+  })  : _localPlayback = false,
+        super.networkUrl(Uri.parse(url), httpHeaders: httpHeaders);
+
+  MpvOhosVideoController.recordingFile(String path)
+      : _localPlayback = true,
+        super.file(File(path));
+
+  final bool _localPlayback;
 
   static const MethodChannel _method = MethodChannel('simple_live/ohos_mpv');
   static const EventChannel _events =
@@ -191,7 +199,7 @@ class MpvOhosVideoController extends VideoPlayerController {
       throw StateError('鸿蒙播放器尚未创建');
     }
     final existing = _recordingBridge;
-    if (existing != null) {
+    if (existing != null && existing.state != OhosMpvRecordingState.released) {
       await existing.initialize();
       return existing;
     }
@@ -225,7 +233,10 @@ class MpvOhosVideoController extends VideoPlayerController {
   bool _containsYes(String v) => v == 'yes' || v == 'true';
 
   Future<void> mpvCreate() async {
-    final result = await _method.invokeMethod('create');
+    final result = await _method.invokeMethod(
+      'create',
+      _localPlayback ? {'localPlayback': true} : null,
+    );
     if (result is! Map) {
       throw StateError('鸿蒙播放器创建失败');
     }
@@ -632,7 +643,12 @@ class MpvOhosVideoController extends VideoPlayerController {
       _decoderPolicy.reset();
       _revealFallbackTimer?.cancel();
       _clearCache();
-      if (valueText == 'error') {
+      if (_localPlayback && valueText == 'error') {
+        final message = '无法读取录制文件';
+        _fileLoadedWaiter?.completeError(StateError(message));
+        _fileLoadedWaiter = null;
+        onFatal?.call(message);
+      } else if (valueText == 'error') {
         final code = event['code'];
         final text = event['text'] as String? ?? '';
         Log.w('[mpv-ctrl] end-file error code=${code ?? '?'} text=$text');
@@ -1066,7 +1082,10 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   @override
   Future<void> seekTo(Duration position) async {
-    // Live streams: seeking is a no-op; the latency chaser owns catch-up.
+    if (_localPlayback && _fileLoaded) {
+      await _setProperty(
+          'time-pos', (position.inMilliseconds / 1000).toString());
+    }
   }
 
   @override
@@ -1092,10 +1111,13 @@ class MpvOhosVideoController extends VideoPlayerController {
     await recordingBridge?.release();
     await _eventFanout.close();
     try {
-      await _method.invokeMethod('dispose', {'generation': _generation});
-    } on PlatformException {
-      // Player may already be gone.
+      if (_generation > 0) {
+        await _method.invokeMethod('dispose', {'generation': _generation});
+      }
+    } on PlatformException catch (error) {
+      if (_localPlayback && error.code != 'stale_player') rethrow;
+    } finally {
+      await super.dispose();
     }
-    await super.dispose();
   }
 }

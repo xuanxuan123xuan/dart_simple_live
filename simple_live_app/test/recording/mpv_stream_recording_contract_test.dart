@@ -22,8 +22,9 @@ void main() {
       contains('mpv_get_property('),
     );
     expect(plugin, contains("'recordingTimeline': false"));
-    expect(plugin, contains("setPropertyString('stream-record', recordingPath"));
-    expect(plugin, contains("setPropertyString('stream-record', ''"));
+    expect(plugin, contains('mpvNapi.setStreamRecord(path, generation)'));
+    expect(plugin, contains("mpvNapi.setStreamRecord('', this.createSeq)"));
+    expect(plugin, isNot(contains("'mkvMuxer': available")));
   });
 
   test('Dart recording bridge reuses the player event fan-out', () {
