@@ -1,22 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
-
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/controller/base_controller.dart';
+import 'package:simple_live_app/app/controller/site_tabs_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/home/home_list_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 
-class HomeController extends GetxController
-    with GetSingleTickerProviderStateMixin {
-  late TabController tabController;
-  HomeController() {
-    tabController =
-        TabController(length: Sites.supportSites.length, vsync: this);
-  }
-
+class HomeController extends SiteTabsController {
   StreamSubscription<dynamic>? streamSubscription;
 
   @override
@@ -29,26 +20,29 @@ class HomeController extends GetxController
         }
       },
     );
-    for (var site in Sites.supportSites) {
-      Get.put(HomeListController(site), tag: site.id);
-    }
-
     super.onInit();
   }
 
+  @override
+  void ensureSiteController(Site site) {
+    if (!Get.isRegistered<HomeListController>(tag: site.id)) {
+      Get.put(HomeListController(site), tag: site.id);
+    }
+  }
+
   void refreshOrScrollTop() {
-    var tabIndex = tabController.index;
-    BasePageController controller;
-    controller =
-        Get.find<HomeListController>(tag: Sites.supportSites[tabIndex].id);
-    controller.scrollToTopOrRefresh();
+    final current = tabs.sites[tabController.index];
+    final controller = Get.find<HomeListController>(tag: current.id);
+    if (controller.scrollController.hasClients) {
+      controller.scrollToTopOrRefresh();
+    }
   }
 
   void toSearch() {
     Get.toNamed(
       RoutePath.kSearch,
       arguments: {
-        "siteId": Sites.supportSites[tabController.index].id,
+        "siteId": tabs.sites[tabController.index].id,
       },
     );
   }

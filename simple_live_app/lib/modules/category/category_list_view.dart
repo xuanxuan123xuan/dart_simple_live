@@ -10,6 +10,8 @@ import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
+import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
+import 'package:simple_live_app/widgets/status/app_error_widget.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class CategoryListView extends StatelessWidget {
@@ -19,9 +21,7 @@ class CategoryListView extends StatelessWidget {
       Get.find<CategoryListController>(tag: tag);
   @override
   Widget build(BuildContext context) {
-    if (controller.site.id == Constant.kXiaohongshu) {
-      return const Center(child: XiaohongshuLinkOnlyNotice());
-    }
+    final isXiaohongshu = controller.site.id == Constant.kXiaohongshu;
     // The body scrolls behind the transparent app bar; only keep the
     // status-bar inset and a small gap below the floating selector.
     final topClearance = MediaQuery.paddingOf(context).top + 8;
@@ -44,61 +44,82 @@ class CategoryListView extends StatelessWidget {
             SliverToBoxAdapter(
               child: SizedBox(height: topClearance),
             ),
-            SliverPadding(
-              padding: AppStyle.edgeInsetsA12.copyWith(
-                top: 0,
-                bottom: 96,
-              ),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (_, i) {
-                    var item = controller.list[i];
-                    return Column(
-                      children: [
-                        Container(
-                          padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
-                          color: Colors.transparent,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            item.name,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+            if (controller.pageError.value || controller.pageEmpty.value)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: isXiaohongshu
+                      ? XiaohongshuLinkOnlyNotice(
+                          title: '小红书直播分类暂不可用',
+                          errorMessage: controller.pageError.value
+                              ? controller.errorMsg.value
+                              : null,
+                          onRetry: controller.loadData,
+                        )
+                      : controller.pageError.value
+                          ? AppErrorWidget(
+                              errorMsg: controller.errorMsg.value,
+                              onRefresh: controller.loadData,
+                            )
+                          : const AppEmptyWidget(),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: AppStyle.edgeInsetsA12.copyWith(
+                  top: 0,
+                  bottom: 96,
+                ),
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (_, i) {
+                      var item = controller.list[i];
+                      return Column(
+                        children: [
+                          Container(
+                            padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
+                            color: Colors.transparent,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              item.name,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                        Obx(
-                          () => GridView.count(
-                            shrinkWrap: true,
-                            padding: AppStyle.edgeInsetsV8,
-                            physics: const NeverScrollableScrollPhysics(),
-                            crossAxisCount:
-                                (MediaQuery.of(context).size.width ~/ 80)
-                                    .clamp(1, 12)
-                                    .toInt(),
-                            crossAxisSpacing: 8,
-                            mainAxisSpacing: 8,
-                            children: item.showAll.value
-                                ? (item.children
-                                    .map(
-                                      (e) => buildSubCategory(context, e),
-                                    )
-                                    .toList())
-                                : (item.take15
-                                    .map(
-                                      (e) => buildSubCategory(context, e),
-                                    )
-                                    .toList()
-                                  ..add(buildShowMore(item))),
+                          Obx(
+                            () => GridView.count(
+                              shrinkWrap: true,
+                              padding: AppStyle.edgeInsetsV8,
+                              physics: const NeverScrollableScrollPhysics(),
+                              crossAxisCount:
+                                  (MediaQuery.of(context).size.width ~/ 80)
+                                      .clamp(1, 12)
+                                      .toInt(),
+                              crossAxisSpacing: 8,
+                              mainAxisSpacing: 8,
+                              children: item.showAll.value
+                                  ? (item.children
+                                      .map(
+                                        (e) => buildSubCategory(context, e),
+                                      )
+                                      .toList())
+                                  : (item.take15
+                                      .map(
+                                        (e) => buildSubCategory(context, e),
+                                      )
+                                      .toList()
+                                    ..add(buildShowMore(item))),
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
-                  childCount: controller.list.length,
+                        ],
+                      );
+                    },
+                    childCount: controller.list.length,
+                  ),
                 ),
               ),
-            ),
           ],
         ),
       ),

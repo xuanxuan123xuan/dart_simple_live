@@ -427,6 +427,7 @@ class AppSettingsController extends GetxController {
     );
 
     initSiteSort();
+    initHiddenSiteIds();
     initHomeSort();
     initLiveRoomTabSort();
     initLiveRoomQuickAccessSettings();
@@ -452,26 +453,57 @@ class AppSettingsController extends GetxController {
   }
 
   void initSiteSort() {
-    var sort = LocalStorageService.instance
+    final storedOrder = LocalStorageService.instance
         .getValue(
           LocalStorageService.kSiteSort,
           Sites.allSites.keys.join(","),
         )
         .split(",");
-    // Remove retired site ids from older settings, then append newly added
-    // sites so an update never makes supportSites index a missing map entry.
-    sort = sort
-        .map((item) => item.trim())
-        .where((item) => Sites.allSites.containsKey(item))
-        .toSet()
-        .toList();
-    for (final key in Sites.allSites.keys) {
-      if (!sort.contains(key)) {
-        sort.add(key);
-      }
-    }
+    siteSort.value = _normalizeSiteSort(storedOrder);
+  }
 
-    siteSort.value = sort;
+  List<String> _normalizeSiteSort(Iterable<String> ids) => <String>{
+        ...ids.map((id) => id.trim()).where(Sites.allSites.containsKey),
+        ...Sites.allSites.keys,
+      }.toList();
+
+  void initHiddenSiteIds() {
+    final stored = LocalStorageService.instance.getValue(
+      LocalStorageService.kHiddenSiteIds,
+      "",
+    );
+    final hidden = stored
+        .split(",")
+        .map((id) => id.trim())
+        .where(Sites.allSites.containsKey)
+        .toSet();
+    if (siteSort.isNotEmpty && siteSort.every(hidden.contains)) {
+      hidden.remove(siteSort.first);
+    }
+    hiddenSiteIds.value = Set.unmodifiable(hidden);
+  }
+
+  bool isSiteVisible(String id) => !hiddenSiteIds.value.contains(id);
+
+  int get visibleSiteCount => siteSort.where(isSiteVisible).length;
+
+  bool setSiteVisible(String id, bool visible) {
+    if (!Sites.allSites.containsKey(id)) return false;
+    if (isSiteVisible(id) == visible) return true;
+    if (!visible && visibleSiteCount <= 1) return false;
+
+    final hidden = hiddenSiteIds.value.toSet();
+    if (visible) {
+      hidden.remove(id);
+    } else {
+      hidden.add(id);
+    }
+    hiddenSiteIds.value = Set.unmodifiable(hidden);
+    LocalStorageService.instance.setValue(
+      LocalStorageService.kHiddenSiteIds,
+      siteSort.where(hidden.contains).join(","),
+    );
+    return true;
   }
 
   void initHomeSort() {
@@ -1991,9 +2023,11 @@ class AppSettingsController extends GetxController {
     );
   }
 
-  RxList<String> siteSort = RxList<String>();
+  final siteSort = <String>[].obs;
+  final hiddenSiteIds = Rx<Set<String>>(const {});
+
   void setSiteSort(List<String> e) {
-    siteSort.value = e;
+    siteSort.value = _normalizeSiteSort(e);
     LocalStorageService.instance.setValue(
       LocalStorageService.kSiteSort,
       siteSort.join(","),

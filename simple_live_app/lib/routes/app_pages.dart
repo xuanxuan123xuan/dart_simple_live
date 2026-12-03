@@ -169,6 +169,7 @@ class AppPages {
             args.site,
             keyword: args.keyword,
             mode: args.searchMode,
+            followPlatformSettings: true,
           ),
           tag: args.scopeId,
         );

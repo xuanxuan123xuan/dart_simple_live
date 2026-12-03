@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/search/search_aggregate_controller.dart';
@@ -35,6 +36,9 @@ class _SearchPageState extends State<SearchPage> {
         : 0;
     searchController = TextEditingController(text: initialKeyword);
     searchMode = (initialMode == 1 ? 1 : 0).obs;
+    if (args is Map && args['pasteLiveLink'] == true) {
+      unawaited(_pasteLiveLink());
+    }
     if (initialKeyword.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || controller.isClosed) {
@@ -53,6 +57,17 @@ class _SearchPageState extends State<SearchPage> {
         guide.trackFocusRectFromKey(guideKey);
       }
     });
+  }
+
+  Future<void> _pasteLiveLink() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted || searchController.text.isNotEmpty) return;
+      final url = LiveRoomLinkParser.extractHttpUrl(data?.text ?? '');
+      if (url.isNotEmpty) searchController.text = url;
+    } on PlatformException {
+      // The search field remains available for manual input.
+    }
   }
 
   Future<void> search() async {

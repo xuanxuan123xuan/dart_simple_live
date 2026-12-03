@@ -50,6 +50,14 @@ class Sites {
         .map((key) => allSites[key]!)
         .toList();
   }
+
+  static List<Site> get visibleSites {
+    final settings = AppSettingsController.instance;
+    final ordered = supportSites;
+    if (ordered.isEmpty) return allSites.values.toList();
+    final visible = ordered.where((site) => settings.isSiteVisible(site.id));
+    return visible.isEmpty ? [ordered.first] : visible.toList();
+  }
 }
 
 class _KuaishouCategorySnapshotStore implements KuaishouCategorySnapshotStore {

@@ -13,6 +13,7 @@ import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
 import 'package:simple_live_app/widgets/glass/ohos_glass_surface.dart';
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class CategoryDetailPage extends GetView<CategoryDetailController> {
@@ -33,11 +34,25 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       MediaQuery.sizeOf(context).width,
       detailsExtent: 0,
     );
+    final isXiaohongshu = controller.site.id == Constant.kXiaohongshu;
     final content = KeepAliveWrapper(
       child: PageGridView(
         pageController: controller,
         padding: AppStyle.edgeInsetsA12,
         firstRefresh: true,
+        emptyWidget: isXiaohongshu
+            ? XiaohongshuLinkOnlyNotice(
+                title: '暂无小红书分类直播',
+                onRetry: controller.loadData,
+              )
+            : null,
+        errorWidget: isXiaohongshu
+            ? Obx(() => XiaohongshuLinkOnlyNotice(
+                  title: '小红书分类直播加载失败',
+                  errorMessage: controller.errorMsg.value,
+                  onRetry: controller.loadData,
+                ))
+            : null,
         mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
         crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
         crossAxisCount: layout.crossAxisCount,
