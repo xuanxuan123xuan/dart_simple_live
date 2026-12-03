@@ -62,6 +62,13 @@ class WebScoketUtils {
   /// 连接关闭
   final Function(String msg)? onClose;
 
+  /// Handles exhausted retries. With no handler, onClose receives the
+  /// original terminal notification.
+  final void Function()? onGiveUp;
+
+  /// Some protocols distinguish a successful message from an error frame.
+  final bool resetReconnectOnMessage;
+
   /// 尝试重连
   final Function()? onReconnect;
 
@@ -94,6 +101,8 @@ class WebScoketUtils {
     required this.heartBeatTime,
     this.onMessage,
     this.onClose,
+    this.onGiveUp,
+    this.resetReconnectOnMessage = true,
     this.onReconnect,
     this.onReady,
     this.onHeartBeat,
@@ -162,8 +171,9 @@ class WebScoketUtils {
       reconnectTimer?.cancel();
       reconnectTimer = null;
     }
+    final generation = ++_connectionGeneration;
     await _teardownConnection();
-    if (_manuallyClosed) {
+    if (_manuallyClosed || generation != _connectionGeneration) {
       return;
     }
     await _connectNextUrl();
@@ -191,7 +201,6 @@ class WebScoketUtils {
       webSocket = connection;
       await connection.ready;
       if (_manuallyClosed || generation != _connectionGeneration) {
-        await connection.close();
         return;
       }
       _ready(generation);
@@ -217,7 +226,11 @@ class WebScoketUtils {
   void _ready(int generation) {
     status = SocketStatus.connected;
     streamSubscription = webSocket?.stream.listen(
-      receiveMessage,
+      (data) {
+        if (generation == _connectionGeneration) {
+          receiveMessage(data);
+        }
+      },
       onError: (Object error, StackTrace stackTrace) {
         unawaited(
           _handleDisconnect(
@@ -240,7 +253,9 @@ class WebScoketUtils {
       cancelOnError: true,
     );
     onReady?.call();
-    initHeartBeat();
+    if (generation == _connectionGeneration) {
+      initHeartBeat();
+    }
   }
 
   void initHeartBeat() {
@@ -248,16 +263,27 @@ class WebScoketUtils {
     if (heartBeatTime <= 0) {
       return;
     }
+    final generation = _connectionGeneration;
     heartBeatTimer = Timer.periodic(
       Duration(milliseconds: heartBeatTime),
-      (_) => onHeartBeat?.call(),
+      (_) {
+        if (generation == _connectionGeneration) {
+          onHeartBeat?.call();
+        }
+      },
     );
   }
 
   void receiveMessage(dynamic data) {
+    if (resetReconnectOnMessage) {
+      resetReconnectBudget();
+    }
+    onMessage?.call(data);
+  }
+
+  void resetReconnectBudget() {
     reconnectTime = 0;
     _nextUrlIndex = 0;
-    onMessage?.call(data);
   }
 
   Future<void> _handleDisconnect(
@@ -274,10 +300,11 @@ class WebScoketUtils {
     _disconnectHandled = true;
     final disconnectedGeneration = ++_connectionGeneration;
     status = SocketStatus.failed;
+    final teardown = _teardownConnection();
     if (notifyError) {
       onClose?.call(error.toString());
     }
-    await _teardownConnection(invalidateGeneration: false);
+    await teardown;
     if (disconnectedGeneration == _connectionGeneration) {
       _scheduleReconnect();
     }
@@ -289,15 +316,21 @@ class WebScoketUtils {
     }
     if (reconnectTime >= maxReconnectTime) {
       status = SocketStatus.closed;
-      onClose?.call("重连超过最大次数，与服务器断开连接");
+      final giveUp = onGiveUp;
+      if (giveUp == null) {
+        onClose?.call("重连超过最大次数，与服务器断开连接");
+      } else {
+        giveUp();
+      }
       return;
     }
     reconnectTime += 1;
+    final generation = _connectionGeneration;
     reconnectTimer = _retryTimerFactory(reconnectDelay, () {
-      reconnectTimer = null;
-      if (_manuallyClosed) {
+      if (_manuallyClosed || generation != _connectionGeneration) {
         return;
       }
+      reconnectTimer = null;
       unawaited(_connectNextUrl());
     });
     onReconnect?.call();
@@ -337,13 +370,10 @@ class WebScoketUtils {
     reconnectTimer = null;
     reconnectTime = 0;
     _connectionGeneration += 1;
-    unawaited(_teardownConnection(invalidateGeneration: false));
+    unawaited(_teardownConnection());
   }
 
-  Future<void> _teardownConnection({bool invalidateGeneration = true}) async {
-    if (invalidateGeneration) {
-      _connectionGeneration += 1;
-    }
+  Future<void> _teardownConnection() async {
     heartBeatTimer?.cancel();
     heartBeatTimer = null;
     final subscription = streamSubscription;
