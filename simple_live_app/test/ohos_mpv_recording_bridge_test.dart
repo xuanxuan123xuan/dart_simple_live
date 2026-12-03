@@ -25,7 +25,7 @@ class _Runner implements RecordingNativeCommandRunner {
   }
   @override
   Future<Map<String, dynamic>> poll({required int generation}) async =>
-      {'generation': generation};
+      {'generation': generation, 'active': false};
   @override
   Future<Map<String, dynamic>> capabilities({required int generation}) async =>
       {'streamRecord': true};
@@ -38,6 +38,12 @@ class _StaleStartRunner extends _Runner {
       PlatformException(code: 'stale_player'),
     );
   }
+}
+
+class _TrailerErrorRunner extends _Runner {
+  @override
+  Future<Map<String, dynamic>> poll({required int generation}) async =>
+      {'generation': generation, 'active': false, 'nativeError': 2};
 }
 
 class _BusyReleaseRunner extends _Runner {
@@ -119,6 +125,20 @@ void main() {
       ),
     );
     expect(bridge.state, OhosMpvRecordingState.failed);
+  });
+
+  test('a native trailer error is reported even before the event arrives', () async {
+    final bridge = OhosMpvRecordingBridge(
+      generation: 7,
+      commands: _TrailerErrorRunner(),
+      events: const Stream.empty(),
+    );
+    final source = OhosMpvRecordingSource(bridge: bridge);
+    await source.start('/tmp/raw.mkv');
+    await expectLater(source.stop(), throwsA(isA<OhosMpvRecordingException>()));
+    expect(bridge.state, OhosMpvRecordingState.idle);
+    await source.release();
+    expect(bridge.state, OhosMpvRecordingState.released);
   });
 
   test('ignores recording events from another or missing generation', () async {

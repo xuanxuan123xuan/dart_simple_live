@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -96,6 +97,7 @@ std::atomic<OHNativeWindow *> g_nativeWindow{nullptr};
 enum class CommandType {
     LOAD_FILE,
     SET_PROPERTY,
+    SET_STREAM_RECORD,
     COMMAND,
     SET_GEOMETRY,
     RECONFIGURE_SURFACE,
@@ -113,6 +115,7 @@ struct MpvCommand {
     int32_t generation = 0;
     int32_t width = 0;
     int32_t height = 0;
+    bool localPlayback = false;
     std::shared_ptr<Completion> completion;
 };
 
@@ -150,6 +153,8 @@ std::atomic<int32_t> g_framePresentedGeneration{-1};
 std::atomic<int32_t> g_videoWidth{0};
 std::atomic<int32_t> g_videoHeight{0};
 std::atomic<bool> g_fileLoaded{false};
+std::atomic<int32_t> g_recordingGeneration{0};
+std::atomic<int32_t> g_recordingError{0};
 std::atomic<bool> g_coreIdle{true};
 
 void LogMpv(int priority, const char *msg) {
@@ -296,7 +301,7 @@ OperationResult CommandOnMpv(mpv_handle *mpv, const std::string &command) {
     return error < 0 ? Failure(error) : Success();
 }
 
-OperationResult LoadFileOnMpv(mpv_handle *mpv, const std::string &url) {
+OperationResult LoadFileOnMpv(mpv_handle *mpv, const std::string &url, bool localPlayback) {
     if (mpv == nullptr) {
         return Failure(kBridgeClosed, "mpv bridge is not initialized");
     }
@@ -305,7 +310,12 @@ OperationResult LoadFileOnMpv(mpv_handle *mpv, const std::string &url) {
     if (replyId == 0) {
         return Failure(kBridgeClosed, "mpv reply channel is closed");
     }
-    const char *args[] = {"loadfile", url.c_str(), "replace", nullptr};
+    // Apply playback options to this file only. The following live room
+    // inherits its own settings when the local file is unloaded.
+    const char *args[] = {
+        "loadfile", url.c_str(), "replace", localPlayback ? "-1" : nullptr,
+        "vid=auto,aid=auto,pause=no,speed=1,keep-open=yes,autoload-files=no,stream-record=", nullptr,
+    };
     const int error = mpv_command_async(mpv, replyId, args);
     if (error < 0) {
         CompleteMpvReply(replyId, error, MpvErrorText(error));
@@ -704,7 +714,7 @@ void ExecuteCommand(const MpvCommand &command) {
                 result = StaleResult(command);
             }
             if (result.error >= 0) {
-                result = LoadFileOnMpv(mpv, command.url);
+                result = LoadFileOnMpv(mpv, command.url, command.localPlayback);
             }
             if (result.error < 0) {
                 RemovePendingGeneration(command.generation);
@@ -724,6 +734,27 @@ void ExecuteCommand(const MpvCommand &command) {
         case CommandType::SET_PROPERTY:
             CompleteCommand(command, SetPropertyOnMpv(mpv, command.name, command.value));
             return;
+        case CommandType::SET_STREAM_RECORD: {
+            const bool starting = !command.value.empty();
+            if (starting && (!g_fileLoaded.load() || !g_activePlayback.load() ||
+                             command.generation != g_activeGeneration.load())) {
+                CompleteCommand(command, Failure(kInvalidArgument,
+                                                 "Wait for the live stream to load"));
+                return;
+            }
+            if (starting) {
+                g_recordingError.store(0);
+                g_recordingGeneration.store(command.generation);
+            }
+            OperationResult result = SetPropertyOnMpv(mpv, "stream-record", command.value);
+            if (starting && result.error < 0) {
+                g_recordingGeneration.store(0);
+            }
+            // Leave the generation available for trailer errors already
+            // queued by mpv. ArkTS releases the job after inspecting the file.
+            CompleteCommand(command, result);
+            return;
+        }
         case CommandType::COMMAND: {
             OperationResult result = CommandOnMpv(mpv, command.command);
             if (result.error >= 0 && command.command == "stop") {
@@ -1223,6 +1254,31 @@ void EventLoop() {
                 // Generic mpv logs may include stream URLs and request
                 // headers. Forward only the small diagnostic allowlist that
                 // the decoder policy can act on, in normalized form.
+                const int32_t recordingGeneration = g_recordingGeneration.load();
+                const std::string_view prefix = msg != nullptr && msg->prefix != nullptr
+                    ? msg->prefix : "";
+                const std::string_view logText = msg != nullptr && msg->text != nullptr
+                    ? msg->text : "";
+                if (recordingGeneration > 0 && msg != nullptr && msg->log_level <= MPV_LOG_LEVEL_ERROR &&
+                    (prefix == "recorder" ||
+                     logText.find("Disabling recording.") != std::string_view::npos ||
+                     logText.find("New stream appeared; stopping recording.") != std::string_view::npos)) {
+                    payload->kind = "recording";
+                    payload->name = "recording-error";
+                    const bool muxerMissing = logText.find("Output format not found.") !=
+                        std::string_view::npos;
+                    int32_t noError = 0;
+                    g_recordingError.compare_exchange_strong(noError, muxerMissing ? 1 : 2);
+                    if (muxerMissing) {
+                        payload->category = "muxer_unavailable";
+                        payload->text = "当前 libmpv 无法打开 MKV 封装器";
+                    } else {
+                        payload->category = "recording_io";
+                        payload->text = "libmpv 报告录制写入或收尾失败";
+                    }
+                    QueueEvent(payload, recordingGeneration);
+                    break;
+                }
                 if (!BuildDecoderLogEvent(msg, payload)) {
                     delete payload;
                     break;
@@ -1519,8 +1575,8 @@ napi_value Init(napi_env env, napi_callback_info info) {
 }
 
 napi_value LoadFile(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr, nullptr, nullptr};
+    size_t argc = 4;
+    napi_value args[4] = {nullptr, nullptr, nullptr, nullptr};
     napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
     if (argc < 1 || g_mpv.load() == nullptr) {
         return nullptr;
@@ -1545,7 +1601,11 @@ napi_value LoadFile(napi_env env, napi_callback_info info) {
     command.url = url;
     command.headers = std::move(headersValue);
     command.generation = generation;
+    if (argc >= 4) napi_get_value_bool(env, args[3], &command.localPlayback);
     g_latestRequestedGeneration.store(generation);
+    if (command.localPlayback) {
+        return CreateCommandPromise(env, std::move(command));
+    }
     QueueCommand(std::move(command));
     return nullptr;
 }
@@ -1625,6 +1685,63 @@ napi_value ProbeStreamRecord(napi_env env, napi_callback_info info) {
     }
     napi_get_boolean(env, supported, &result);
     return result;
+}
+
+napi_value RunOwnedCommand(napi_env env, napi_callback_info info, CommandType type) {
+    size_t argc = 2;
+    napi_value args[2] = {nullptr, nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    char value[4096] = {0};
+    size_t length = 0;
+    int32_t generation = 0;
+    if (argc != 2 || !ReadGeneration(env, args[1], &generation) ||
+        napi_get_value_string_utf8(env, args[0], value, sizeof(value), &length) != napi_ok ||
+        length >= sizeof(value) - 1) {
+        return CreateRejectedPromise(env, kInvalidArgument, "Invalid owned mpv command");
+    }
+    MpvCommand command;
+    command.type = type;
+    command.generation = generation;
+    if (type == CommandType::SET_STREAM_RECORD) {
+        command.value = value;
+    } else {
+        command.command = value;
+    }
+    return CreateCommandPromise(env, std::move(command));
+}
+
+napi_value SetStreamRecord(napi_env env, napi_callback_info info) {
+    return RunOwnedCommand(env, info, CommandType::SET_STREAM_RECORD);
+}
+
+napi_value CommandStringAsync(napi_env env, napi_callback_info info) {
+    return RunOwnedCommand(env, info, CommandType::COMMAND);
+}
+
+napi_value GetStreamRecordError(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value arg = nullptr;
+    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+    int32_t generation = 0;
+    int32_t error = 0;
+    if (argc == 1 && ReadGeneration(env, arg, &generation) &&
+        generation == g_recordingGeneration.load()) {
+        error = g_recordingError.load();
+    }
+    napi_value result = nullptr;
+    napi_create_int32(env, error, &result);
+    return result;
+}
+
+napi_value ReleaseStreamRecord(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value arg = nullptr;
+    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+    int32_t generation = 0;
+    if (argc == 1 && ReadGeneration(env, arg, &generation)) {
+        g_recordingGeneration.compare_exchange_strong(generation, 0);
+    }
+    return nullptr;
 }
 
 napi_value CommandString(napi_env env, napi_callback_info info) {
@@ -1730,6 +1847,10 @@ napi_value InitModule(napi_env env, napi_value exports) {
         {"setPropertyString", nullptr, SetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"getPropertyString", nullptr, GetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"probeStreamRecord", nullptr, ProbeStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setStreamRecord", nullptr, SetStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getStreamRecordError", nullptr, GetStreamRecordError, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"releaseStreamRecord", nullptr, ReleaseStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"commandStringAsync", nullptr, CommandStringAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"commandString", nullptr, CommandString, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setGeometry", nullptr, SetGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"reconfigureSurface", nullptr, ReconfigureSurface, nullptr, nullptr, nullptr, napi_default, nullptr},

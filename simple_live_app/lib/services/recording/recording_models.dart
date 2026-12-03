@@ -383,7 +383,8 @@ class RecordingMediaInfo {
       required this.videoCodec,
       this.audioCodec,
       this.frameRate = 30,
-      this.firstVideoFrameStart});
+      this.firstVideoFrameStart,
+      this.hasVideoPackets = false});
   final Duration duration;
   final int width, height;
   final String videoCodec;
@@ -393,7 +394,10 @@ class RecordingMediaInfo {
   /// Timestamp of the first decoded video frame relative to the raw file.
   /// Null when the probe could not find a decodable frame promptly.
   final Duration? firstVideoFrameStart;
-  bool get valid => duration > Duration.zero && width > 0 && height > 0;
+  /// Structural evidence from a container probe when duration is unknown.
+  final bool hasVideoPackets;
+  bool get valid =>
+      (duration > Duration.zero || hasVideoPackets) && width > 0 && height > 0;
   bool get mp4Compatible =>
       (videoCodec == 'h264' || videoCodec == 'hevc') &&
       (audioCodec == null || audioCodec == 'aac');
