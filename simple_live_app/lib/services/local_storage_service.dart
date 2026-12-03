@@ -200,6 +200,8 @@ class LocalStorageService extends GetxService {
   }
 
   bool _isSensitiveKey(dynamic key) => const {
+        kBilibiliCookie,
+        kDouyinCookie,
         kDouyuCookie,
         kXiaohongshuCookie,
         kKuaishouCookie,

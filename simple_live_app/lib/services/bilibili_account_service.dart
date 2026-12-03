@@ -37,13 +37,10 @@ class BiliBiliAccountService extends GetxService {
     if (cookie.isEmpty) {
       return;
     }
+    final requestedCookie = cookie;
     try {
-      var result = await HttpClient.instance.getJson(
-        "https://api.bilibili.com/x/member/web/account",
-        header: {
-          "Cookie": cookie,
-        },
-      );
+      final result = await _requestUserInfo(requestedCookie);
+      if (cookie != requestedCookie || isClosed) return;
       if (result["code"] == 0) {
         var info = BiliBiliUserInfoModel.fromJson(result["data"]);
         name.value = info.uname ?? "未登录";
@@ -56,6 +53,39 @@ class BiliBiliAccountService extends GetxService {
     } catch (e) {
       SmartDialog.showToast("获取哔哩哔哩用户信息失败，可前往账号管理重试");
     }
+  }
+
+  Future<dynamic> _requestUserInfo(String candidate) =>
+      HttpClient.instance.getJson(
+        "https://api.bilibili.com/x/member/web/account",
+        header: {"Cookie": candidate},
+        sensitive: true,
+      );
+
+  Future<bool> importSyncCookie(String candidate) async {
+    final previous = cookie;
+    final BiliBiliUserInfoModel info;
+    try {
+      final result = await _requestUserInfo(candidate);
+      if (result is! Map || result["code"] != 0 || cookie != previous || isClosed) {
+        return false;
+      }
+      info = BiliBiliUserInfoModel.fromJson(result["data"]);
+    } catch (_) {
+      return false;
+    }
+    if ((info.mid ?? 0) <= 0) return false;
+    await LocalStorageService.instance.setValue(
+      LocalStorageService.kBilibiliCookie,
+      candidate,
+    );
+    if (cookie != previous || isClosed) return false;
+    cookie = candidate;
+    logined.value = true;
+    name.value = info.uname ?? "未登录";
+    uid = info.mid ?? 0;
+    setSite();
+    return true;
   }
 
   void setSite() {

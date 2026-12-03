@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
@@ -407,6 +408,7 @@ class ProfileBackupService extends GetxService {
         legacySettings: payload["config"],
         allowLegacySettings: true,
         accountSiteIds: options.accountSiteIds,
+        verifyBilibili: options.verifyBilibili,
       );
     }
 
@@ -737,9 +739,18 @@ class ProfileBackupService extends GetxService {
     SyncProgressCallback? onProgress,
   }) async {
     final summary = ProfileImportSummary();
+    final included = payload["included"];
+    bool includes(String key) => included is! Map || included[key] != false;
+    final importSettings = options.settings && includes("settings");
+    final importShields = options.shields && includes("shields");
+    final importPresets = options.shieldPresets && includes("shieldPresets");
+    final users = _readPayloadList(payload, ["followUsers", "follows", "favorites"]);
+    final tags = _readPayloadList(payload, ["followUserTags", "tags"]);
+    final importFollows =
+        options.follows && includes("follows") && (users != null || tags != null);
     final readLegacyAccountSettings = allowLegacyAccountSettings ??
         (((payload["schemaVersion"] as num?)?.toInt() ?? 1) < schemaVersion);
-    if (options.settings) {
+    if (importSettings) {
       onProgress?.call(const SyncProgress(stage: "导入设置"));
       await _importSettings(
         payload["settings"],
@@ -748,7 +759,7 @@ class ProfileBackupService extends GetxService {
         sourcePlatform: payload["platform"],
       );
     }
-    if (options.shields) {
+    if (importShields) {
       await _importShields(
         payload["danmuShield"],
         summary,
@@ -756,34 +767,35 @@ class ProfileBackupService extends GetxService {
         onProgress,
       );
     }
-    if (options.accounts) {
+    if (options.accounts && includes("accounts")) {
       summary.accounts += await _importAccounts(
         payload["accounts"],
         summary: summary,
         legacySettings: payload["settings"],
         allowLegacySettings: readLegacyAccountSettings,
         accountSiteIds: options.accountSiteIds,
+        verifyBilibili: options.verifyBilibili,
       );
     }
-    if (options.shieldPresets) {
+    if (importPresets) {
       onProgress?.call(const SyncProgress(stage: "导入屏蔽预设"));
       await _importShieldPresets(payload["shieldPresets"], summary, overwrite);
     }
-    if (options.follows) {
+    if (importFollows) {
       await _importFollowUsers(
-        _readPayloadList(payload, ["followUsers", "follows", "favorites"]),
+        users,
         summary,
         overwrite,
         onProgress,
       );
       await _importFollowTags(
-        _readPayloadList(payload, ["followUserTags", "tags"]),
+        tags,
         summary,
         overwrite,
         onProgress,
       );
     }
-    if (options.histories) {
+    if (options.histories && includes("histories")) {
       await _importHistories(
         _readPayloadList(payload, ["histories", "history"]),
         summary,
@@ -792,10 +804,10 @@ class ProfileBackupService extends GetxService {
       );
     }
 
-    if (options.settings || options.shields || options.shieldPresets) {
+    if (importSettings || importShields || importPresets) {
       AppSettingsController.instance.reloadFromStorage();
     }
-    if (options.follows) {
+    if (importFollows) {
       await FollowService.instance.loadData(updateStatus: false);
     }
     EventBus.instance.emit(Constant.kUpdateFollow, 0);
@@ -835,43 +847,38 @@ class ProfileBackupService extends GetxService {
     bool includeXiaohongshuAccount = true,
     Set<String>? accountSiteIds,
   }) {
-    final items = <Map<String, dynamic>>[
-      {
-        "siteId": Constant.kBiliBili,
-        "cookie": LocalStorageService.instance.getValue(
-          LocalStorageService.kBilibiliCookie,
-          "",
-        ),
-      },
-      {
-        "siteId": Constant.kDouyin,
-        "cookie": LocalStorageService.instance.getValue(
-          LocalStorageService.kDouyinCookie,
-          "",
-        ),
-      },
-      {
-        "siteId": Constant.kDouyu,
-        "cookie": DouyuAccountService.instance.cookie,
-      },
-      if (includeXiaohongshuAccount)
-        {
-          "siteId": Constant.kXiaohongshu,
-          "cookie": LocalStorageService.instance.getValue(
-            LocalStorageService.kXiaohongshuCookie,
-            "",
-          ),
-        },
-      {
-        "siteId": Constant.kKuaishou,
-        ...KuaishouAccountService.instance.exportBackupMap(),
-      },
-    ];
+    bool includes(String site) =>
+        accountSiteIds == null || accountSiteIds.contains(site);
+    final storage = LocalStorageService.instance;
     return {
-      "items": items.where((item) {
-        final siteId = item["siteId"]?.toString() ?? "";
-        return accountSiteIds == null || accountSiteIds.contains(siteId);
-      }).toList(),
+      "items": [
+        if (includes(SyncAccountType.bilibili))
+          {
+            "siteId": SyncAccountType.bilibili,
+            "cookie": storage.getValue(LocalStorageService.kBilibiliCookie, ""),
+          },
+        if (includes(SyncAccountType.douyin))
+          {
+            "siteId": SyncAccountType.douyin,
+            "cookie": storage.getValue(LocalStorageService.kDouyinCookie, ""),
+          },
+        if (includes(SyncAccountType.douyu))
+          {
+            "siteId": SyncAccountType.douyu,
+            "cookie": DouyuAccountService.instance.cookie,
+          },
+        if (includes(SyncAccountType.xiaohongshu) && includeXiaohongshuAccount)
+          {
+            "siteId": SyncAccountType.xiaohongshu,
+            "cookie":
+                storage.getValue(LocalStorageService.kXiaohongshuCookie, ""),
+          },
+        if (includes(SyncAccountType.kuaishou))
+          {
+            "siteId": SyncAccountType.kuaishou,
+            ...KuaishouAccountService.instance.exportBackupMap(),
+          },
+      ],
     };
   }
 
@@ -977,7 +984,6 @@ class ProfileBackupService extends GetxService {
     if (droppedPlatformKeys.isNotEmpty) {
       Log.d(
         "配置导入：跳过 ${droppedPlatformKeys.length} 项平台专属设置"
-        "（来源=${sourcePlatform ?? '未知'} 当前=${Platform.operatingSystem}）"
         "：${droppedPlatformKeys.join(', ')}",
       );
     }
@@ -1081,206 +1087,222 @@ class ProfileBackupService extends GetxService {
     dynamic legacySettings,
     bool allowLegacySettings = false,
     Set<String>? accountSiteIds,
+    required bool verifyBilibili,
   }) async {
-    var importedCount = 0;
     final items = rawAccounts is Map && rawAccounts["items"] is List
         ? rawAccounts["items"] as List
         : const [];
-    var importedKuaishou = false;
     final importedSites = <String>{};
+    bool selected(String type) =>
+        accountSiteIds == null || accountSiteIds.contains(type);
+
     for (final item in items) {
-      if (item is! Map) {
+      final type = item is Map ? SyncAccountType.parse(item["siteId"]) : null;
+      if (type == null) {
         summary.skipped++;
         continue;
       }
-      final siteId = item["siteId"]?.toString().trim().toLowerCase() ?? "";
-      if (!_supportedSiteIds.contains(siteId)) {
+      if (!selected(type) || importedSites.contains(type)) continue;
+      if (await importAccount(
+        type,
+        item,
+        legacyKuaishouSettings: allowLegacySettings ? legacySettings : null,
+        verifyBilibili: verifyBilibili,
+      )) {
+        importedSites.add(type);
+      } else {
         summary.skipped++;
-        continue;
-      }
-      if (accountSiteIds != null && !accountSiteIds.contains(siteId)) {
-        continue;
-      }
-      if (!item.containsKey("cookie") && siteId != Constant.kKuaishou) {
-        summary.skipped++;
-        continue;
-      }
-      final cookie = item["cookie"]?.toString() ?? "";
-      switch (siteId) {
-        case Constant.kBiliBili:
-          if (cookie.isEmpty) {
-            break;
-          }
-          BiliBiliAccountService.instance.setCookie(cookie);
-          importedCount++;
-          importedSites.add(siteId);
-          break;
-        case Constant.kDouyin:
-          if (cookie.isEmpty) {
-            break;
-          }
-          DouyinAccountService.instance.setCookie(cookie);
-          importedCount++;
-          importedSites.add(siteId);
-          break;
-        case Constant.kDouyu:
-          if (cookie.isEmpty) {
-            break;
-          }
-          if (!await DouyuAccountService.instance.setCookie(cookie)) {
-            throw const FormatException("斗鱼 Cookie 格式无效");
-          }
-          importedCount++;
-          importedSites.add(siteId);
-          break;
-        case Constant.kXiaohongshu:
-          if (cookie.isEmpty) {
-            break;
-          }
-          final restored =
-              await XiaohongshuAccountService.instance.setCookie(cookie);
-          if (!restored) {
-            throw const FormatException("小红书 Cookie 格式无效");
-          }
-          importedCount++;
-          importedSites.add(siteId);
-          break;
-        case Constant.kKuaishou:
-          if (!_hasKuaishouCredentials(item)) {
-            break;
-          }
-          importedKuaishou = true;
-          KuaishouAccountService.instance.importBackupMap(
-            _mergeKuaishouBackupPreservingMissingSlots(
-              item,
-              legacySettings: allowLegacySettings ? legacySettings : null,
-            ),
-          );
-          importedCount++;
-          importedSites.add(siteId);
-          break;
       }
     }
     if (allowLegacySettings && legacySettings is Map) {
-      final legacyCookieKeys = <String, String>{
-        Constant.kBiliBili: LocalStorageService.kBilibiliCookie,
-        Constant.kDouyin: LocalStorageService.kDouyinCookie,
-        Constant.kDouyu: LocalStorageService.kDouyuCookie,
-        Constant.kXiaohongshu: LocalStorageService.kXiaohongshuCookie,
+      const legacyKeys = {
+        SyncAccountType.bilibili: LocalStorageService.kBilibiliCookie,
+        SyncAccountType.douyin: LocalStorageService.kDouyinCookie,
+        SyncAccountType.douyu: LocalStorageService.kDouyuCookie,
+        SyncAccountType.xiaohongshu: LocalStorageService.kXiaohongshuCookie,
+        SyncAccountType.kuaishou: LocalStorageService.kKuaishouCookie,
       };
-      for (final entry in legacyCookieKeys.entries) {
-        if (importedSites.contains(entry.key) ||
-            (accountSiteIds != null && !accountSiteIds.contains(entry.key)) ||
-            !legacySettings.containsKey(entry.value)) {
-          continue;
-        }
-        final cookie = legacySettings[entry.value]?.toString() ?? "";
-        if (cookie.isEmpty) {
-          continue;
-        }
-        switch (entry.key) {
-          case Constant.kBiliBili:
-            BiliBiliAccountService.instance.setCookie(cookie);
-            importedCount++;
-            break;
-          case Constant.kDouyin:
-            DouyinAccountService.instance.setCookie(cookie);
-            importedCount++;
-            break;
-          case Constant.kDouyu:
-            if (!await DouyuAccountService.instance.setCookie(cookie)) {
-              throw const FormatException("斗鱼 Cookie 格式无效");
-            }
-            importedCount++;
-            break;
-          case Constant.kXiaohongshu:
-            if (!await XiaohongshuAccountService.instance.setCookie(cookie)) {
-              throw const FormatException("小红书 Cookie 格式无效");
-            }
-            importedCount++;
-            break;
-        }
+      for (final entry in legacyKeys.entries) {
+        if (!selected(entry.key) || importedSites.contains(entry.key)) continue;
+        final isKuaishou = entry.key == SyncAccountType.kuaishou;
+        final imported = await importAccount(
+          entry.key,
+          {
+            'cookie': legacySettings[entry.value],
+            if (isKuaishou)
+              'kww': legacySettings[LocalStorageService.kKuaishouKww],
+            if (isKuaishou)
+              'cookieExpiresAt':
+                  legacySettings[LocalStorageService.kKuaishouCookieExpiresAt],
+          },
+          legacyKuaishouSettings: isKuaishou ? legacySettings : null,
+          verifyBilibili: verifyBilibili,
+        );
+        if (imported) importedSites.add(entry.key);
       }
     }
-    if (allowLegacySettings &&
-        !importedKuaishou &&
-        (accountSiteIds == null ||
-            accountSiteIds.contains(Constant.kKuaishou)) &&
-        legacySettings is Map) {
-      final hasLegacyKuaishou = const {
-        LocalStorageService.kKuaishouCookie,
-        LocalStorageService.kKuaishouKww,
-        LocalStorageService.kKuaishouCookieExpiresAt,
-        LocalStorageService.kKuaishouSecondaryCookie,
-        LocalStorageService.kKuaishouSecondaryKww,
-        LocalStorageService.kKuaishouSecondaryCookieExpiresAt,
-        LocalStorageService.kKuaishouAccountPoolState,
-      }.any(legacySettings.containsKey);
-      if (hasLegacyKuaishou) {
-        final legacyKuaishou = {
-          'cookie': legacySettings[LocalStorageService.kKuaishouCookie],
-          'kww': legacySettings[LocalStorageService.kKuaishouKww],
-          'cookieExpiresAt':
-              legacySettings[LocalStorageService.kKuaishouCookieExpiresAt],
-        };
-        if (_hasKuaishouCredentials(legacyKuaishou) ||
-            _hasKuaishouCredentials(legacySettings)) {
-          KuaishouAccountService.instance.importBackupMap(
-            _mergeKuaishouBackupPreservingMissingSlots(
-              legacyKuaishou,
-              legacySettings: legacySettings,
-            ),
-          );
-          importedCount++;
+    summary.importedAccountSiteIds.addAll(importedSites);
+    return importedSites.length;
+  }
+
+  Future<bool> importAccount(
+    String type,
+    Object? credentials, {
+    Object? legacyKuaishouSettings,
+    bool verifyBilibili = false,
+  }) async {
+    if (type == SyncAccountType.kuaishou) {
+      return _importKuaishou(credentials, legacyKuaishouSettings);
+    }
+    final cookie = SyncAccountType.readCookie(credentials);
+    if (cookie == null) return false;
+    switch (type) {
+      case SyncAccountType.bilibili:
+        if (!cookie.contains('=')) return false;
+        final service = BiliBiliAccountService.instance;
+        if (verifyBilibili) return service.importSyncCookie(cookie);
+        service.setCookie(cookie);
+        service.setSite();
+        return true;
+      case SyncAccountType.douyin:
+        if (DouyinCookieHelper.normalizeInput(cookie).isEmpty) return false;
+        DouyinAccountService.instance.setCookie(cookie);
+        return true;
+      case SyncAccountType.douyu:
+        final expiry = DouyuCookieHelper.jwtExpiresAt(cookie);
+        if (expiry != null &&
+            !expiry.isAfter(DateTime.now()) &&
+            !DouyuCookieHelper.hasRefreshCredentials(cookie) &&
+            !DouyuCookieHelper.hasAuthenticatedSession(cookie)) {
+          return false;
         }
-      }
+        return DouyuAccountService.instance.setCookie(cookie);
+      case SyncAccountType.xiaohongshu:
+        return XiaohongshuAccountService.instance.setCookie(cookie);
+      default:
+        return false;
     }
-    return importedCount;
   }
 
-  bool _hasKuaishouCredentials(dynamic item) {
-    if (item is! Map) {
-      return false;
-    }
-    bool hasCookie(dynamic value) =>
-        value is Map &&
-        (value['cookie']?.toString().trim().isNotEmpty ?? false);
-    if (hasCookie(item)) {
-      return true;
-    }
-    final slots = item['slots'];
-    if (slots is Map && slots.values.any(hasCookie)) {
-      return true;
-    }
-    return const {
-      LocalStorageService.kKuaishouCookie,
-      LocalStorageService.kKuaishouSecondaryCookie,
-    }.any((key) => item[key]?.toString().trim().isNotEmpty ?? false);
-  }
-
-  Map<String, dynamic> _mergeKuaishouBackupPreservingMissingSlots(
-    dynamic raw, {
-    dynamic legacySettings,
-  }) {
+  bool _importKuaishou(Object? raw, Object? legacySettings) {
+    final source = raw is Map ? raw : const {};
+    final settings = legacySettings is Map ? legacySettings : const {};
+    final declaredSlots = source['slots'];
+    if (source.containsKey('slots') && declaredSlots is! Map) return false;
+    final cookies = {
+      'primary': SyncAccountType.readCookie(
+        declaredSlots is Map ? declaredSlots['primary'] : source,
+      ),
+      'secondary': SyncAccountType.readCookie(
+        declaredSlots is Map
+            ? declaredSlots['secondary']
+            : {
+                'cookie': settings[LocalStorageService.kKuaishouSecondaryCookie]
+              },
+      ),
+    };
     final incoming = migrateKuaishouAccountBackup(
-      raw,
+      source,
       legacySettings: legacySettings,
     );
-    final incomingSlots = incoming['slots'];
-    final currentSlots =
-        KuaishouAccountService.instance.exportBackupMap()['slots'];
-    if (incomingSlots is! Map || currentSlots is! Map) {
-      return incoming;
+    final slots = incoming['slots'] as Map;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final usable = <String, dynamic>{};
+    for (final entry in cookies.entries) {
+      final cookie = entry.value;
+      if (cookie == null) continue;
+      final portable = sanitizeKuaishouCredentialCookie(cookie);
+      if (!portable.split(';').any((part) => part.trim().indexOf('=') > 0)) {
+        continue;
+      }
+      final slot = Map<String, dynamic>.from(slots[entry.key] as Map);
+      final state = slot['state'];
+      if (state is Map && state['credentialState'] == 'invalid') continue;
+      final rawExpiry = slot['cookieExpiresAt'];
+      final expiry = rawExpiry is num && rawExpiry.isFinite
+          ? rawExpiry.toInt()
+          : int.tryParse(rawExpiry?.toString() ?? '');
+      if (expiry != null &&
+          expiry != 0 &&
+          (expiry <= now || expiry > 8640000000000000)) {
+        continue;
+      }
+      final embeddedExpiry = resolveKuaishouEmbeddedTokenExpiry(portable);
+      if (embeddedExpiry != null &&
+          embeddedExpiry.millisecondsSinceEpoch <= now) {
+        continue;
+      }
+      final candidate = {
+        ...slot,
+        'cookie': portable,
+        'cookieExpiresAt': expiry ?? 0,
+      };
+      // Validate the slot metadata before restoring either live slot.
+      final session = KuaishouAccountSession(
+        entry.key == 'primary'
+            ? KuaishouAccountSlot.primary
+            : KuaishouAccountSlot.secondary,
+      );
+      try {
+        session.restoreBackup(candidate);
+      } on ArgumentError {
+        continue;
+      } on UnsupportedError {
+        continue;
+      }
+      usable[entry.key] = candidate;
+    }
+    if (usable.isEmpty) return false;
+
+    final service = KuaishouAccountService.instance;
+    final currentSlots = {
+      'primary': {
+        ...service.primary.toBackupJson(),
+        'state': service.primary.toStateJson(),
+      },
+      'secondary': {
+        ...service.secondary.toBackupJson(),
+        'state': service.secondary.toStateJson(),
+      },
+    };
+    // A partial import keeps the existing slot, including its local state.
+    // Avoid passing duplicate credentials that would clear that existing slot.
+    bool sameAccount(String? first, String? second) {
+      if (first == null || second == null) return false;
+      final uid = extractKuaishouAccountUid(first);
+      return normalizeKuaishouCookie(first) ==
+              normalizeKuaishouCookie(second) ||
+          (uid != null && uid == extractKuaishouAccountUid(second));
     }
 
-    final mergedSlots = <String, dynamic>{};
-    for (final slot in const ['primary', 'secondary']) {
-      final incomingSlot = incomingSlots[slot];
-      mergedSlots[slot] = _hasKuaishouCredentials(incomingSlot)
-          ? incomingSlot
-          : currentSlots[slot];
+    for (final slot in ['primary', 'secondary']) {
+      final other = slot == 'primary' ? 'secondary' : 'primary';
+      if (usable.containsKey(other)) continue;
+      if (sameAccount(
+        SyncAccountType.readCookie(usable[slot]),
+        SyncAccountType.readCookie(currentSlots[other]),
+      )) {
+        usable.remove(slot);
+      }
     }
-    return {...incoming, 'slots': mergedSlots};
+    if (usable.isEmpty) return false;
+    final merged = {...currentSlots, ...usable};
+    if (sameAccount(
+      SyncAccountType.readCookie(merged['primary']),
+      SyncAccountType.readCookie(merged['secondary']),
+    )) {
+      return false;
+    }
+    service.importBackupMap({
+      ...incoming,
+      if (usable.length == 1 &&
+          (service.primary.isConfigured || service.secondary.isConfigured) &&
+          source['mode'] == null &&
+          settings[LocalStorageService.kKuaishouAccountPoolState] == null)
+        'mode': service.mode.value.name,
+      'slots': merged,
+    });
+    return true;
   }
 
   Future<void> _importFollowUsers(
@@ -1519,6 +1541,7 @@ class TemporaryProfilePackage {
 class ProfileImportOptions {
   final bool settings;
   final bool accounts;
+  final bool verifyBilibili;
   final Set<String>? accountSiteIds;
   final bool shields;
   final bool shieldPresets;
@@ -1528,6 +1551,7 @@ class ProfileImportOptions {
   const ProfileImportOptions({
     this.settings = true,
     this.accounts = true,
+    this.verifyBilibili = false,
     this.accountSiteIds,
     this.shields = true,
     this.shieldPresets = true,
@@ -1609,6 +1633,7 @@ class ProfileInspection {
 class ProfileImportSummary {
   int settings = 0;
   int accounts = 0;
+  final importedAccountSiteIds = <String>{};
   int shields = 0;
   int shieldPresets = 0;
   int followUsers = 0;

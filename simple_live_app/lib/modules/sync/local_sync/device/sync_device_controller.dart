@@ -25,11 +25,11 @@ class SyncDeviceController extends BaseController {
     TemporaryProfilePackage? package;
     try {
       SyncProgressDialog.update(SyncProgress(stage: "生成$label配置包"));
-      package = await ProfileBackupService.instance
-          .createTemporaryProfilePackage(
-            options: options,
-            includeXiaohongshuAccount: false,
-          );
+      package =
+          await ProfileBackupService.instance.createTemporaryProfilePackage(
+        options: options,
+        accountSiteIds: info.accountSiteIdsForProfile,
+      );
       final itemCount = _selectedProfileItemCount(package);
       final summary = _profileSummaryMessage(package);
       Log.i(
@@ -145,8 +145,8 @@ class SyncDeviceController extends BaseController {
         SmartDialog.showToast(successMessage);
       }
     } catch (e) {
-      SmartDialog.showToast("同步失败：${exceptionToString(e)}");
-      Log.e("同步$label失败：$e", StackTrace.current);
+      SmartDialog.showToast("同步失败，请重试");
+      Log.w("同步$label失败：${e.runtimeType}");
     } finally {
       SyncProgressDialog.dismiss();
     }
@@ -165,8 +165,8 @@ class SyncDeviceController extends BaseController {
         SmartDialog.showToast("已同步配置包");
       }
     } catch (e) {
-      SmartDialog.showToast("同步失败：${exceptionToString(e)}");
-      Log.e("同步配置包失败：$e", StackTrace.current);
+      SmartDialog.showToast("同步失败，请重试");
+      Log.w("同步配置包失败：${e.runtimeType}");
     } finally {
       SyncProgressDialog.dismiss();
     }
@@ -243,7 +243,7 @@ class SyncDeviceController extends BaseController {
           client, BiliBiliAccountService.instance.cookie);
       SmartDialog.showToast("已同步哔哩哔哩账号");
     } catch (e) {
-      SmartDialog.showToast("同步失败：${exceptionToString(e)}");
+      SmartDialog.showToast("同步失败，请重试");
       Log.e("同步哔哩哔哩账号失败：$e", StackTrace.current);
     } finally {
       SyncProgressDialog.dismiss();
@@ -262,7 +262,7 @@ class SyncDeviceController extends BaseController {
           client, DouyinAccountService.instance.cookie);
       SmartDialog.showToast("已同步抖音账号");
     } catch (e) {
-      SmartDialog.showToast("同步失败：${exceptionToString(e)}");
+      SmartDialog.showToast("同步失败，请重试");
       Log.e("同步抖音账号失败：$e", StackTrace.current);
     } finally {
       SyncProgressDialog.dismiss();
