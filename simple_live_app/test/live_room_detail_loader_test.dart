@@ -113,6 +113,29 @@ void main() {
     expect(site.calls, [('room', null)]);
   });
 
+  test('Xiaohongshu host identity reaches detail and replacement polling',
+      () async {
+    const hostId = '5eafa4cc0000000001005613';
+    final site = _RecordingXiaohongshuSite()
+      ..resolvedRoomId = '570493541297105187';
+    final loader = LiveRoomDetailLoader(
+      site: site,
+      roomId: '570493541297105186',
+      xiaohongshuHostId: hostId,
+    );
+
+    final detail = await loader.load(
+      site: site,
+      roomId: '570493541297105186',
+    );
+    await loader.load(site: site, roomId: detail.roomId);
+
+    expect(site.calls, [
+      ('570493541297105186', hostId),
+      ('570493541297105187', hostId),
+    ]);
+  });
+
   testWidgets('share anchor reaches the HTTP request through navigation',
       (tester) async {
     const roomId = '7696440023213673256';
@@ -230,6 +253,34 @@ void main() {
     Get.back();
     await tester.pumpAndSettle();
   });
+
+  testWidgets('navigation forwards Xiaohongshu host identity', (tester) async {
+    addTearDown(Get.reset);
+    Map<String, dynamic>? captured;
+    await tester.pumpWidget(GetMaterialApp(
+      initialRoute: '/',
+      getPages: [
+        GetPage(name: '/', page: () => const SizedBox()),
+        GetPage(
+          name: RoutePath.kLiveRoomDetail,
+          binding: BindingsBuilder(() {
+            captured = Get.arguments as Map<String, dynamic>;
+          }),
+          page: () => const SizedBox(),
+        ),
+      ],
+    ));
+    unawaited(AppNavigator.toLiveRoomDetail(
+      site: Sites.allSites[Constant.kXiaohongshu]!,
+      roomId: '570493541297105186',
+      xiaohongshuHostId: '5EAFA4CC0000000001005613',
+    ));
+    await tester.pumpAndSettle();
+
+    expect(captured?['xiaohongshuHostId'], '5eafa4cc0000000001005613');
+    Get.back();
+    await tester.pumpAndSettle();
+  });
 }
 
 class _RecordingDouyinSite extends DouyinSite {
@@ -245,6 +296,46 @@ class _RecordingDouyinSite extends DouyinSite {
     calls.add((roomId, secUserId));
     if (failure != null) throw failure!;
     return _detail(resolvedRoomId ?? roomId);
+  }
+}
+
+class _RecordingXiaohongshuSite extends XiaohongshuSite {
+  final calls = <(String, String?)>[];
+  String? resolvedRoomId;
+
+  @override
+  Future<LiveRoomDetail> getRoomDetail({
+    required String roomId,
+    String? hostId,
+  }) async {
+    calls.add((roomId, hostId));
+    final resolved = resolvedRoomId ?? roomId;
+    final snapshot = XiaohongshuRoomSnapshot(
+      roomId: resolved,
+      title: 'title',
+      cover: '',
+      userName: 'anchor',
+      userAvatar: '',
+      online: 1,
+      live: true,
+      liveStatus: 'success',
+      roomStatus: 2,
+      streams: const [],
+      url: 'https://www.xiaohongshu.com/livestream/$resolved',
+      hostId: hostId,
+    );
+    return LiveRoomDetail(
+      roomId: resolved,
+      title: snapshot.title,
+      cover: snapshot.cover,
+      userName: snapshot.userName,
+      userAvatar: snapshot.userAvatar,
+      online: snapshot.online,
+      status: true,
+      liveStatusState: LiveStatusState.live,
+      data: snapshot,
+      url: snapshot.url,
+    );
   }
 }
 

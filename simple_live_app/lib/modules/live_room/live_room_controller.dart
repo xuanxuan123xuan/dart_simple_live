@@ -47,6 +47,7 @@ import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
+import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/live_latency_telemetry_service.dart';
 import 'package:simple_live_app/services/live_link_health_collector.dart'
@@ -82,6 +83,7 @@ export 'ohos_reconnect_confirmation.dart'
 import 'live_room_auto_quality_buffer_tracker.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
+import 'live_room_danmaku_status.dart';
 import 'live_room_chat_scroll_policy.dart';
 import 'ohos_playback_degrade_evidence.dart';
 import 'ohos_reconnect_confirmation.dart';
@@ -654,8 +656,10 @@ class LiveRoomController extends PlayerController
     required this.pSite,
     required this.pRoomId,
     String? douyinSecUserId,
+    String? xiaohongshuHostId,
     this.initialDesktopSidePanelCollapsed = false,
   }) {
+    _xiaohongshuHostId = normalizeXiaohongshuHostId(xiaohongshuHostId);
     rxSite = pSite.obs;
     rxRoomId = pRoomId.obs;
     desktopSidePanelCollapsed.value = initialDesktopSidePanelCollapsed;
@@ -664,6 +668,7 @@ class LiveRoomController extends PlayerController
       site: pSite.liveSite,
       roomId: pRoomId,
       douyinSecUserId: douyinSecUserId,
+      xiaohongshuHostId: _xiaohongshuHostId,
     );
     recordingCoordinator = LiveRoomRecordingCoordinator(
       roomId: () => roomId,
@@ -693,6 +698,8 @@ class LiveRoomController extends PlayerController
   var online = 0.obs;
   var followed = false.obs;
   var liveStatus = false.obs;
+  String? _xiaohongshuHostId;
+  bool _kuaishouVerificationOpening = false;
   final roomLiveState = LiveStatusState.unknown.obs;
   final offlineConfirmations = 0.obs;
   final waitingForPlaybackUrl = false.obs;
@@ -2294,6 +2301,7 @@ class LiveRoomController extends PlayerController
       site: site.liveSite,
       roomId: roomId,
       source: source,
+      xiaohongshuHostId: Utils.isOhos ? _xiaohongshuHostId : null,
     );
   }
 
@@ -2355,12 +2363,13 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _refreshRoomStatus() async {
-    if (_onlineRefreshInFlight || _roomDisposed) {
+    if (_onlineRefreshInFlight || _roomDisposed || _roomSwitching) {
       _restartOnlineRefreshTimer();
       return;
     }
     _onlineRefreshInFlight = true;
     final refreshGeneration = _loadGeneration;
+    final requestedRoomId = roomId;
     try {
       final roomDetail = _sanitizeRoomDetail(
         await _fetchRoomDetailWithSource(
@@ -2370,6 +2379,16 @@ class LiveRoomController extends PlayerController
         ).timeout(const Duration(seconds: 8)),
       );
       if (!_isCurrentLoad(refreshGeneration)) {
+        return;
+      }
+      final accepted = await _reconcileXiaohongshuResolvedRoom(
+        roomDetail,
+        requestedRoomId,
+        generation: refreshGeneration,
+      );
+      if (!_isCurrentLoad(refreshGeneration) || !accepted) return;
+      if (roomId != requestedRoomId) {
+        loadData();
         return;
       }
       final incomingState = roomDetail.resolvedLiveStatus;
@@ -2402,7 +2421,12 @@ class LiveRoomController extends PlayerController
       if (!_isCurrentLoad(refreshGeneration)) {
         return;
       }
-      _applyRoomLiveState(LiveStatusState.unknown);
+      if (e is KuaishouVerificationRequiredError) {
+        unawaited(_openKuaishouVerificationPage(sessionKey: e.sessionKey));
+      }
+      if (e is! CoreCancelledError && e is! KuaishouRequestCanceledError) {
+        _applyRoomLiveState(LiveStatusState.unknown);
+      }
     } finally {
       _onlineRefreshInFlight = false;
       if (_isCurrentLoad(refreshGeneration)) {
@@ -3504,9 +3528,54 @@ class LiveRoomController extends PlayerController
 
   /// 初始化弹幕连接回调
   void initDanmau() {
-    liveDanmaku.onMessage = onWSMessage;
-    liveDanmaku.onClose = onWSClose;
-    liveDanmaku.onReady = onWSReady;
+    final connection = liveDanmaku;
+    final generation = _loadGeneration;
+    final selectionRevision = _roomSelectionRevision;
+    bool isCurrent() =>
+        _isCurrentLoad(generation) &&
+        selectionRevision == _roomSelectionRevision &&
+        identical(connection, liveDanmaku);
+    connection.onMessage = (message) {
+      if (isCurrent()) onWSMessage(message);
+    };
+    connection.onClose = (message) {
+      if (isCurrent()) onWSClose(message);
+    };
+    connection.onReady = () {
+      if (isCurrent()) onWSReady();
+    };
+    if (Utils.isOhos && connection is KuaishouDanmaku) {
+      connection.onStatusChanged = (status) {
+        if (!isCurrent()) return;
+        _handleKuaishouDanmakuStatus(status);
+      };
+    }
+  }
+
+  bool _hasKuaishouCookie() {
+    return Get.isRegistered<KuaishouAccountService>() &&
+        (KuaishouAccountService.instance.activeSession?.isConfigured ??
+            false);
+  }
+
+  void _handleKuaishouDanmakuStatus(
+    KuaishouDanmakuStatus status,
+  ) {
+    final message = kuaishouDanmakuStatusMessage(
+      status,
+      hasCookie: _hasKuaishouCookie(),
+    );
+    if (message.isEmpty) return;
+    addSysMsg(message);
+    chatScrollToBottom();
+    final site = this.site.liveSite;
+    final challenge = site is KuaishouSite &&
+        site.lastErrorClassification == KuaishouErrorClassification.challengePage;
+    if (challenge &&
+        (status == KuaishouDanmakuStatus.credentialRetryExhausted ||
+            status == KuaishouDanmakuStatus.reconnectExhausted)) {
+      unawaited(_openKuaishouVerificationPage());
+    }
   }
 
   /// 接收 WebSocket 消息
@@ -3578,17 +3647,72 @@ class LiveRoomController extends PlayerController
 
   /// 接收 WebSocket 关闭消息
   void onWSClose(String msg) {
+    if (Utils.isOhos && liveDanmaku is KuaishouDanmaku) {
+      final connection = liveDanmaku as KuaishouDanmaku;
+      if (isKuaishouRequestCancellationMessage(msg) ||
+          isKuaishouDanmakuStatusMessageHandled(connection.status)) {
+        return;
+      }
+    }
     addSysMsg(msg);
   }
 
   /// WebSocket 已连接完成
   void onWSReady() {
+    if (Utils.isOhos && liveDanmaku is KuaishouDanmaku) {
+      return;
+    }
     addSysMsg("弹幕服务器连接成功");
+  }
+
+  Future<void> _openKuaishouVerificationPage({String? sessionKey}) async {
+    if (!Utils.isOhos ||
+        _roomDisposed ||
+        site.id != Constant.kKuaishou ||
+        _roomSwitching ||
+        !Get.isRegistered<KuaishouAccountService>() ||
+        _kuaishouVerificationOpening) {
+      return;
+    }
+    _kuaishouVerificationOpening = true;
+    final verificationRoomId = roomId;
+    final generation = _loadGeneration;
+    final selectionRevision = _roomSelectionRevision;
+    final accounts = KuaishouAccountService.instance;
+    final slot = KuaishouAccountSlot.values.firstWhereOrNull(
+          (slot) => slot.name == sessionKey,
+        ) ??
+        accounts.activeSession?.slot ??
+        KuaishouAccountSlot.primary;
+    try {
+      final verified = await Get.toNamed<bool>(
+        RoutePath.kKuaishouWebLogin,
+        arguments: slot,
+        parameters: {'roomId': verificationRoomId},
+      );
+      if (verified == true &&
+          _isCurrentLoad(generation) &&
+          selectionRevision == _roomSelectionRevision &&
+          roomId == verificationRoomId &&
+          accounts.activeSession?.slot == slot) {
+        refreshRoom();
+      }
+    } finally {
+      _kuaishouVerificationOpening = false;
+    }
   }
 
   /// 加载直播间信息
   void loadData() async {
     final loadGeneration = ++_loadGeneration;
+    final requestedRoomId = roomId;
+    if (Utils.isOhos && site.id == Constant.kXiaohongshu) {
+      final db = DBService.instance;
+      final key = '${site.id}_$requestedRoomId';
+      _xiaohongshuHostId ??=
+          normalizeXiaohongshuHostId(db.followBox.get(key)?.xiaohongshuHostId) ??
+          normalizeXiaohongshuHostId(db.getHistory(key)?.xiaohongshuHostId);
+    }
     if (recordingCoordinator.requested) {
       try {
         await stopOhosRecording(reason: '重新加载直播间');
@@ -3625,6 +3749,7 @@ class LiveRoomController extends PlayerController
       liveStatus.value = false;
       update();
       await liveDanmaku.stop();
+      if (!_isCurrentLoad(loadGeneration)) return;
       liveDanmaku = site.liveSite.getDanmaku();
       _clearContributionRankState();
       _clearSuperChatState();
@@ -3650,6 +3775,12 @@ class LiveRoomController extends PlayerController
       if (!_isCurrentLoad(loadGeneration)) {
         return;
       }
+      final accepted = await _reconcileXiaohongshuResolvedRoom(
+        roomDetail,
+        requestedRoomId,
+        generation: loadGeneration,
+      );
+      if (!_isCurrentLoad(loadGeneration) || !accepted) return;
       _roomDetailLoadingGeneration = null;
       detail.value = roomDetail;
       addSysMsg("直播间信息读取完成");
@@ -3721,18 +3852,37 @@ class LiveRoomController extends PlayerController
       if (detail.value!.isRecord) {
         addSysMsg("当前主播未开播，正在转播录像");
       }
-      addSysMsg("正在连接弹幕服务器");
+      if (!Utils.isOhos || site.id != Constant.kKuaishou) {
+        addSysMsg("正在连接弹幕服务器");
+      }
       if (!_isCurrentLoad(loadGeneration)) {
         return;
       }
-      initDanmau();
-      unawaited(liveDanmaku.start(detail.value?.danmakuData));
+      if (Utils.isOhos &&
+          site.id == Constant.kKuaishou &&
+          !_hasKuaishouCookie()) {
+        addSysMsg(kuaishouDanmakuStatusMessage(
+          KuaishouDanmakuStatus.credentialUnavailable,
+          hasCookie: false,
+        ));
+      } else {
+        initDanmau();
+        unawaited(liveDanmaku.start(detail.value?.danmakuData));
+      }
       startLiveDurationTimer();
     } catch (e, stackTrace) {
       Log.logPrint(e);
       //SmartDialog.showToast(e.toString());
       if (!_isCurrentLoad(loadGeneration)) {
         return;
+      }
+      if (e is CoreCancelledError || e is KuaishouRequestCanceledError) {
+        _roomDetailLoadingGeneration = null;
+        _restartOnlineRefreshTimer();
+        return;
+      }
+      if (e is KuaishouVerificationRequiredError) {
+        unawaited(_openKuaishouVerificationPage(sessionKey: e.sessionKey));
       }
       if (site.id == Constant.kKuaishou) {
         // S2-T3：详情失败与播放地址未就绪分离。
@@ -3762,7 +3912,7 @@ class LiveRoomController extends PlayerController
       }
       _configureKuaishouDeviceRecovery(e);
     } finally {
-      _dismissLiveRoomLoadingOverlay();
+      if (_isCurrentLoad(loadGeneration)) _dismissLiveRoomLoadingOverlay();
       loadStopwatch.stop();
       Log.i(
         "直播间加载流程结束：${site.id}/$roomId ${loadStopwatch.elapsedMilliseconds}ms",
@@ -3776,6 +3926,44 @@ class LiveRoomController extends PlayerController
 
   bool _isCurrentLoad(int loadGeneration) {
     return !_roomDisposed && loadGeneration == _loadGeneration;
+  }
+
+  Future<bool> _reconcileXiaohongshuResolvedRoom(
+    LiveRoomDetail roomDetail,
+    String requestedRoomId, {
+    required int generation,
+  }) async {
+    if (!Utils.isOhos || site.id != Constant.kXiaohongshu) return true;
+    if (!_isCurrentLoad(generation) || roomId != requestedRoomId) return false;
+    final snapshot = roomDetail.data;
+    final resolvedHostId = snapshot is XiaohongshuRoomSnapshot
+        ? normalizeXiaohongshuHostId(snapshot.hostId)
+        : null;
+    if (roomDetail.roomId == requestedRoomId) {
+      if (roomDetail.resolvedLiveStatus != LiveStatusState.unknown) {
+        _xiaohongshuHostId ??= resolvedHostId;
+      }
+      return true;
+    }
+    if (resolvedHostId == null ||
+        roomDetail.resolvedLiveStatus != LiveStatusState.live ||
+        (_xiaohongshuHostId != null &&
+            _xiaohongshuHostId != resolvedHostId)) {
+      return false;
+    }
+    await FollowService.instance.migrateXiaohongshuRoomIdentity(
+      oldRoomId: requestedRoomId,
+      newRoomId: roomDetail.roomId,
+      hostId: resolvedHostId,
+    );
+    if (!_isCurrentLoad(generation) || roomId != requestedRoomId) return false;
+    _xiaohongshuHostId = resolvedHostId;
+    rxRoomId.value = roomDetail.roomId;
+    CurrentRoomService.instance.setRoom(site, roomDetail.roomId);
+    followed.value = DBService.instance.getFollowExist(
+      '${site.id}_${roomDetail.roomId}',
+    );
+    return true;
   }
 
   /// 读取可用清晰度并选择默认值
@@ -4975,9 +5163,17 @@ class LiveRoomController extends PlayerController
       return;
     }
     var id = "${site.id}_$roomId";
+    final hostId = detail.value?.data is XiaohongshuRoomSnapshot
+        ? normalizeXiaohongshuHostId(
+            (detail.value!.data as XiaohongshuRoomSnapshot).hostId,
+          )
+        : null;
     var history = DBService.instance.getHistory(id);
     if (history != null) {
       history.updateTime = DateTime.now();
+      if (hostId != null) {
+        history.xiaohongshuHostId = hostId;
+      }
     }
     history ??= History(
       id: id,
@@ -4986,9 +5182,7 @@ class LiveRoomController extends PlayerController
       userName: detail.value?.userName ?? "",
       face: detail.value?.userAvatar ?? "",
       updateTime: DateTime.now(),
-      xiaohongshuHostId: detail.value?.data is XiaohongshuRoomSnapshot
-          ? (detail.value!.data as XiaohongshuRoomSnapshot).hostId
-          : null,
+      xiaohongshuHostId: hostId,
     );
 
     DBService.instance.addOrUpdateHistory(history);
@@ -5000,19 +5194,31 @@ class LiveRoomController extends PlayerController
       return;
     }
     var id = "${site.id}_$roomId";
-    DBService.instance.addFollow(
-      FollowUser(
-        id: id,
-        roomId: roomId,
-        siteId: site.id,
-        userName: detail.value?.userName ?? "",
-        face: detail.value?.userAvatar ?? "",
-        addTime: DateTime.now(),
-        xiaohongshuHostId: detail.value?.data is XiaohongshuRoomSnapshot
-            ? (detail.value!.data as XiaohongshuRoomSnapshot).hostId
-            : null,
-      ),
-    );
+    final hostId = detail.value?.data is XiaohongshuRoomSnapshot
+        ? normalizeXiaohongshuHostId(
+            (detail.value!.data as XiaohongshuRoomSnapshot).hostId,
+          )
+        : null;
+    final existing = DBService.instance.getFollowExist(id)
+        ? DBService.instance.followBox.get(id)
+        : null;
+    final follow = existing ??
+        FollowUser(
+          id: id,
+          roomId: roomId,
+          siteId: site.id,
+          userName: detail.value?.userName ?? "",
+          face: detail.value?.userAvatar ?? "",
+          addTime: DateTime.now(),
+          xiaohongshuHostId: hostId,
+        );
+    follow.roomId = roomId;
+    follow.userName = detail.value?.userName ?? follow.userName;
+    follow.face = detail.value?.userAvatar ?? follow.face;
+    if (hostId != null) {
+      follow.xiaohongshuHostId = hostId;
+    }
+    DBService.instance.addFollow(follow);
     followed.value = true;
     EventBus.instance.emit(Constant.kUpdateFollow, id);
   }
@@ -7035,12 +7241,13 @@ class LiveRoomController extends PlayerController
       while (true) {
         final currentSite = site;
         final currentRoomId = roomId;
+        _loadGeneration += 1;
         await stopOhosRecording(reason: '切换直播间');
+        if (_roomDisposed) return;
         rxSite.value = currentSite;
         rxRoomId.value = currentRoomId;
+        _xiaohongshuHostId = null;
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
-        _roomDisposed = false;
-        _loadGeneration += 1;
         _roomDetailLoadingGeneration = _loadGeneration;
         _syncCategoryRecommendationContext(hasDetail: false);
         _ohosPlaybackSource.value = null;

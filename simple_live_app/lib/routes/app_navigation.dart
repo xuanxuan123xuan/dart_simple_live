@@ -17,6 +17,7 @@ import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/sync_service.dart';
+import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 typedef RoomSelectionCallback = void Function(Site site, String roomId);
@@ -76,6 +77,7 @@ class AppNavigator {
     required Site site,
     required String roomId,
     String? douyinSecUserId,
+    String? xiaohongshuHostId,
     bool initialDesktopSidePanelCollapsed = false,
     bool replace = false,
   }) async {
@@ -115,12 +117,17 @@ class AppNavigator {
 
     await _showKuaishouLoginRecommendationBeforeEntry(site);
 
+    final normalizedXiaohongshuHostId =
+        normalizeXiaohongshuHostId(xiaohongshuHostId);
     final arguments = {
       "site": site,
       "initialDesktopSidePanelCollapsed": initialDesktopSidePanelCollapsed,
       if (site.id == Constant.kDouyin &&
           (douyinSecUserId?.trim().isNotEmpty ?? false))
         "douyinSecUserId": douyinSecUserId!.trim(),
+      if (site.id == Constant.kXiaohongshu &&
+          normalizedXiaohongshuHostId != null)
+        "xiaohongshuHostId": normalizedXiaohongshuHostId,
     };
     final parameters = {"roomId": roomId};
     return (replace

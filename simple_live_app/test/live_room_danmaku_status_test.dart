@@ -22,4 +22,53 @@ void main() {
       isFalse,
     );
   });
+
+  test('Kuaishou status messages distinguish account and retry states', () {
+    expect(
+      kuaishouDanmakuStatusMessage(
+        KuaishouDanmakuStatus.credentialUnavailable,
+        hasCookie: false,
+      ),
+      contains('未登录'),
+    );
+    expect(
+      kuaishouDanmakuStatusMessage(
+        KuaishouDanmakuStatus.refreshingCredentials,
+        hasCookie: true,
+      ),
+      contains('刷新'),
+    );
+    expect(
+      kuaishouDanmakuStatusMessage(
+        KuaishouDanmakuStatus.waitingForCooldown,
+        hasCookie: true,
+      ),
+      contains('冷却'),
+    );
+    expect(
+      kuaishouDanmakuStatusMessage(
+        KuaishouDanmakuStatus.credentialRetryExhausted,
+        hasCookie: true,
+      ),
+      contains('重试已耗尽'),
+    );
+    expect(
+      kuaishouDanmakuStatusMessage(
+        KuaishouDanmakuStatus.reconnectExhausted,
+        hasCookie: true,
+      ),
+      contains('重连已耗尽'),
+    );
+  });
+
+  test('canceled Kuaishou credential requests are not network failures', () {
+    expect(
+      isKuaishouRequestCancellationMessage('KuaishouRequestCanceledError: canceled'),
+      isTrue,
+    );
+    expect(
+      isKuaishouRequestCancellationMessage('服务器连接失败: timeout'),
+      isFalse,
+    );
+  });
 }
