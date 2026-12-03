@@ -1,10 +1,8 @@
 {
   "string": [
     {
-      // 鸿蒙 Impeller 在设置卡片异步增高后会留下拉伸的灰色残影面并丢失下半部分内容，
-      // 切回稳定的 Skia 后端根治该渲染问题（libflutter.so 同时内置 Skia/Impeller）。
       "name": "enable_impeller",
-      "value": "false"
+      "value": "true"
     }
   ]
 }

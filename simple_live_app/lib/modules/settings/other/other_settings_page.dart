@@ -250,20 +250,7 @@ class _OhosPlaybackProfileSectionState
                 ),
               ),
             ),
-            Obx(
-              () => Padding(
-                padding: AppStyle.edgeInsetsH16.copyWith(bottom: 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _effectiveProfileLabel(),
-                    style: Get.textTheme.bodySmall?.copyWith(
-                      color: Colors.grey,
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            _buildEffectiveProfileLabel(),
           ],
         );
       },
@@ -278,11 +265,33 @@ class _OhosPlaybackProfileSectionState
     return "当前偏好：稳定；优先保证起播和连续播放";
   }
 
-  String _effectiveProfileLabel() {
+  Widget _buildEffectiveProfileLabel() {
+    final style = Get.textTheme.bodySmall?.copyWith(color: Colors.grey);
+    final padding = AppStyle.edgeInsetsH16.copyWith(bottom: 8);
+    // 无活动直播间时 LiveRoomController 未注册，builder 读不到任何 Rx，
+    // 此时套 Obx 会抛 improper use 异常，release 下渲染成灰色错误块，故直接给静态文案。
     if (!Get.isRegistered<LiveRoomController>()) {
-      return "本次会话实际生效：暂无活动播放会话";
+      return Padding(
+        padding: padding,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text("本次会话实际生效：暂无活动播放会话", style: style),
+        ),
+      );
     }
     final roomController = Get.find<LiveRoomController>();
+    return Obx(
+      () => Padding(
+        padding: padding,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(_labelFromController(roomController), style: style),
+        ),
+      ),
+    );
+  }
+
+  String _labelFromController(LiveRoomController roomController) {
     final status = roomController.ohosPlaybackProfileStatus.value;
     final reason = roomController.ohosPlaybackProfileReason.value;
     if (reason == OhosPlaybackProfileDecisionReason.sessionFallback.name) {
