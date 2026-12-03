@@ -343,7 +343,7 @@ class KuaishouWebLoginController extends BaseController {
         SmartDialog.showToast("快手$targetSlotName Cookie 已保存，可用于搜索和弹幕");
       }
       if (autoClose) {
-        Get.back();
+        Get.back(result: true);
       }
     } catch (e) {
       Log.e("保存快手 Cookie 失败：$e", StackTrace.current);
