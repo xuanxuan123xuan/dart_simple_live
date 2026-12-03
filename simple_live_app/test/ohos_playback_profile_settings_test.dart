@@ -96,7 +96,7 @@ void main() {
 
   test('settings page gates the profile on native capability', () {
     final page =
-        File('lib/modules/settings/play_settings_page.dart').readAsStringSync();
+        File('lib/modules/settings/other/other_settings_page.dart').readAsStringSync();
 
     expect(
       page,
