@@ -1,35 +1,47 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:device_info_plus/device_info_plus.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
-import 'package:simple_live_app/generated/app_update_channel.g.dart';
 import 'package:simple_live_app/generated/app_version.g.dart';
 import 'package:simple_live_app/models/app_update_model.dart';
-import 'package:simple_live_app/requests/http_error.dart';
 import 'package:simple_live_app/requests/http_client.dart' as requests;
+import 'package:simple_live_app/requests/http_error.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 
+/// 应用更新服务。
+///
+/// 更新信息统一从 HAP Store 的开放 API 获取（应用 ID 889 / SimpleLive）。
+/// 更新通道固定为 stable，界面不再提供 dev 通道切换。
 class AppUpdateService {
   AppUpdateService({
     requests.HttpClient? httpClient,
-    DeviceInfoPlugin? deviceInfo,
-  })  : _httpClient = httpClient ?? requests.HttpClient.instance,
-        _deviceInfo = deviceInfo ?? DeviceInfoPlugin();
+  }) : _httpClient = httpClient ?? requests.HttpClient.instance;
 
-  static const repository = 'xuanxuan123xuan/dart_simple_live';
-  static const releasesApiUrl =
-      'https://api.github.com/repos/$repository/releases';
-  static const releasesPageUrl = 'https://github.com/$repository/releases';
-  static const _preferredChannelKey = 'AppUpdatePreferredChannel';
-  static const _preferredPackageKeyPrefix = 'AppUpdatePreferredPackage:';
+  /// 商店应用 ID。
+  static const appId = 889;
+
+  /// 开放 API 专用 APIKEY。
+  static const appApiKey =
+      'hso_dc9114fae28ab7a7a55b0a19cbed96405e0228a458909458965028d3d7520b09';
+
+  /// 应用详情查询接口。
+  static const appDetailApiUrl =
+      'https://www.sydxky.cn/api-open/app_detail.php';
+
+  /// 安装包下载接口，需要附带 APIKEY 才会重定向到安装包。
+  static const appDownloadApiUrl =
+      'https://www.sydxky.cn/api-open/download.php';
+
+  /// 商店应用详情页，供“应用详情”入口打开。
+  static const appDetailPageUrl = 'https://www.sydxky.cn/detail.php';
+
   static const _autoCheckEnabledKey = 'AppUpdateAutoCheckEnabled';
+  static const _legacyPreferredChannelKey = 'AppUpdatePreferredChannel';
+
   static final instance = AppUpdateService();
 
   final requests.HttpClient _httpClient;
-  final DeviceInfoPlugin _deviceInfo;
 
   final RxBool autoCheckEnabled = true.obs;
   final RxBool backgroundChecking = false.obs;
@@ -45,11 +57,12 @@ class AppUpdateService {
       _autoCheckEnabledKey,
       true,
     );
+    // 更新通道固定为 stable，清掉旧版本残留的通道偏好。
+    await LocalStorageService.instance.removeValue(_legacyPreferredChannelKey);
   }
 
-  AppUpdateChannel get defaultChannel => AppUpdateChannel.fromValue(
-        GeneratedAppUpdateChannel.channel,
-      );
+  /// 更新通道固定为 stable。
+  AppUpdateChannel get defaultChannel => AppUpdateChannel.stable;
 
   int get currentBuildNumber =>
       int.tryParse(GeneratedAppVersion.buildNumber) ??
@@ -57,36 +70,6 @@ class AppUpdateService {
       0;
 
   String get currentVersion => GeneratedAppVersion.fullVersion;
-
-  AppUpdateChannel get preferredChannel {
-    final value = LocalStorageService.instance.getValue<String>(
-      _preferredChannelKey,
-      defaultChannel.label,
-    );
-    return AppUpdateChannel.fromValue(value);
-  }
-
-  Future<void> setPreferredChannel(AppUpdateChannel channel) {
-    return LocalStorageService.instance.setValue(
-      _preferredChannelKey,
-      channel.label,
-    );
-  }
-
-  Future<void> setPreferredSelection(AppUpdateSelection selection) {
-    return LocalStorageService.instance.setValue(
-      _preferredPackageKeyPrefix + selection.platform.name,
-      selection.key,
-    );
-  }
-
-  String? preferredSelectionKey(AppUpdatePlatform platform) {
-    final value = LocalStorageService.instance.getValue<String>(
-      _preferredPackageKeyPrefix + platform.name,
-      '',
-    );
-    return value.isEmpty ? null : value;
-  }
 
   Future<void> setAutoCheckEnabled(bool enabled) async {
     autoCheckEnabled.value = enabled;
@@ -100,12 +83,9 @@ class AppUpdateService {
     return release.buildNumber > currentBuildNumber;
   }
 
-  Future<AppUpdateCheckResult> checkForUpdates({
-    AppUpdateChannel? channel,
-  }) async {
-    final selectedChannel = channel ?? preferredChannel;
+  Future<AppUpdateCheckResult> checkForUpdates() async {
     final catalog = await fetchCatalog();
-    final release = catalog.releaseForChannel(selectedChannel);
+    final release = catalog.stable;
     recordCheckResult(
       catalog: catalog,
       release: release,
@@ -113,7 +93,7 @@ class AppUpdateService {
     );
     return AppUpdateCheckResult(
       catalog: catalog,
-      selectedChannel: selectedChannel,
+      selectedChannel: AppUpdateChannel.stable,
       release: release,
       hasUpdate: release != null && isNewerThanCurrent(release),
     );
@@ -152,64 +132,148 @@ class AppUpdateService {
   }
 
   Future<AppUpdateCatalog> fetchCatalog() async {
-    final result = await _fetchReleasesJson();
-    if (result is! List) {
-      throw const FormatException('GitHub Releases 响应格式异常');
+    final app = await _fetchAppDetail();
+    final release = parseAppDetail(app);
+    if (release == null) {
+      throw const AppUpdateException('应用详情缺少有效的版本信息');
     }
-
-    AppUpdateRelease? stable;
-    AppUpdateRelease? dev;
-    for (final item in result.whereType<Map>()) {
-      final release = parseRelease(Map<String, dynamic>.from(item));
-      if (release == null) {
-        continue;
-      }
-      switch (release.channel) {
-        case AppUpdateChannel.stable:
-          stable ??= release;
-          break;
-        case AppUpdateChannel.dev:
-          dev ??= release;
-          break;
-      }
-      if (stable != null && dev != null) {
-        break;
-      }
-    }
-
-    return AppUpdateCatalog(stable: stable, dev: dev);
+    return AppUpdateCatalog(stable: release, dev: null);
   }
 
-  Future<dynamic> _fetchReleasesJson() async {
+  Future<Map<String, dynamic>> _fetchAppDetail() async {
+    dynamic result;
     try {
-      return await _httpClient.getJson(
-        releasesApiUrl,
-        queryParameters: {'per_page': 50},
-        header: const {
-          'Accept': 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
+      result = await _httpClient.getJson(
+        appDetailApiUrl,
+        queryParameters: {
+          'id': appId,
+          'apikey': appApiKey,
         },
+        header: const {
+          'Accept': 'application/json',
+        },
+        sensitive: true,
       );
     } on HttpError catch (error) {
       throw AppUpdateException(_formatFetchError(error));
     }
+    if (result is! Map) {
+      throw const AppUpdateException('应用详情接口返回格式异常');
+    }
+
+    final payload = Map<String, dynamic>.from(result);
+    final message = (payload['message'] as String? ?? '').trim();
+    final data = payload['data'];
+    final app = data is Map ? data['app'] : null;
+    if (payload['status'] != 'success' || app is! Map) {
+      throw AppUpdateException(
+        message.isEmpty ? '应用详情接口返回异常' : message,
+      );
+    }
+    return Map<String, dynamic>.from(app);
   }
 
   String _formatFetchError(HttpError error) {
-    if (error.statusCode == 403) {
-      return 'GitHub API 暂时拒绝访问，可能是请求频率限制或网络代理拦截。';
+    if (error.statusCode == 401 || error.statusCode == 403) {
+      return 'HAP Store 鉴权失败，APIKEY 可能无效或已重置。';
     }
-    if (error.statusCode == 404) {
-      return '没有找到 GitHub Releases，请确认仓库地址是否正确。';
+    if (error.statusCode == 400 || error.statusCode == 404) {
+      return '应用 ID $appId 无效，应用详情接口返回 ${error.statusCode}。';
     }
     final message = error.toString();
     if (message.contains('连接失败') ||
         message.contains('连接超时') ||
         message.contains('接收超时') ||
         message.contains('发送GET请求失败')) {
-      return '无法连接 GitHub Releases，请检查网络、代理或稍后重试。';
+      return '无法连接 HAP Store，请检查网络后重试。';
     }
-    return '获取 GitHub Releases 失败：$message';
+    return '获取应用详情失败：$message';
+  }
+
+  /// 把 [app_detail.php] 返回的 `data.app` 转换成发版信息。
+  static AppUpdateRelease? parseAppDetail(Map<String, dynamic> app) {
+    final version = (app['version'] as String? ?? '').trim();
+    final buildNumber = buildNumberFromVersion(version);
+    if (buildNumber == 0) {
+      return null;
+    }
+
+    final publishedAt = _parseDateTime(app['package_updated_at']) ??
+        _parseDateTime(app['updated_at']);
+    final appName = (app['name'] as String? ?? '').trim();
+    final fileName = '${appName.isEmpty ? 'SimpleLive' : appName}_$version.hap';
+
+    return AppUpdateRelease(
+      channel: AppUpdateChannel.stable,
+      tag: 'v$version',
+      version: version,
+      buildNumber: buildNumber,
+      publishedAt: publishedAt,
+      assets: [
+        AppUpdateAsset(
+          name: fileName,
+          url: downloadUrlFor(app),
+          platform: AppUpdatePlatform.ohos,
+          kind: AppUpdatePackageKind.hap,
+          size: (app['size'] as num?)?.toInt(),
+        ),
+      ],
+      body: notesForVersion(app, version),
+      releaseUrl: '$appDetailPageUrl?id=$appId',
+    );
+  }
+
+  /// 下载链接必须带上 APIKEY，否则接口会返回 401。
+  static String downloadUrlFor(Map<String, dynamic> app) {
+    final raw = (app['download_url'] as String? ?? '').trim();
+    final base = raw.isEmpty ? '$appDownloadApiUrl?id=$appId' : raw;
+    final uri = Uri.tryParse(base);
+    if (uri == null || uri.queryParameters['apikey'] != null) {
+      return base;
+    }
+    return uri.replace(
+      queryParameters: {
+        ...uri.queryParameters,
+        'apikey': appApiKey,
+      },
+    ).toString();
+  }
+
+  /// 取本次版本的更新说明；商店没写时返回空串。
+  static String notesForVersion(Map<String, dynamic> app, String version) {
+    final logs = app['version_logs'];
+    if (logs is! List) {
+      return '';
+    }
+    for (final item in logs) {
+      if (item is! Map) {
+        continue;
+      }
+      final log = Map<String, dynamic>.from(item);
+      if (log['version'] != version) {
+        continue;
+      }
+      final notes = (log['update_notes'] as String? ?? '').trim();
+      if (notes.isNotEmpty) {
+        return notes;
+      }
+    }
+    return '';
+  }
+
+  static DateTime? _parseDateTime(dynamic value) {
+    if (value is! String || value.trim().isEmpty) {
+      return null;
+    }
+    return DateTime.tryParse(value.trim());
+  }
+
+  static int buildNumberFromVersion(String version) {
+    final parts = version.split('.').map(int.tryParse).toList();
+    if (parts.length != 3 || parts.any((item) => item == null)) {
+      return 0;
+    }
+    return parts[0]! * 1000 + parts[1]! * 100 + parts[2]!;
   }
 
   Future<AppUpdatePlatform?> detectCurrentPlatform() async {
@@ -231,18 +295,7 @@ class AppUpdateService {
     return null;
   }
 
-  Future<List<String>> detectAndroidAbis() async {
-    if (!Platform.isAndroid) {
-      return const [];
-    }
-    try {
-      final info = await _deviceInfo.androidInfo;
-      return info.supportedAbis;
-    } catch (_) {
-      return const [];
-    }
-  }
-
+  /// 商店只提供一个 HAP 安装包，取与当前平台匹配的第一个资产即可。
   Future<AppUpdateAsset?> pickRecommendedAsset(
     AppUpdateRelease release, {
     AppUpdatePlatform? platform,
@@ -251,228 +304,13 @@ class AppUpdateService {
     if (currentPlatform == null) {
       return null;
     }
-    final candidates = release.assets
-        .where((asset) => asset.platform == currentPlatform)
-        .toList(growable: false);
-    if (candidates.isEmpty) {
-      return null;
-    }
-
-    final preferredKey = preferredSelectionKey(currentPlatform);
-    if (preferredKey != null) {
-      final preferred = candidates.where((asset) {
-        final selection = AppUpdateSelection(
-          platform: asset.platform,
-          packageKind: asset.kind,
-          abi: asset.abi,
-        );
-        return selection.key == preferredKey;
-      }).firstOrNull;
-      if (preferred != null) {
-        return preferred;
-      }
-    }
-
-    if (currentPlatform == AppUpdatePlatform.android) {
-      return _pickAndroidAsset(candidates);
-    }
-    return switch (currentPlatform) {
-      AppUpdatePlatform.windows => _pickByKind(candidates, const [
-          AppUpdatePackageKind.exe,
-          AppUpdatePackageKind.zip,
-        ]),
-      AppUpdatePlatform.linux => _pickByKind(candidates, const [
-          AppUpdatePackageKind.appImage,
-          AppUpdatePackageKind.deb,
-        ]),
-      AppUpdatePlatform.macos => _pickByKind(candidates, const [
-          AppUpdatePackageKind.dmg,
-        ]),
-      AppUpdatePlatform.ohos => _pickByKind(candidates, const [
-          AppUpdatePackageKind.hap,
-        ]),
-      AppUpdatePlatform.tv => _pickByKind(candidates, const [
-          AppUpdatePackageKind.apk,
-        ]),
-      AppUpdatePlatform.android => candidates.firstOrNull,
-    };
-  }
-
-  static AppUpdateRelease? parseRelease(Map<String, dynamic> json) {
-    final tag = json['tag_name'] as String? ?? '';
-    final channel = channelFromTag(tag);
-    if (channel == null) {
-      return null;
-    }
-    final version = versionFromTag(tag);
-    if (version == null) {
-      return null;
-    }
-    final body = json['body'] as String? ?? '';
-    final sha256 = parseSha256(body);
-    final assetsJson = json['assets'];
-    final assets = <AppUpdateAsset>[];
-    if (assetsJson is List) {
-      for (final item in assetsJson.whereType<Map>()) {
-        final asset = parseAsset(
-          Map<String, dynamic>.from(item),
-          sha256: sha256,
-        );
-        if (asset != null && asset.platform != AppUpdatePlatform.tv) {
-          assets.add(asset);
-        }
-      }
-    }
-    assets.sort(compareAssets);
-
-    return AppUpdateRelease(
-      channel: channel,
-      tag: tag,
-      version: version,
-      buildNumber: buildNumberFromVersion(version),
-      publishedAt: DateTime.tryParse(json['published_at'] as String? ?? ''),
-      assets: assets,
-      body: body,
-      releaseUrl: json['html_url'] as String? ?? releasesPageUrl,
-    );
-  }
-
-  static AppUpdateChannel? channelFromTag(String tag) {
-    if (RegExp(r'^v\d+\.\d+\.\d+$').hasMatch(tag)) {
-      return AppUpdateChannel.stable;
-    }
-    if (RegExp(r'^v\d+\.\d+\.\d+-dev$').hasMatch(tag)) {
-      return AppUpdateChannel.dev;
-    }
-    return null;
-  }
-
-  static String? versionFromTag(String tag) {
-    return RegExp(r'^v(\d+\.\d+\.\d+)(?:-dev)?$').firstMatch(tag)?.group(1);
-  }
-
-  static int buildNumberFromVersion(String version) {
-    final parts = version.split('.').map(int.tryParse).toList();
-    if (parts.length != 3 || parts.any((item) => item == null)) {
-      return 0;
-    }
-    return parts[0]! * 1000 + parts[1]! * 100 + parts[2]!;
-  }
-
-  static Map<String, String> parseSha256(String body) {
-    final values = <String, String>{};
-    for (final match in RegExp(
-      r'\b([a-fA-F0-9]{64})\s+([\w.\-+]+)',
-    ).allMatches(body)) {
-      values[match.group(2)!] = match.group(1)!.toLowerCase();
-    }
-    return values;
-  }
-
-  static AppUpdateAsset? parseAsset(
-    Map<String, dynamic> json, {
-    Map<String, String> sha256 = const {},
-  }) {
-    final name = json['name'] as String? ?? '';
-    final platform = AppUpdatePlatform.fromAssetName(name);
-    final kind = AppUpdatePackageKind.fromFileName(name);
-    final url = json['browser_download_url'] as String? ?? '';
-    if (platform == null || kind == null || url.isEmpty) {
-      return null;
-    }
-
-    return AppUpdateAsset(
-      name: name,
-      url: url,
-      platform: platform,
-      kind: kind,
-      abi: _abiFromAssetName(name),
-      size: json['size'] as int?,
-      sha256: sha256[name],
-    );
-  }
-
-  static int compareAssets(AppUpdateAsset left, AppUpdateAsset right) {
-    final platformCompare = left.platform.index.compareTo(right.platform.index);
-    if (platformCompare != 0) {
-      return platformCompare;
-    }
-    final leftScore = _kindScore(left.kind);
-    final rightScore = _kindScore(right.kind);
-    if (leftScore != rightScore) {
-      return leftScore.compareTo(rightScore);
-    }
-    return left.name.compareTo(right.name);
-  }
-
-  static int _kindScore(AppUpdatePackageKind kind) => switch (kind) {
-        AppUpdatePackageKind.exe => 0,
-        AppUpdatePackageKind.appImage => 0,
-        AppUpdatePackageKind.dmg => 0,
-        AppUpdatePackageKind.hap => 0,
-        AppUpdatePackageKind.apk => 1,
-        AppUpdatePackageKind.deb => 2,
-        AppUpdatePackageKind.zip => 3,
-        AppUpdatePackageKind.aab => 9,
-        AppUpdatePackageKind.ipa => 9,
-      };
-
-  AppUpdateAsset? _pickByKind(
-    List<AppUpdateAsset> candidates,
-    List<AppUpdatePackageKind> kinds,
-  ) {
-    for (final kind in kinds) {
-      final asset = candidates.where((item) => item.kind == kind).firstOrNull;
-      if (asset != null) {
+    for (final asset in release.assets) {
+      if (asset.platform == currentPlatform) {
         return asset;
       }
     }
-    return candidates.firstOrNull;
-  }
-
-  Future<AppUpdateAsset?> _pickAndroidAsset(
-    List<AppUpdateAsset> candidates,
-  ) async {
-    final abis = await detectAndroidAbis();
-    for (final abi in abis) {
-      final matched = candidates.where((item) => item.abi == abi).firstOrNull;
-      if (matched != null) {
-        return matched;
-      }
-    }
-    return candidates.where((item) => item.abi == 'universal').firstOrNull ??
-        candidates.firstOrNull;
-  }
-
-  static String? _abiFromAssetName(String name) {
-    final lower = name.toLowerCase();
-    for (final abi in const [
-      'arm64-v8a',
-      'armeabi-v7a',
-      'x86_64',
-      'universal',
-      'arm64',
-    ]) {
-      if (lower.contains('-$abi.')) {
-        return abi;
-      }
-      if (lower.contains('-$abi-')) {
-        return abi;
-      }
-    }
     return null;
   }
-}
-
-extension<T> on Iterable<T> {
-  T? get firstOrNull => isEmpty ? null : first;
-}
-
-String appUpdateCatalogToJson(AppUpdateCatalog catalog) {
-  return jsonEncode({
-    'stable': catalog.stable?.tag,
-    'dev': catalog.dev?.tag,
-  });
 }
 
 class AppUpdateException implements Exception {

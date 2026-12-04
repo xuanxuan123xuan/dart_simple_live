@@ -3,25 +3,54 @@ import 'package:simple_live_app/models/app_update_model.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
 
 void main() {
-  group('AppUpdateService release parsing', () {
-    test('detects stable and dev tags', () {
-      expect(
-        AppUpdateService.channelFromTag('v26.3.20'),
-        AppUpdateChannel.stable,
-      );
-      expect(
-        AppUpdateService.channelFromTag('v26.3.20-dev'),
-        AppUpdateChannel.dev,
-      );
-      expect(AppUpdateService.channelFromTag('v26.3.20-pre'), isNull);
-    });
-
-    test('extracts version and build number from release tags', () {
-      expect(AppUpdateService.versionFromTag('v26.3.20-dev'), '26.3.20');
-      expect(AppUpdateService.versionFromTag('v26.3.20'), '26.3.20');
+  group('AppUpdateService HAP Store parsing', () {
+    test('builds build number from version', () {
       expect(AppUpdateService.buildNumberFromVersion('26.3.20'), 26320);
       expect(AppUpdateService.buildNumberFromVersion('26.3.1'), 26301);
       expect(AppUpdateService.buildNumberFromVersion('bad.version'), 0);
+    });
+
+    test('parses app detail into a stable HAP release', () {
+      final release = AppUpdateService.parseAppDetail(_appDetail());
+
+      expect(release, isNotNull);
+      expect(release!.channel, AppUpdateChannel.stable);
+      expect(release.version, '26.4.11');
+      expect(release.buildNumber, 26411);
+      expect(release.tag, 'v26.4.11');
+      expect(release.releaseUrl, contains('detail.php?id=889'));
+      expect(release.assets, hasLength(1));
+
+      final asset = release.assets.single;
+      expect(asset.platform, AppUpdatePlatform.ohos);
+      expect(asset.kind, AppUpdatePackageKind.hap);
+      expect(asset.name, 'SimpleLive_26.4.11.hap');
+      expect(asset.size, 61349719);
+      expect(asset.url, contains('id=889'));
+      expect(asset.url, contains('apikey='));
+      expect(release.body, '修复一些已知问题');
+      expect(release.publishedAt, isNotNull);
+    });
+
+    test('keeps apikey already present in download url', () {
+      final release = AppUpdateService.parseAppDetail({
+        ..._appDetail(),
+        'download_url':
+            'https://www.sydxky.cn/api-open/download.php?id=889&apikey=keepme',
+      });
+
+      expect(release!.assets.single.url, contains('apikey=keepme'));
+    });
+
+    test('returns null when version is invalid', () {
+      expect(
+        AppUpdateService.parseAppDetail({..._appDetail(), 'version': 'dev'}),
+        isNull,
+      );
+    });
+
+    test('returns empty notes when version log is missing', () {
+      expect(AppUpdateService.notesForVersion(_appDetail(), '26.4.9'), isEmpty);
     });
 
     test('detects newer releases against current build', () {
@@ -39,75 +68,27 @@ void main() {
       expect(service.isNewerThanCurrent(nextRelease), isTrue);
       expect(service.isNewerThanCurrent(currentRelease), isFalse);
     });
-
-    test('parses SHA-256 lines from release body', () {
-      const hash =
-          '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
-      final values = AppUpdateService.parseSha256(
-        '### SHA-256\n```\n$hash  simple-live-26.3.20-windows.exe\n```',
-      );
-
-      expect(values['simple-live-26.3.20-windows.exe'], hash);
-    });
-
-    test('parses platform, package kind and ABI from asset names', () {
-      final android = _asset('simple-live-26.3.20-android-arm64-v8a.apk');
-      final windows = _asset('simple-live-26.3.20-windows.exe');
-      final linux = _asset('simple-live-26.3.20-linux.AppImage');
-      final macos = _asset('simple-live-26.3.20-macos.dmg');
-      final ohos = _asset('simple-live-26.3.20-ohos-arm64-signed.hap');
-
-      expect(android?.platform, AppUpdatePlatform.android);
-      expect(android?.kind, AppUpdatePackageKind.apk);
-      expect(android?.abi, 'arm64-v8a');
-      expect(windows?.platform, AppUpdatePlatform.windows);
-      expect(windows?.kind, AppUpdatePackageKind.exe);
-      expect(linux?.kind, AppUpdatePackageKind.appImage);
-      expect(macos?.platform, AppUpdatePlatform.macos);
-      expect(ohos?.platform, AppUpdatePlatform.ohos);
-      expect(ohos?.kind, AppUpdatePackageKind.hap);
-      expect(ohos?.abi, 'arm64');
-    });
-
-    test('keeps desktop assets and filters Android TV assets from releases',
-        () {
-      final release = AppUpdateService.parseRelease({
-        'tag_name': 'v26.3.20',
-        'published_at': '2026-08-19T00:00:00Z',
-        'html_url': 'https://github.com/example/releases/tag/v26.3.20',
-        'body': '',
-        'assets': [
-          _assetJson('simple-live-26.3.20-windows.exe'),
-          _assetJson('simple-live-26.3.20-windows.zip'),
-          _assetJson('simple-live-tv-26.3.20-android-universal.apk'),
-        ],
-      });
-
-      expect(release, isNotNull);
-      expect(release!.channel, AppUpdateChannel.stable);
-      expect(
-        release.assets.map((asset) => asset.name),
-        containsAll([
-          'simple-live-26.3.20-windows.exe',
-          'simple-live-26.3.20-windows.zip',
-        ]),
-      );
-      expect(
-        release.assets.any((asset) => asset.platform == AppUpdatePlatform.tv),
-        isFalse,
-      );
-    });
   });
 }
 
-AppUpdateAsset? _asset(String name) {
-  return AppUpdateService.parseAsset(_assetJson(name));
-}
-
-Map<String, dynamic> _assetJson(String name) => {
-      'name': name,
-      'browser_download_url': 'https://example.com/$name',
-      'size': 1024,
+Map<String, dynamic> _appDetail() => {
+      'name': 'SimpleLive',
+      'version': '26.4.11',
+      'size': 61349719,
+      'download_url': 'https://www.sydxky.cn/api-open/download.php?id=889',
+      'package_updated_at': '2026-12-02 13:21:25',
+      'version_logs': [
+        {
+          'version': '26.4.11',
+          'update_notes': '修复一些已知问题',
+          'created_at': '2026-12-02 12:15:23',
+        },
+        {
+          'version': '26.4.10',
+          'update_notes': '',
+          'created_at': '2026-11-20 12:15:23',
+        },
+      ],
     };
 
 AppUpdateRelease _release(String tag, {required int buildNumber}) {
@@ -119,6 +100,6 @@ AppUpdateRelease _release(String tag, {required int buildNumber}) {
     publishedAt: null,
     assets: const [],
     body: '',
-    releaseUrl: 'https://example.com/$tag',
+    releaseUrl: 'https://www.sydxky.cn/detail.php?id=889',
   );
 }

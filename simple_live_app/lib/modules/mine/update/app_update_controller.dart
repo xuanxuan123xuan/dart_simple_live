@@ -11,7 +11,9 @@ class AppUpdateController extends GetxController {
 
   final AppUpdateService _service;
 
-  late final Rx<AppUpdateChannel> selectedChannel;
+  /// 更新通道固定为 stable，页面上不再提供切换入口。
+  final Rx<AppUpdateChannel> selectedChannel = AppUpdateChannel.stable.obs;
+
   final Rxn<AppUpdateCatalog> catalog = Rxn<AppUpdateCatalog>();
   final Rxn<AppUpdateRelease> selectedRelease = Rxn<AppUpdateRelease>();
   final Rxn<AppUpdateAsset> recommendedAsset = Rxn<AppUpdateAsset>();
@@ -25,9 +27,6 @@ class AppUpdateController extends GetxController {
   int get currentBuildNumber => _service.currentBuildNumber;
 
   String get currentVersion => _service.currentVersion;
-
-  bool get isDifferentChannel =>
-      selectedChannel.value != _service.defaultChannel;
 
   bool get hasUpdate {
     final release = selectedRelease.value;
@@ -43,9 +42,6 @@ class AppUpdateController extends GetxController {
       return '发现新版本';
     }
     if (release.buildNumber == currentBuildNumber) {
-      if (isDifferentChannel) {
-        return '同版本不同通道';
-      }
       return '已是最新';
     }
     return '本地版本高于远端';
@@ -53,18 +49,8 @@ class AppUpdateController extends GetxController {
 
   @override
   void onInit() {
-    selectedChannel = _service.preferredChannel.obs;
     super.onInit();
     _loadInitialState();
-  }
-
-  Future<void> changeChannel(AppUpdateChannel channel) async {
-    if (selectedChannel.value == channel) {
-      return;
-    }
-    selectedChannel.value = channel;
-    await _service.setPreferredChannel(channel);
-    await _refreshSelectedRelease();
   }
 
   Future<void> setAutoCheckEnabled(bool enabled) async {
@@ -78,14 +64,12 @@ class AppUpdateController extends GetxController {
     loading.value = true;
     errorMessage.value = null;
     try {
-      final result = await _service.checkForUpdates(
-        channel: selectedChannel.value,
-      );
+      final result = await _service.checkForUpdates();
       catalog.value = result.catalog;
       checkedAt.value = _service.lastCheckedAt.value;
       await _refreshSelectedRelease();
       if (selectedRelease.value == null) {
-        SmartDialog.showToast('没有找到 ${selectedChannel.value.displayName} 发布');
+        SmartDialog.showToast('商店暂无可用版本');
       } else if (hasUpdate) {
         SmartDialog.showToast('发现 ${selectedRelease.value!.version}');
       } else {
@@ -100,17 +84,6 @@ class AppUpdateController extends GetxController {
     }
   }
 
-  Future<void> selectAsset(AppUpdateAsset asset) async {
-    recommendedAsset.value = asset;
-    await _service.setPreferredSelection(
-      AppUpdateSelection(
-        platform: asset.platform,
-        packageKind: asset.kind,
-        abi: asset.abi,
-      ),
-    );
-  }
-
   Future<void> openRecommendedAsset() async {
     final asset = recommendedAsset.value;
     if (asset == null) {
@@ -121,8 +94,8 @@ class AppUpdateController extends GetxController {
   }
 
   Future<void> openReleasePage() async {
-    final url =
-        selectedRelease.value?.releaseUrl ?? AppUpdateService.releasesPageUrl;
+    final url = selectedRelease.value?.releaseUrl ??
+        '${AppUpdateService.appDetailPageUrl}?id=${AppUpdateService.appId}';
     await launchUrlString(url, mode: LaunchMode.externalApplication);
   }
 

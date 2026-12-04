@@ -169,25 +169,6 @@ class AppUpdateRelease {
   String get channelLabel => channel.displayName;
 }
 
-class AppUpdateSelection {
-  const AppUpdateSelection({
-    required this.platform,
-    required this.packageKind,
-    this.abi,
-  });
-
-  final AppUpdatePlatform platform;
-  final AppUpdatePackageKind packageKind;
-  final String? abi;
-
-  String get key => abi == null || abi!.isEmpty
-      ? '${platform.name}:${packageKind.name}'
-      : '${platform.name}:${packageKind.name}:$abi';
-
-  @override
-  String toString() => key;
-}
-
 class AppUpdateCatalog {
   const AppUpdateCatalog({
     required this.stable,
