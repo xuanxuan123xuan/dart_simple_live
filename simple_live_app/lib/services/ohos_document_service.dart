@@ -65,15 +65,15 @@ class OhosDocumentService {
 
   /// Copies a local file to a user-selected destination without passing its
   /// contents over the platform channel.
-  static Future<bool> saveFile(File file, {String? fileName}) async {
+  static Future<bool> saveFile(File file) async {
     if (!Utils.isOhos) {
       throw UnsupportedError('HarmonyOS document save is only available on OHOS');
     }
-    final name = fileName ?? file.uri.pathSegments.last;
+    final fileName = file.uri.pathSegments.last;
     final uri = await _channel.invokeMethod<String>('saveFile', {
       'path': file.path,
-      'fileName': name,
-      'extension': _extensionOf(name),
+      'fileName': fileName,
+      'extension': _extensionOf(fileName),
     });
     return uri != null && uri.isNotEmpty;
   }

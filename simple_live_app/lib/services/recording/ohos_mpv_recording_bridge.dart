@@ -63,8 +63,6 @@ class OhosMpvRecordingBridge {
     _lastNativeError = null;
     try {
       await _commands.start(generation: _generation, path: outputPath);
-      final recordingError = _lastNativeError;
-      if (recordingError != null) throw recordingError;
       _state = OhosMpvRecordingState.recording;
     } on Object catch (error, stack) {
       _lastNativeError = error is OhosMpvRecordingException
@@ -93,19 +91,7 @@ class OhosMpvRecordingBridge {
       var stopped = false;
       for (var attempt = 0; attempt < 20; attempt++) {
         final snapshot = await _commands.poll(generation: _generation);
-        if (snapshot['generation'] == _generation &&
-            snapshot['active'] == false) {
-          final nativeError = snapshot['nativeError'];
-          if (_lastNativeError == null && nativeError is int && nativeError > 0) {
-            _lastNativeError = OhosMpvRecordingException(
-              'native_recording_failed',
-              nativeError == 1
-                  ? '当前 libmpv 无法打开 MKV 封装器'
-                  : 'libmpv 报告录制写入或收尾失败',
-              nativeCode: nativeError,
-            );
-            _lastError = _toRecordingError(_lastNativeError!);
-          }
+        if (snapshot['active'] != true) {
           stopped = true;
           break;
         }
@@ -199,13 +185,10 @@ class OhosMpvRecordingBridge {
         details.isEmpty ? 'native recording failed' : details.join(': '),
         nativeCode: nativeCode is num ? nativeCode.toInt() : null,
       );
-      _lastNativeError ??= nativeError;
-      _lastError = _toRecordingError(_lastNativeError!);
-      if (_state != OhosMpvRecordingState.released &&
-          _state != OhosMpvRecordingState.stopping) {
-        _state = OhosMpvRecordingState.failed;
-      }
       _report(nativeError, StackTrace.current);
+      _lastNativeError = nativeError;
+      _lastError = _toRecordingError(nativeError);
+      if (_state != OhosMpvRecordingState.released) _state = OhosMpvRecordingState.failed;
     }
   }
   RecordingError _toRecordingError(Object error) {
@@ -247,8 +230,10 @@ class OhosMpvRecordingSource
 
   @override
   Future<void> stop() async {
+    final beforeStopError = bridge.lastNativeError;
     await bridge.stop();
-    final nativeError = bridge.lastNativeError;
+    // stream-record 的写入/收尾失败通常只在 stop 期间由原生侧上报，停止前后都要收集。
+    final nativeError = bridge.lastNativeError ?? beforeStopError;
     if (nativeError != null) throw nativeError;
   }
 

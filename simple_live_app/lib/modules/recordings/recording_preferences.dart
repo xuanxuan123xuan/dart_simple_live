@@ -39,15 +39,10 @@ String recordingModeDescription(RecordingMode mode) => switch (mode) {
       RecordingMode.burnDanmaku => '停录后自动导出弹幕已烧入画面的 MP4 视频。',
     };
 
-Future<RecordingMode?> chooseRecordingMode(
-  BuildContext context, {
-  bool originalOnly = false,
-}) async {
+Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
   final storage = LocalStorageService.instance;
   final saved = storage.getValue<String>(_recordingModeKey, 'videoOnly');
-  var selected = originalOnly
-      ? RecordingMode.videoOnly
-      : RecordingMode.values.firstWhere(
+  var selected = RecordingMode.values.firstWhere(
     (mode) => mode.name == saved,
     orElse: () => RecordingMode.videoOnly,
   );
@@ -57,8 +52,7 @@ Future<RecordingMode?> chooseRecordingMode(
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setDialogState) => AlertDialog(
         title: const Text('录制方式'),
-        content: SingleChildScrollView(
-          child: RadioGroup<RecordingMode>(
+        content: RadioGroup<RecordingMode>(
           groupValue: selected,
           onChanged: (value) {
             if (value != null) setDialogState(() => selected = value);
@@ -69,18 +63,10 @@ Future<RecordingMode?> chooseRecordingMode(
               return RadioListTile<RecordingMode>(
                 contentPadding: EdgeInsets.zero,
                 value: mode,
-                enabled: !originalOnly || mode == RecordingMode.videoOnly,
                 title: Text(recordingModeLabel(mode)),
-                subtitle: Text(originalOnly
-                    ? switch (mode) {
-                        RecordingMode.videoOnly => '保存直播画面和声音为原始 MKV',
-                        RecordingMode.videoWithDanmaku => '鸿蒙暂不支持弹幕时间轴和数据导出',
-                        RecordingMode.burnDanmaku => '鸿蒙暂不支持 MP4 转码和弹幕烧录',
-                      }
-                    : recordingModeDescription(mode)),
+                subtitle: Text(recordingModeDescription(mode)),
               );
-              }).toList(),
-            ),
+            }).toList(),
           ),
         ),
         actions: [

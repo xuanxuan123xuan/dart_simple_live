@@ -187,26 +187,11 @@ export default class OhosDocumentPlugin implements FlutterPlugin, MethodCallHand
         result.success(null);
         return;
       }
-      const source = await fs.stat(path);
-      if (uri === fileuri.getUriFromPath(path)) {
-        result.error('same_file', '请选择原文件以外的导出位置', null);
-        return;
-      }
       const file = fs.openSync(uri, fs.OpenMode.READ_WRITE);
       try {
-        const destination = await fs.stat(file.fd);
-        if (source.ino === destination.ino) {
-          result.error('same_file', '请选择原文件以外的导出位置', null);
-          return;
-        }
         await fs.truncate(file.fd, 0);
         await fs.copyFile(path, file.fd);
         await fs.fsync(file.fd);
-        const copied = await fs.stat(file.fd);
-        if (copied.size !== source.size) {
-          result.error('save_failed', '导出文件大小与原文件不一致', null);
-          return;
-        }
       } finally {
         fs.closeSync(file.fd);
       }

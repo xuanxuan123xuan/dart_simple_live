@@ -81,8 +81,6 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
   // Monotonic token handed to each Dart controller on create(); used by
   // dispose() to ignore stale controllers whose room has already switched.
   private createSeq: number = 0;
-  private playbackOwner: string = '';
-  private recordingChanging: boolean = false;
   private recordingActive: boolean = false;
   private recordingGeneration: number = 0;
   private recordingPath: string = '';
@@ -136,16 +134,10 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     }
     switch (call.method) {
       case 'create':
-        this.create(call.argument('localPlayback') === true, result);
+        this.create(result);
         break;
       case 'loadFile':
-        if (!this.playbackOwner) {
-          result.error('stale_player', 'Playback session is closed.', null);
-        } else if (this.recordingActive || this.recordingChanging) {
-          result.error('recording_busy', 'Stop recording before changing streams.', null);
-        } else {
-          this.loadFile(call, result);
-        }
+        this.loadFile(call, result);
         break;
       case 'setProperty':
         mpvNapi.setPropertyString(
@@ -157,44 +149,90 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         });
         break;
       case 'recordingInit':
-        if (this.recordingActive || this.recordingChanging) {
+        if (this.recordingActive) {
           result.error('recording_busy', 'Stop recording before reinitializing.', null);
           break;
         }
-        this.recordingGeneration = this.createSeq;
-        result.success(this.recordingCapabilities());
+        const nativeRecording = this.probeStreamRecord();
+        this.recordingGeneration = call.argument('generation') as number;
+        this.recordingActive = false;
+        this.recordingPath = '';
+        result.success({'generation': this.recordingGeneration,
+          'streamRecord': nativeRecording,
+          'nativeRecording': nativeRecording,
+          'recordingTimeline': false,
+          'danmakuBurn': false,
+          'code': nativeRecording
+            ? 'mpv_stream_record' : 'recording_unavailable',
+          'reason': nativeRecording
+            ? '' : '当前设备不支持录制：当前 libmpv 未提供 stream-record'});
         break;
       case 'recordingStartJob':
-        this.startRecording(call.argument('path') as string, result);
+        if (!this.probeStreamRecord()) {
+          result.error('recording_unavailable',
+            '当前设备不支持录制：当前 libmpv 未提供 stream-record', null);
+          break;
+        }
+        if (this.recordingActive) {
+          result.error('recording_busy', 'Recording is already active.', null);
+          break;
+        }
+        const recordingPath = call.argument('path') as string;
+        const recordingGeneration = call.argument('generation') as number;
+        mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
+          .then(() => {
+            this.recordingActive = true;
+            this.recordingGeneration = recordingGeneration;
+            this.recordingPath = recordingPath;
+            result.success({'path': recordingPath, 'generation': recordingGeneration});
+          })
+          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
         break;
       case 'recordingCancelJob':
-        this.stopRecording(result);
+        if (!this.recordingActive) {
+          result.success(null);
+          break;
+        }
+        mpvNapi.setPropertyString('stream-record', '', call.argument('generation') as number)
+          .then(() => {
+            this.recordingActive = false;
+            this.recordingPath = '';
+            result.success(null);
+          })
+          .catch((error: Error) => result.error('mpv_recording_failed', String(error), null));
         break;
       case 'recordingReleaseJob':
-        if (this.recordingActive || this.recordingChanging) {
+        if (this.recordingActive) {
           result.error('recording_busy', 'Stop recording before release.', null);
         } else {
-          mpvNapi.releaseStreamRecord(this.createSeq);
           this.recordingGeneration = 0;
+          this.recordingPath = '';
           result.success(null);
         }
         break;
       case 'recordingPollJob':
         result.success({
-          'initialized': this.recordingGeneration === this.createSeq,
-          'active': this.recordingActive || this.recordingChanging,
+          'initialized': this.recordingGeneration === (call.argument('generation') as number),
+          'active': this.recordingActive,
           'generation': this.recordingGeneration,
-          'nativeError': mpvNapi.getStreamRecordError(this.createSeq),
           'path': this.recordingPath
         });
         break;
       case 'getRecordingCapabilities':
-        result.success(this.recordingCapabilities());
+        const capabilitiesAvailable = this.probeStreamRecord();
+        result.success({'streamRecord': capabilitiesAvailable,
+          'nativeRecording': capabilitiesAvailable,
+          'mkvMuxer': capabilitiesAvailable, 'recordingTimeline': false,
+          'recordingArguments': false, 'danmakuBurn': false,
+          'code': capabilitiesAvailable
+            ? 'mpv_stream_record' : 'recording_unavailable',
+          'reason': capabilitiesAvailable
+            ? '' : '当前设备不支持录制：当前 libmpv 未提供 stream-record'});
         break;
       case 'verifyRecordingTimeline':
         result.success({'supported': false, 'confirmed': false,
           'code': 'recording_unavailable',
-          'reason': '鸿蒙录制暂未提供媒体时间轴'});
+          'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'getProperty':
         result.success(mpvNapi.getPropertyString(call.argument('name') as string));
@@ -213,7 +251,19 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         result.success(null);
         break;
       case 'dispose':
-        this.disposePlayback(result);
+        // Stop playback only when the caller owns the current generation;
+        // stale controllers (room already switched) must not kill the new
+        // stream. mpv and the output texture stay alive for the whole app
+        // session: room switches are loadfile-replace, and repeatedly
+        // recreating the Vulkan device degrades the Maleoon driver.
+        const generation = call.argument('generation') as number;
+        const matched = generation === this.createSeq;
+        hilog.info(0x3200, TAG, 'dispose gen=' + generation + ' seq=' + this.createSeq + ' stop=' + matched);
+        if (matched) {
+          this.pipManager?.clearPlayer(this);
+          mpvNapi.commandString('stop');
+        }
+        result.success(null);
         break;
       default:
         result.notImplemented();
@@ -230,99 +280,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     }
   }
 
-  private recordingCapabilities(): Record<string, boolean | string | number> {
-    const available = this.playbackOwner === 'live' && this.probeStreamRecord();
-    return {
-      'generation': this.createSeq,
-      'streamRecord': available,
-      'nativeRecording': available,
-      'recordingTimeline': false,
-      'danmakuBurn': false,
-      'code': available ? 'mpv_stream_record' : 'recording_unavailable',
-      'reason': available ? '' : '当前播放器未提供 stream-record'
-    };
-  }
-
-  private startRecording(path: string, result: MethodResult): void {
-    if (this.playbackOwner !== 'live' || this.recordingGeneration !== this.createSeq ||
-      !this.probeStreamRecord()) {
-      result.error('recording_unavailable', '当前直播播放器未提供 MKV 录制入口', null);
-      return;
-    }
-    if (this.recordingActive || this.recordingChanging) {
-      result.error('recording_busy', 'Recording is already active.', null);
-      return;
-    }
-    const generation = this.createSeq;
-    // A timed-out native reply can leave the property set. Keep ownership
-    // until Dart explicitly clears it, even when the start call fails.
-    this.recordingActive = true;
-    this.recordingPath = path;
-    this.recordingChanging = true;
-    mpvNapi.setStreamRecord(path, generation).then(() => {
-      this.recordingChanging = false;
-      result.success({'path': path, 'generation': generation});
-    }).catch((error: Error) => {
-      this.recordingChanging = false;
-      result.error('mpv_recording_failed', String(error), null);
-    });
-  }
-
-  private stopRecording(result: MethodResult): void {
-    if (this.recordingChanging) {
-      result.error('recording_busy', 'Recording is changing state.', null);
-      return;
-    }
-    if (!this.recordingActive) {
-      result.success(null);
-      return;
-    }
-    this.recordingChanging = true;
-    mpvNapi.setStreamRecord('', this.createSeq).then(() => {
-      this.recordingChanging = false;
-      this.recordingActive = false;
-      this.recordingPath = '';
-      result.success(null);
-    }).catch((error: Error) => {
-      this.recordingChanging = false;
-      result.error('mpv_recording_failed', String(error), null);
-    });
-  }
-
-  private disposePlayback(result: MethodResult): void {
-    if (!this.playbackOwner) {
-      result.success(null);
-      return;
-    }
-    if (this.recordingChanging || this.recordingActive) {
-      result.error('recording_busy', 'Stop recording before releasing playback.', null);
-      return;
-    }
-    const generation = this.createSeq;
-    if (this.playbackOwner === 'live') this.pipManager?.clearPlayer(this);
-    // Keep the singleton leased until native stop has completed. An old
-    // live controller can still be replaced by a newer live generation.
-    mpvNapi.commandStringAsync('stop', generation).then(() => {
-      if (generation === this.createSeq) this.playbackOwner = '';
-      result.success(null);
-    }).catch((error: Error) => {
-      if (generation !== this.createSeq) {
-        result.success(null);
-      } else {
-        result.error('mpv_stop_failed', String(error), null);
-      }
-    });
-  }
-
-  private create(localPlayback: boolean, result: MethodResult): void {
-    if (this.playbackOwner === 'local' || (localPlayback && this.playbackOwner !== '')) {
-      result.error('playback_busy', '请先退出直播间或关闭当前回放', null);
-      return;
-    }
-    if (this.recordingActive || this.recordingChanging) {
-      result.error('recording_busy', 'Stop recording before replacing playback.', null);
-      return;
-    }
+  private create(result: MethodResult): void {
     const registry = this.textureRegistry;
     if (registry === undefined) {
       result.error('no_registry', 'TextureRegistry unavailable', null);
@@ -333,8 +291,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
       if (mpvNapi.activateGeneration !== undefined) {
         mpvNapi.activateGeneration(this.createSeq);
       }
-      this.playbackOwner = localPlayback ? 'local' : 'live';
-      if (!localPlayback) this.pipManager?.setActivePlayer(this);
+      this.pipManager?.setActivePlayer(this);
       result.success({
         'textureId': this.textureId,
         'surfaceId': this.cachedSurfaceId,
@@ -359,8 +316,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     if (mpvNapi.activateGeneration !== undefined) {
       mpvNapi.activateGeneration(this.createSeq);
     }
-    this.playbackOwner = localPlayback ? 'local' : 'live';
-    if (!localPlayback) this.pipManager?.setActivePlayer(this);
+    this.pipManager?.setActivePlayer(this);
     result.success({
       'textureId': this.textureId,
       'surfaceId': this.cachedSurfaceId,
@@ -385,17 +341,8 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
       }
       joined = parts.join(',');
     }
-    if (this.playbackOwner === 'local') {
-      if (!url.startsWith('file:///')) {
-        result.error('invalid_local_file', 'Recording playback requires a local file.', null);
-        return;
-      }
-      mpvNapi.loadFile(url, '', this.createSeq, true).then(() => result.success(null))
-        .catch((error: Error) => result.error('mpv_load_failed', String(error), null));
-    } else {
-      mpvNapi.loadFile(url, joined, this.createSeq);
-      result.success(null);
-    }
+    mpvNapi.loadFile(url, joined, call.argument('generation') as number);
+    result.success(null);
   }
 
   private reconfigureFlutterSurface(call: MethodCall, result: MethodResult): void {
