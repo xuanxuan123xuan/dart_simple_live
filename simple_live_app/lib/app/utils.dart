@@ -105,11 +105,21 @@ class Utils {
       {String title = '', String confirm = '', bool selectable = false}) async {
     var result = await showDialogSafe<bool>(
       context: Get.context!,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: Text(title),
-        content: Padding(
-          padding: AppStyle.edgeInsetsV12,
-          child: selectable ? SelectableText(content) : Text(content),
+        content: Container(
+          constraints: BoxConstraints(
+            // 与 showAlertDialog 同口径：屏高 30%（clamp 160-420）。
+            // 免责声明等长文本在鸿蒙/小屏下会顶掉 actions，这里内部滚动看全文。
+            maxHeight: (MediaQuery.sizeOf(dialogContext).height * 0.3)
+                .clamp(160.0, 420.0),
+          ),
+          child: SingleChildScrollView(
+            child: Padding(
+              padding: AppStyle.edgeInsetsV12,
+              child: selectable ? SelectableText(content) : Text(content),
+            ),
+          ),
         ),
         actions: [
           TextButton(
@@ -1253,6 +1263,13 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
       curve: Curves.easeOut,
       reverseCurve: Curves.easeIn,
     );
+    // 居中弹窗不是底部 sheet：整屏从屏幕底部滑上来会把弹窗“推”到中心，
+    // 观感上像整体缩放/弹出。淡入也不行：横屏下弹窗是大块半透明矩形，
+    // 叠在高亮直播画面上逐帧看就是“先大后小/整体 zoom 一次”的叠影错觉。
+    // 居中弹窗直接出现（barrier 压暗仍渐变），彻底消除叠影；底部 sheet 保留位移。
+    if (alignment == Alignment.center) {
+      return child;
+    }
     return SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0, 1),
