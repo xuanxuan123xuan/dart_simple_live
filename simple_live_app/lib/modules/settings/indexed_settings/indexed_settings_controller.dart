@@ -28,20 +28,10 @@ class IndexedSettingsController extends GetxController {
     if (oldIndex < newIndex) {
       newIndex -= 1;
     }
-    final order = siteSort.toList();
-    final item = order.removeAt(oldIndex);
-    order.insert(newIndex, item);
-    AppSettingsController.instance.setSiteSort(order);
-  }
-
-  bool isSiteVisible(String id) =>
-      AppSettingsController.instance.isSiteVisible(id);
-
-  bool canHideSite(String id) =>
-      !isSiteVisible(id) || AppSettingsController.instance.visibleSiteCount > 1;
-
-  void setSiteVisible(String id, bool visible) {
-    AppSettingsController.instance.setSiteVisible(id, visible);
+    final String item = siteSort.removeAt(oldIndex);
+    siteSort.insert(newIndex, item);
+    // ignore: invalid_use_of_protected_member
+    AppSettingsController.instance.setSiteSort(siteSort.value);
   }
 
   void updateHomeSort(int oldIndex, int newIndex) {

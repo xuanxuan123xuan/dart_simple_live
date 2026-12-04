@@ -49,7 +49,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
             child: Text(
-              "平台显示与排序（即时生效，至少保留一个平台）",
+              "平台排序 (长按拖动排序，重启后生效)",
               style: Get.textTheme.titleSmall,
             ),
           ),
@@ -59,10 +59,9 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 onReorder: controller.updateSiteSort,
-                buildDefaultDragHandles: false,
-                children: controller.siteSort.asMap().entries.map(
-                  (entry) {
-                    final e = Sites.allSites[entry.value]!;
+                children: controller.siteSort.map(
+                  (key) {
+                    var e = Sites.allSites[key]!;
                     return ListTile(
                       key: ValueKey(e.id),
                       visualDensity: VisualDensity.compact,
@@ -72,28 +71,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                         width: 24,
                         height: 24,
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Semantics(
-                            label: "显示${e.name}",
-                            child: Switch(
-                              value: controller.isSiteVisible(e.id),
-                              onChanged: controller.canHideSite(e.id)
-                                  ? (value) =>
-                                      controller.setSiteVisible(e.id, value)
-                                  : null,
-                            ),
-                          ),
-                          ReorderableDelayedDragStartListener(
-                            index: entry.key,
-                            child: const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: Icon(Icons.drag_handle),
-                            ),
-                          ),
-                        ],
-                      ),
+                      trailing: const Icon(Icons.drag_handle),
                     );
                   },
                 ).toList(),

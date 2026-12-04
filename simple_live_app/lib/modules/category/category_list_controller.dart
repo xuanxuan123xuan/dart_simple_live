@@ -36,7 +36,6 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
 
   @override
   Future refreshData() async {
-    if (loadding) return;
     if (!_hasLoadedOnce || site.liveSite is! KuaishouSite) {
       return super.refreshData();
     }

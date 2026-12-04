@@ -1,12 +1,20 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
+
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/controller/site_tabs_controller.dart';
+import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
 
-class CategoryController extends SiteTabsController {
+class CategoryController extends GetxController
+    with GetSingleTickerProviderStateMixin {
+  late TabController tabController;
+  CategoryController() {
+    tabController =
+        TabController(length: Sites.supportSites.length, vsync: this);
+  }
   StreamSubscription<dynamic>? streamSubscription;
   @override
   void onInit() {
@@ -18,22 +26,19 @@ class CategoryController extends SiteTabsController {
         }
       },
     );
+    for (var site in Sites.supportSites) {
+      Get.put(CategoryListController(site), tag: site.id);
+    }
+
     super.onInit();
   }
 
-  @override
-  void ensureSiteController(Site site) {
-    if (!Get.isRegistered<CategoryListController>(tag: site.id)) {
-      Get.put(CategoryListController(site), tag: site.id);
-    }
-  }
-
   void refreshOrScrollTop() {
-    final current = tabs.sites[tabController.index];
-    final controller = Get.find<CategoryListController>(tag: current.id);
-    if (controller.scrollController.hasClients) {
-      controller.scrollToTopOrRefresh();
-    }
+    var tabIndex = tabController.index;
+    BasePageController controller;
+    controller =
+        Get.find<CategoryListController>(tag: Sites.supportSites[tabIndex].id);
+    controller.scrollToTopOrRefresh();
   }
 
   @override

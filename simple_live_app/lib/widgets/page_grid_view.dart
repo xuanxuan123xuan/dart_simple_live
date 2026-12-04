@@ -23,7 +23,6 @@ class PageGridView extends StatelessWidget {
   final double? mainAxisExtent;
   final bool useFixedGrid;
   final Widget? emptyWidget;
-  final Widget? errorWidget;
   final int refreshHeaderIndex;
 
   /// Scrollable content rendered before the grid, under the same refresh and
@@ -43,7 +42,6 @@ class PageGridView extends StatelessWidget {
     this.mainAxisExtent,
     this.useFixedGrid = false,
     this.emptyWidget,
-    this.errorWidget,
     this.refreshHeaderIndex = 0,
     this.headerSlivers = const [],
     required this.crossAxisCount,
@@ -124,11 +122,10 @@ class PageGridView extends StatelessWidget {
       slivers.add(
         SliverFillRemaining(
           hasScrollBody: false,
-          child: errorWidget ??
-              AppErrorWidget(
-                errorMsg: pageController.errorMsg.value,
-                onRefresh: pageController.refreshData,
-              ),
+          child: AppErrorWidget(
+            errorMsg: pageController.errorMsg.value,
+            onRefresh: pageController.refreshData,
+          ),
         ),
       );
       return slivers;
