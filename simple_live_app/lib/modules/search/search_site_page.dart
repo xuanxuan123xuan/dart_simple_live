@@ -120,7 +120,7 @@ class SearchSitePage extends StatelessWidget {
               ),
               Padding(
                 padding: AppStyle.edgeInsetsR12,
-                child: Obx(() => Image.asset(controller.site.logo, width: 24)),
+                child: Image.asset(args.site.logo, width: 24),
               ),
             ],
           ),
