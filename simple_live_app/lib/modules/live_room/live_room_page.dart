@@ -986,8 +986,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     final detail = controller.detail.value;
     final title = detail?.title ?? "直播间";
     final userName = detail?.userName ?? "";
-    final isRecording =
-        controller.ohosRecordingState.value == OhosRecordingState.recording;
     return Container(
       height: 48 + padding.top,
       padding: EdgeInsets.only(
@@ -1024,14 +1022,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           ),
           AppStyle.hGap12,
           IconButton(
-            tooltip: isRecording ? '录制中' : '直播录制',
-            onPressed: () => showOhosRecordingSheet(controller),
-            icon: Icon(
-              Icons.fiber_manual_record_outlined,
-              color: isRecording ? Colors.redAccent : Colors.white,
-            ),
-          ),
-          IconButton(
             tooltip: "快捷入口",
             onPressed: () => showQuickAccess(controller),
             icon: const Icon(
@@ -1056,10 +1046,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       builder: (context, constraints) {
         final fullScreen = controller.fullScreenState.value;
         final padding = fullScreen ? mediaQuery.viewPadding : EdgeInsets.zero;
-        // 底栏在窄屏/横屏全屏时会把清晰度、线路、时长等全部撑开导致横向
-        // overflow。compact 不再排除全屏：只要可用宽度不足就收起次要文本与
-        // 弹幕设置按钮（"更多功能"菜单里仍可访问），避免 Row 溢出。
+        // 底栏在窄屏时会把清晰度、线路、时长等全部撑开导致横向 overflow。
+        // compact（手机等窄屏）收起次要文本与弹幕设置按钮，画质/线路也隐藏
+        // （"更多功能"菜单里仍可访问）；宽屏（pad）竖屏与全屏一样展示完整控件。
         final compact = constraints.maxWidth < 520;
+        final volumeButtonKey = GlobalKey();
         return Container(
           height: 48 + padding.bottom,
           padding: EdgeInsets.only(
@@ -1117,34 +1108,30 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
-              if (!compact && controller.ohosListeningPlayer != null)
-                IconButton(
-                  tooltip: controller.listeningPlaybackAvailable
-                      ? (controller.listeningMode.value ? '返回视频' : '听直播')
-                      : (controller.listeningUnavailableReason ?? '听播不可用'),
-                  onPressed: controller.canToggleListeningMode
-                      ? controller.toggleListeningMode
-                      : null,
-                  icon: Icon(
-                    controller.listeningMode.value
-                        ? Icons.videocam_outlined
-                        : Icons.headphones,
-                    color: Colors.white,
-                  ),
-                ),
               const Spacer(),
-              if (!compact || fullScreen)
-                IconButton(
-                  tooltip: controller.mutedState.value ? "恢复声音" : "静音",
-                  onPressed: controller.toggleMute,
-                  icon: Icon(
-                    controller.mutedState.value
-                        ? Icons.volume_off
-                        : Icons.volume_up,
-                    color: Colors.white,
-                  ),
+              IconButton(
+                key: volumeButtonKey,
+                tooltip: controller.mutedState.value ? "取消静音" : "调节音量",
+                onPressed: () {
+                  if (controller.mutedState.value) {
+                    controller.toggleMute();
+                    return;
+                  }
+                  final targetContext = volumeButtonKey.currentContext;
+                  if (targetContext == null) {
+                    return;
+                  }
+                  controller.showVolumeSlider(targetContext, keepAlive: true);
+                },
+                icon: Icon(
+                  controller.mutedState.value
+                      ? Remix.volume_mute_line
+                      : Remix.volume_up_line,
+                  color: Colors.white,
+                  size: 24,
                 ),
-              if (fullScreen && !compact && controller.qualites.isNotEmpty)
+              ),
+              if (!compact && controller.qualites.isNotEmpty)
                 TextButton(
                   onPressed: () => showQualitesInfo(controller),
                   child: Text(
@@ -1155,7 +1142,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     ),
                   ),
                 ),
-              if (fullScreen && !compact && controller.playUrls.isNotEmpty)
+              if (!compact && controller.playUrls.isNotEmpty)
                 TextButton(
                   onPressed: () => showLinesInfo(controller),
                   child: Text(
@@ -1197,32 +1184,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: ListView(
         shrinkWrap: true,
         children: [
-          if (controller.ohosListeningPlayer != null)
-            ListTile(
-              key: const ValueKey('live-listening-mode-entry'),
-              leading: Icon(
-                controller.listeningMode.value
-                    ? Icons.videocam_outlined
-                    : Icons.headphones,
-              ),
-              title: Text(
-                controller.listeningPlaybackAvailable
-                    ? (controller.listeningMode.value ? '返回视频' : '听直播')
-                    : '听播不可用',
-              ),
-              subtitle: controller.listeningPlaybackAvailable
-                  ? null
-                  : Text(
-                      controller.listeningUnavailableReason ?? '当前播放器不支持听播',
-                    ),
-              enabled: controller.canToggleListeningMode,
-              onTap: controller.canToggleListeningMode
-                  ? () {
-                      Get.back();
-                      controller.toggleListeningMode();
-                    }
-                  : null,
-            ),
           ListTile(
             leading: Icon(
               controller.mutedState.value ? Icons.volume_off : Icons.volume_up,
@@ -2071,6 +2032,40 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         child: ListView(
           shrinkWrap: true,
           children: [
+            Obx(() {
+              if (controller.ohosListeningPlayer == null) {
+                return const SizedBox.shrink();
+              }
+              final listening = controller.listeningMode.value;
+              final changing = controller.listeningModeChanging.value;
+              final hasLivePlayback = controller.liveStatus.value ||
+                  controller.ohosPlaying.value ||
+                  controller.ohosBuffering.value;
+              final canToggle =
+                  controller.canToggleListeningMode && hasLivePlayback;
+              return ListTile(
+                key: const ValueKey('live-listening-mode-entry'),
+                leading: Icon(
+                  listening ? Icons.videocam_outlined : Icons.headphones,
+                ),
+                title: Text(listening ? '返回视频' : '听直播'),
+                trailing: changing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.chevron_right),
+                enabled: canToggle,
+                onTap: canToggle
+                    ? () async {
+                        Get.back();
+                        await Future<void>.delayed(Duration.zero);
+                        await controller.toggleListeningMode();
+                      }
+                    : null,
+              );
+            }),
             ListTile(
               leading: const Icon(Icons.tune),
               title: const Text("播放调整"),

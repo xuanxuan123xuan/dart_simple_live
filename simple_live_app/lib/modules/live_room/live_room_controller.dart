@@ -35,6 +35,7 @@ import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart'
 import 'package:simple_live_app/modules/live_room/live_room_hold_preview.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter.dart';
+import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_setting_tile.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_playback_recovery.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -5505,7 +5506,7 @@ class LiveRoomController extends PlayerController
 
   void showPlayerSettingsSheet() {
     Utils.showBottomSheet(
-      title: "画面尺寸",
+      title: "播放器设置",
       child: Obx(
         () => RadioGroup<int>(
           groupValue: AppSettingsController.instance.scaleMode.value,
@@ -5513,28 +5514,34 @@ class LiveRoomController extends PlayerController
           child: ListView(
             shrinkWrap: true,
             padding: AppStyle.edgeInsetsV12,
-            children: const [
-              RadioListTile(
+            children: [
+              if (Utils.isOhos)
+                OhosRecordingSettingTile(
+                  controller: this,
+                  closeMenu: () => Get.back(),
+                ),
+              if (Utils.isOhos) const Divider(height: 1),
+              const RadioListTile(
                 value: 0,
                 title: Text("适应"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 1,
                 title: Text("拉伸"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 2,
                 title: Text("铺满"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 3,
                 title: Text("16:9"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 4,
                 title: Text("4:3"),
                 visualDensity: VisualDensity.compact,

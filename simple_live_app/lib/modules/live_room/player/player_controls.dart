@@ -14,6 +14,7 @@ import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_setting_tile.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
@@ -988,10 +989,16 @@ void showPlayerSettings(LiveRoomController controller) {
       () => ListView(
         padding: AppStyle.edgeInsetsV12,
         children: [
+          if (Utils.isOhos)
+            OhosRecordingSettingTile(
+              controller: controller,
+              contentPadding: AppStyle.edgeInsetsH16,
+            ),
+          if (Utils.isOhos) AppStyle.divider,
           Padding(
             padding: AppStyle.edgeInsetsH16,
             child: Text(
-              "画面尺寸",
+              "播放器设置",
               style: Get.textTheme.titleMedium,
             ),
           ),

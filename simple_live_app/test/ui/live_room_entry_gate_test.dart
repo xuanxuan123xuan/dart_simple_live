@@ -12,17 +12,27 @@ void main() {
     expect(page, isNot(contains('child: OhosVideoPlayer(')));
   });
 
-  test('listening controls expose capability and unavailable state', () {
+  test('listening entry lives in the top-right more sheet', () {
     expect(
       page,
-      contains('if (!compact && controller.ohosListeningPlayer != null)'),
+      isNot(
+        contains('if (!compact && controller.ohosListeningPlayer != null)'),
+      ),
     );
     expect(
       page,
-      contains('if (controller.ohosListeningPlayer != null)\n            ListTile('),
+      isNot(contains('if (controller.ohosListeningPlayer != null)\n            ListTile(')),
     );
-    expect(page, contains('enabled: controller.canToggleListeningMode'));
-    expect(page, contains("'听播不可用'"));
+    expect(
+      page,
+      contains("key: const ValueKey('live-listening-mode-entry')"),
+    );
+    expect(page, contains("title: Text(listening ? '返回视频' : '听直播')"));
+    expect(page, contains('enabled: canToggle,'));
+    expect(
+      page.indexOf("key: const ValueKey('live-listening-mode-entry')"),
+      greaterThan(page.indexOf('void showMore()')),
+    );
   });
 
   test('listening mode keeps the libmpv controller alive under the panel', () {
