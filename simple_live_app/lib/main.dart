@@ -860,7 +860,7 @@ class MyApp extends StatelessWidget {
                 const GuideOverlay(),
               ],
             );
-            return MediaQuery(
+            return _OhosStableMetrics(
               data: fixedMediaQueryData,
               child: Utils.isOhos
                   ? appContent
@@ -1161,5 +1161,78 @@ class MyApp extends StatelessWidget {
     if (matchesDesktopShortcut(settings.liveRoomShortcutToggleChat.value)) {
       liveRoomController.toggleDesktopSidePanel();
     }
+  }
+}
+
+/// 鸿蒙 embedder 在路由/弹窗 push 的瞬间会报出一帧错误的 window metrics
+/// （size / devicePixelRatio 抖动约几百毫秒后恢复），整棵 Flutter 树跟着
+/// 重排一次，观感就是“整个 UI 先放大约 125% 再缩回 100%”（系统状态栏不受影响）。
+/// 这里在根部锁住 size/DPR：短暂抖动期间沿用上一份稳定值，只有新值持续
+/// 400ms 以上（真实旋转/改窗口尺寸）才采纳，从而消除那一次整体缩放。
+class _OhosStableMetrics extends StatefulWidget {
+  const _OhosStableMetrics({required this.data, required this.child});
+
+  final MediaQueryData data;
+  final Widget child;
+
+  @override
+  State<_OhosStableMetrics> createState() => _OhosStableMetricsState();
+}
+
+class _OhosStableMetricsState extends State<_OhosStableMetrics> {
+  Size? _heldSize;
+  double? _heldDpr;
+  Size? _pendSize;
+  double? _pendDpr;
+  Timer? _confirm;
+
+  @override
+  void dispose() {
+    _confirm?.cancel();
+    super.dispose();
+  }
+
+  void _sync() {
+    final inSize = widget.data.size;
+    final inDpr = widget.data.devicePixelRatio;
+    if (_heldSize == null) {
+      _heldSize = inSize;
+      _heldDpr = inDpr;
+      return;
+    }
+    if (inSize == _heldSize && inDpr == _heldDpr) {
+      _pendSize = null;
+      _pendDpr = null;
+      _confirm?.cancel();
+      _confirm = null;
+      return;
+    }
+    if (_pendSize != inSize || _pendDpr != inDpr) {
+      _pendSize = inSize;
+      _pendDpr = inDpr;
+      _confirm?.cancel();
+      _confirm = Timer(const Duration(milliseconds: 400), () {
+        if (!mounted) return;
+        setState(() {
+          _heldSize = _pendSize;
+          _heldDpr = _pendDpr;
+          _pendSize = null;
+          _pendDpr = null;
+        });
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Utils.isOhos) {
+      return MediaQuery(data: widget.data, child: widget.child);
+    }
+    _sync();
+    final stable = widget.data.copyWith(
+      size: _heldSize,
+      devicePixelRatio: _heldDpr,
+    );
+    return MediaQuery(data: stable, child: widget.child);
   }
 }
