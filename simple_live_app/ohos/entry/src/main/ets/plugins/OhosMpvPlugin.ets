@@ -179,7 +179,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         }
         const recordingPath = call.argument('path') as string;
         const recordingGeneration = call.argument('generation') as number;
-        mpvNapi.setPropertyString('stream-record', recordingPath, recordingGeneration)
+        mpvNapi.setStreamRecord(recordingPath, recordingGeneration)
           .then(() => {
             this.recordingActive = true;
             this.recordingGeneration = recordingGeneration;
@@ -193,7 +193,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           result.success(null);
           break;
         }
-        mpvNapi.setPropertyString('stream-record', '', call.argument('generation') as number)
+        mpvNapi.setStreamRecord('', call.argument('generation') as number)
           .then(() => {
             this.recordingActive = false;
             this.recordingPath = '';

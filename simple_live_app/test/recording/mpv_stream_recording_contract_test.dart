@@ -21,9 +21,20 @@ void main() {
       File('ohos/entry/src/main/cpp/mpv_napi.cpp').readAsStringSync(),
       contains('mpv_get_property('),
     );
+    expect(
+      File('ohos/entry/src/main/cpp/types/libmpv_napi/index.d.ts')
+          .readAsStringSync(),
+      contains('setStreamRecord'),
+    );
     expect(plugin, contains("'recordingTimeline': false"));
-    expect(plugin, contains("setPropertyString('stream-record', recordingPath"));
-    expect(plugin, contains("setPropertyString('stream-record', ''"));
+    expect(
+      plugin,
+      contains('setStreamRecord(recordingPath, recordingGeneration)'),
+    );
+    expect(
+      plugin,
+      contains("setStreamRecord('', call.argument('generation') as number)"),
+    );
   });
 
   test('Dart recording bridge reuses the player event fan-out', () {
