@@ -527,6 +527,129 @@ void main() {
           'preferred');
     });
 
+    test('falls back to anonymous when the login cookie is rejected', () async {
+      // 看斗鱼不需要登录：存着的登录 cookie 被判 902 时应该退回匿名继续拿到档位，
+      // 而不是让整个房间报错。
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      var encryptionCalls = 0;
+      interceptor.encryptionResponder = (options) => ++encryptionCalls == 1
+          ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+          : _encryptionResponse(now);
+
+      final qualities = await site.getPlayQualites(detail: _detail());
+
+      expect(qualities, isNotEmpty);
+      final cookies =
+          interceptor.encryptionRequests.map((r) => r.headers['cookie'] ?? '');
+      expect(cookies, hasLength(2));
+      expect(cookies.first, contains('acf_auth=secret'));
+      expect(cookies.last, isNot(contains('acf_auth')));
+      expect(cookies.last, contains('dy_did='));
+      // 退回匿名之后，取流也不能再带那份失效的登录 cookie。
+      expect(interceptor.playbackRequests.single.headers['cookie'],
+          isNot(contains('acf_auth')));
+      expect(
+        Uri.splitQueryString(
+          interceptor.playbackRequests.single.data as String,
+        )['did'],
+        isNot('logindevice'),
+      );
+    });
+
+    test('does not knock on the rejected login cookie again in one session',
+        () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      interceptor.encryptionResponder = (options) =>
+          (options.headers['cookie'] ?? '').contains('acf_auth')
+              ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+              : _encryptionResponse(now);
+
+      await site.getPlayQualites(detail: _detail());
+      await site.getPlayQualites(detail: _detail());
+
+      // 第一次撞 902 + 换匿名一次；之后同会话直接用匿名，不再重复撞。
+      expect(interceptor.encryptionRequests, hasLength(2));
+      expect(interceptor.playbackRequests, hasLength(2));
+    });
+
+    test('replacing the account cookie retries the login path', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=stale; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      interceptor.encryptionResponder = (options) =>
+          (options.headers['cookie'] ?? '').contains('acf_auth=stale')
+              ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+              : _encryptionResponse(now);
+
+      await site.getPlayQualites(detail: _detail());
+      expect(interceptor.encryptionRequests, hasLength(2));
+
+      // 用户在账号管理里手动续期成功（换了 cookie），就该重新用登录态试一次。
+      site.cookie = 'acf_uid=17; acf_auth=fresh; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      await site.getPlayQualites(detail: _detail());
+
+      expect(interceptor.encryptionRequests, hasLength(3));
+      expect(interceptor.encryptionRequests.last.headers['cookie'],
+          contains('acf_auth=fresh'));
+    });
+
+    test('playback stage also recovers from a rejected login cookie', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      var playbackCalls = 0;
+      interceptor.playbackResponder = (options) => ++playbackCalls == 1
+          ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+          : {
+              'error': 0,
+              'data': {
+                'rtmp_url': 'https://media.example/live',
+                'rtmp_live': 'default.flv',
+                'multirates': [
+                  {'rate': 2, 'name': '高清'},
+                ],
+              },
+            };
+
+      final qualities = await site.getPlayQualites(detail: _detail());
+
+      expect(qualities, isNotEmpty);
+      expect(interceptor.playbackRequests, hasLength(2));
+      expect(interceptor.encryptionRequests, hasLength(2));
+      expect(interceptor.playbackRequests.last.headers['cookie'],
+          isNot(contains('acf_auth')));
+    });
+
+    test('keeps failing on other errors while logged in', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; acf_jwt_token=$validJwt';
+      interceptor.encryptionResponse = {
+        'error': 20002,
+        'msg': '访问太频繁',
+      };
+
+      await expectLater(
+        site.getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>().having(
+          (error) => error.message,
+          'message',
+          contains('错误码20002:访问太频繁'),
+        )),
+      );
+      // 不是登录问题就不该退回匿名，只请求一次。
+      expect(interceptor.encryptionRequests, hasLength(1));
+    });
+
     test('safeAuth merges multiple headers and preserves Expires commas',
         () async {
       final oldJwt = _jwt(

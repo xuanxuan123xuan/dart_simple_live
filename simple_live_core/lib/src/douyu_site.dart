@@ -41,6 +41,24 @@ class _DouyuPlayUrlAttempt {
   final StackTrace? stackTrace;
 }
 
+/// 斗鱼 websec / 取流接口返回的业务错误，带原始错误码，供上层判断能否降级重试。
+class _DouyuApiError extends CoreError {
+  _DouyuApiError(
+    super.message, {
+    required this.apiCode,
+    super.kind,
+  });
+
+  /// 服务端 `error` 字段原值；缺字段时为 null。
+  final int? apiCode;
+
+  /// 「登录信息已过期」：看斗鱼本来不需要登录，这个错误可以退回匿名救回来。
+  bool get loginExpired =>
+      apiCode == 902 ||
+      message.contains('登录信息已过期') ||
+      message.contains('请重新登录');
+}
+
 /// The result of checking whether the current Douyu cookie needs renewal.
 enum DouyuCookieRefreshResult {
   unchanged,
@@ -65,6 +83,9 @@ class _DouyuEncryptionKey {
     required this.isSpecial,
     required this.encData,
     required this.expiresAt,
+    required this.did,
+    required this.cookie,
+    required this.withLogin,
   });
 
   final String key;
@@ -73,6 +94,14 @@ class _DouyuEncryptionKey {
   final bool isSpecial;
   final String encData;
   final DateTime expiresAt;
+
+  /// 这套加密参数是用哪个设备号 + 哪份 cookie 换取的；取流必须原样配套使用，
+  /// 否则服务端会认为 enc_data 与请求身份不符。
+  final String did;
+  final String cookie;
+
+  /// 这套参数是不是拿用户登录 cookie 换的；决定取流再报登录过期时还能不能退回匿名。
+  final bool withLogin;
 }
 
 class _DouyuRateGroup {
@@ -131,6 +160,9 @@ class DouyuSite implements LiveSite {
   Future<_DouyuCookieRefreshOutcome>? _authRefreshRequest;
   int? _authRefreshFailedGeneration;
   DateTime? _authRefreshFailedUntil;
+
+  /// 服务端已判定当前 cookie 的登录信息失效（902）的那个会话代。
+  int? _loginRejectedGeneration;
   int _activePlaybackOperations = 0;
 
   /// Optional authenticated web cookie. Empty preserves anonymous behavior.
@@ -154,6 +186,7 @@ class DouyuSite implements LiveSite {
     }
     _authRefreshFailedGeneration = null;
     _authRefreshFailedUntil = null;
+    _loginRejectedGeneration = null;
   }
 
   void _assertSession(int generation) {
@@ -296,14 +329,10 @@ class DouyuSite implements LiveSite {
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
-        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
-        final did = _didForCookie(cookieSnapshot);
-        final result = await _requestH5Play(
+        final result = await _h5PlayWithLoginFallback(
           roomId: detail.roomId,
           rate: -1,
           cdn: '',
-          did: did,
-          cookieSnapshot: cookieSnapshot,
           generation: generation,
           encryption: encryption,
         );
@@ -344,8 +373,6 @@ class DouyuSite implements LiveSite {
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
-        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
-        final did = _didForCookie(cookieSnapshot);
 
         // CDN 请求并发执行；Future.wait 保留线路原有顺序。
         final attempts = await Future.wait(
@@ -355,8 +382,6 @@ class DouyuSite implements LiveSite {
               cdn: cdn,
               requestedQuality: quality,
               requestedRate: data.rate,
-              did: did,
-              cookieSnapshot: cookieSnapshot,
               generation: generation,
               encryption: encryption,
             ),
@@ -401,14 +426,11 @@ class DouyuSite implements LiveSite {
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
-        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
-        final did = _didForCookie(cookieSnapshot);
-        final result = await _requestH5Play(
+        // 取流要和加密参数用同一个设备号，did/cookie 都从 encryption 上取。
+        final result = await _h5PlayWithLoginFallback(
           roomId: roomId,
           rate: rate,
           cdn: cdn,
-          did: did,
-          cookieSnapshot: cookieSnapshot,
           generation: generation,
           encryption: encryption,
         );
@@ -623,10 +645,8 @@ class DouyuSite implements LiveSite {
     required int generation,
   }) async {
     _assertSession(generation);
-    final cached = _cachedEncryptionKey;
-    if (_cachedEncryptionGeneration == generation &&
-        cached != null &&
-        _clock().isBefore(cached.expiresAt)) {
+    final cached = _usableCachedEncryption(did, cookieSnapshot, generation);
+    if (cached != null) {
       return cached;
     }
 
@@ -659,9 +679,16 @@ class DouyuSite implements LiveSite {
     required String cookieSnapshot,
     required int generation,
   }) async {
+    final authenticated = _isLoginCookie(cookieSnapshot);
+    // 看斗鱼本来不需要登录。存着的登录 cookie 被服务端判为失效（902）时应该退回匿名
+    // 继续播，而不是让整个房间报错。命中的会话代记下来，cookie 一改就清，省得每进
+    // 一个房间都先撞一次 902。
+    if (authenticated && _loginRejectedGeneration == generation) {
+      return _fetchAnonymousEncryptionKey(roomId, generation: generation);
+    }
     // did 是本实例自己生成的时候，服务端按设备号收口过一次，换一个再试一次就能
     // 绕开；用的是用户登录 cookie 里的 did，就不擅自替换。
-    final canRotateDid = did == _anonymousDid;
+    final canRotateDid = !authenticated && did == _anonymousDid;
     var attemptDid = did;
     for (var attempt = 0;; attempt++) {
       try {
@@ -671,7 +698,11 @@ class DouyuSite implements LiveSite {
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
-      } on CoreError catch (error) {
+      } on _DouyuApiError catch (error) {
+        if (authenticated && error.loginExpired) {
+          _loginRejectedGeneration = generation;
+          return _fetchAnonymousEncryptionKey(roomId, generation: generation);
+        }
         if (!canRotateDid ||
             attempt != 0 ||
             error.kind != CoreErrorKind.response) {
@@ -681,6 +712,51 @@ class DouyuSite implements LiveSite {
         attemptDid = _anonymousDid!;
       }
     }
+  }
+
+  /// 缓存里的加密参数只有在「同一会话代 + 同一设备号 + 同一份 cookie」下才可复用，
+  /// 换了身份还复用会让取流签名和 enc_data 配错对。
+  _DouyuEncryptionKey? _usableCachedEncryption(
+    String did,
+    String cookieSnapshot,
+    int generation,
+  ) {
+    final cached = _cachedEncryptionKey;
+    if (_cachedEncryptionGeneration != generation || cached == null) {
+      return null;
+    }
+    if (cached.did != did || cached.cookie != cookieSnapshot) return null;
+    if (!_clock().isBefore(cached.expiresAt)) return null;
+    return cached;
+  }
+
+  Future<_DouyuEncryptionKey> _fetchAnonymousEncryptionKey(
+    String roomId, {
+    required int generation,
+  }) async {
+    final did = _deviceDid;
+    final cookieSnapshot = 'dy_did=$did; acf_did=$did';
+    // 这里不能走 _getEncryptionKey：那次请求正是当前正在跑的这一次，重新进来会撞上
+    // 自己的合流 future 而永久等待。只复用缓存，不注册新请求。
+    final cached = _usableCachedEncryption(did, cookieSnapshot, generation);
+    if (cached != null) return cached;
+    return _fetchEncryptionKey(
+      roomId,
+      did: did,
+      cookieSnapshot: cookieSnapshot,
+      generation: generation,
+    );
+  }
+
+  /// 匿名请求的 cookie 里只有设备号，据此区分「带登录态请求」和「匿名请求」——
+  /// 两者都不是空 cookie，不能直接拿空不空来判断。
+  static bool _isLoginCookie(String cookieSnapshot) {
+    final fields = DouyuCookieHelper.parse(cookieSnapshot);
+    for (final key in fields.keys) {
+      final name = key.toLowerCase();
+      if (name != 'dy_did' && name != 'acf_did') return true;
+    }
+    return false;
   }
 
   Future<_DouyuEncryptionKey> _fetchEncryptionKey(
@@ -738,6 +814,9 @@ class DouyuSite implements LiveSite {
       isSpecial: _asInt(data['is_special']) == 1,
       encData: encData,
       expiresAt: expiresAt,
+      did: did,
+      cookie: cookieSnapshot,
+      withLogin: _isLoginCookie(cookieSnapshot),
     );
     _assertSession(generation);
     _cachedEncryptionKey = encryption;
@@ -811,23 +890,56 @@ class DouyuSite implements LiveSite {
     return response['data'] as Map;
   }
 
+  /// 取流；有些房间是在这一步才判定登录失效，所以就地退回匿名再试一次。
+  ///
+  /// did / cookie 一律跟着 [encryption] 走，避免签名和加密参数配错对。
+  Future<Map> _h5PlayWithLoginFallback({
+    required String roomId,
+    required int rate,
+    required String cdn,
+    required int generation,
+    required _DouyuEncryptionKey encryption,
+  }) async {
+    try {
+      return await _requestH5Play(
+        roomId: roomId,
+        rate: rate,
+        cdn: cdn,
+        did: encryption.did,
+        cookieSnapshot: encryption.cookie,
+        generation: generation,
+        encryption: encryption,
+      );
+    } on _DouyuApiError catch (error) {
+      if (!encryption.withLogin || !error.loginExpired) rethrow;
+      _loginRejectedGeneration = generation;
+      final anonymous =
+          await _fetchAnonymousEncryptionKey(roomId, generation: generation);
+      return _requestH5Play(
+        roomId: roomId,
+        rate: rate,
+        cdn: cdn,
+        did: anonymous.did,
+        cookieSnapshot: anonymous.cookie,
+        generation: generation,
+        encryption: anonymous,
+      );
+    }
+  }
+
   Future<_DouyuPlayUrlAttempt> _getPlayUrlForCdn({
     required String roomId,
     required String cdn,
     required LivePlayQuality requestedQuality,
     required int requestedRate,
-    required String did,
-    required String cookieSnapshot,
     required int generation,
     required _DouyuEncryptionKey encryption,
   }) async {
     try {
-      final response = await _requestH5Play(
+      final response = await _h5PlayWithLoginFallback(
         roomId: roomId,
         rate: requestedRate,
         cdn: cdn,
-        did: did,
-        cookieSnapshot: cookieSnapshot,
         generation: generation,
         encryption: encryption,
       );
@@ -931,7 +1043,7 @@ class DouyuSite implements LiveSite {
   ///
   /// 以前这里不分原因只抛固定文案「斗鱼XX请求失败」，用户反馈时无法区分是服务端
   /// 业务错误码、缺 error 字段，还是边缘节点返回了别的载荷，只能靠猜。
-  CoreError _apiFailure(String stage, Map response) {
+  _DouyuApiError _apiFailure(String stage, Map response) {
     final error = _asInt(response['error']);
     final msg = response['msg']?.toString().trim() ??
         response['message']?.toString().trim() ??
@@ -941,9 +1053,10 @@ class DouyuSite implements LiveSite {
         ? '响应缺少error字段'
         : (msg.isEmpty ? '错误码$error' : '错误码$error:$msg');
     final suffix = redirect.isEmpty ? '' : '(跳转$redirect)';
-    return CoreError(
+    return _DouyuApiError(
       '$stage请求失败:$reason$suffix',
       kind: CoreErrorKind.response,
+      apiCode: error,
     );
   }
 
