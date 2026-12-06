@@ -4902,9 +4902,11 @@ class LiveRoomController extends PlayerController
           return;
         }
       }
-      final refreshUrls =
-          mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
+      final refreshUrls = _shouldRefreshUrlsOnPlaybackRetry &&
+          (mediaErrorRetryCount > 0 || Utils.isOhos);
+      // 鸿蒙首次恢复只换地址不换线路（线路大概率是好的），第二次才轮换。
+      final rotateOhosLine =
+          Utils.isOhos && refreshUrls && mediaErrorRetryCount > 0;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
@@ -4993,9 +4995,11 @@ class LiveRoomController extends PlayerController
           return;
         }
       }
-      final refreshUrls =
-          mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
+      final refreshUrls = _shouldRefreshUrlsOnPlaybackRetry &&
+          (mediaErrorRetryCount > 0 || Utils.isOhos);
+      // 鸿蒙首次恢复只换地址不换线路（线路大概率是好的），第二次才轮换。
+      final rotateOhosLine =
+          Utils.isOhos && refreshUrls && mediaErrorRetryCount > 0;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
