@@ -319,6 +319,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   @override
   Widget build(BuildContext context) {
     final page = Obx(() {
+      if (Platform.isAndroid && controller.androidInPipState.value) {
+        return _buildPipOnlyPage();
+      }
       if (controller.loadError.value) {
         return Scaffold(
           appBar: AppBar(
@@ -415,6 +418,15 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       return buildPageUI();
     });
     return page;
+  }
+
+  /// Android PiP captures the whole Activity. Keep the Activity content
+  /// limited to the video surface while the system window is active.
+  Widget _buildPipOnlyPage() {
+    return ColoredBox(
+      color: Colors.black,
+      child: _buildMediaPlayerContent(),
+    );
   }
 
   Widget buildPageUI() {
