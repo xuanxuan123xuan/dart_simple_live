@@ -95,7 +95,6 @@ class _DouyuRoomStatus {
 }
 
 class DouyuSite implements LiveSite {
-  static const String _defaultDid = '10000000000000000000000000001501';
   static const String _origin = 'https://www.douyu.com';
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43';
@@ -115,6 +114,16 @@ class DouyuSite implements LiveSite {
 
   String _cookie = '';
   int _sessionGeneration = 0;
+
+  /// 匿名播放时使用的设备号；首次需要时才生成，之后在本实例内保持稳定。
+  ///
+  /// 斗鱼官方 H5 每次进房都会新生成一个 32 位十六进制 did，本仓库的搜索接口
+  /// 也是这么做的。以前这里写死一个所有安装共用的占位 did，等于让全部用户拿同
+  /// 一个设备号请求 websec 接口，一旦被风控按 did 收口就会出现「所有房间一起
+  /// 失败」，所以改成随机值。
+  String? _anonymousDid;
+
+  String get _deviceDid => _anonymousDid ??= generateRandomString(32);
   _DouyuEncryptionKey? _cachedEncryptionKey;
   int? _cachedEncryptionGeneration;
   Future<_DouyuEncryptionKey>? _encryptionKeyRequest;
@@ -157,13 +166,13 @@ class DouyuSite implements LiveSite {
 
   String _requestCookie(String cookieSnapshot) {
     if (cookieSnapshot.trim().isEmpty) {
-      return 'dy_did=$_defaultDid; acf_did=$_defaultDid';
+      return 'dy_did=$_deviceDid; acf_did=$_deviceDid';
     }
     final parsed = DouyuCookieHelper.parse(cookieSnapshot);
     final hasDid = parsed.keys.any((key) =>
         key.toLowerCase() == 'dy_did' || key.toLowerCase() == 'acf_did');
     if (hasDid) return cookieSnapshot;
-    return '$cookieSnapshot; dy_did=$_defaultDid; acf_did=$_defaultDid';
+    return '$cookieSnapshot; dy_did=$_deviceDid; acf_did=$_deviceDid';
   }
 
   String _didForCookie(String cookieSnapshot) {
@@ -179,7 +188,7 @@ class DouyuSite implements LiveSite {
         ? valueFor('dy_did')
         : valueFor('acf_did').isNotEmpty
             ? valueFor('acf_did')
-            : _defaultDid;
+            : _deviceDid;
   }
 
   Map<String, dynamic> _douyuHeaders(
@@ -281,13 +290,14 @@ class DouyuSite implements LiveSite {
         final generation = await _preparePlaybackSession();
         _assertSession(generation);
         final cookieSnapshot = _cookie;
-        final did = _didForCookie(cookieSnapshot);
         final encryption = await _getEncryptionKey(
           detail.roomId,
-          did: did,
+          did: _didForCookie(cookieSnapshot),
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
+        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
+        final did = _didForCookie(cookieSnapshot);
         final result = await _requestH5Play(
           roomId: detail.roomId,
           rate: -1,
@@ -327,14 +337,15 @@ class DouyuSite implements LiveSite {
         final generation = await _preparePlaybackSession();
         _assertSession(generation);
         final cookieSnapshot = _cookie;
-        final did = _didForCookie(cookieSnapshot);
         final data = quality.data as DouyuPlayData;
         final encryption = await _getEncryptionKey(
           detail.roomId,
-          did: did,
+          did: _didForCookie(cookieSnapshot),
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
+        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
+        final did = _didForCookie(cookieSnapshot);
 
         // CDN 请求并发执行；Future.wait 保留线路原有顺序。
         final attempts = await Future.wait(
@@ -384,13 +395,14 @@ class DouyuSite implements LiveSite {
         final generation = await _preparePlaybackSession();
         _assertSession(generation);
         final cookieSnapshot = _cookie;
-        final did = _didForCookie(cookieSnapshot);
         final encryption = await _getEncryptionKey(
           roomId,
-          did: did,
+          did: _didForCookie(cookieSnapshot),
           cookieSnapshot: cookieSnapshot,
           generation: generation,
         );
+        // 取流要和加密参数用同一个设备号（随机 did 可能被换过一次）。
+        final did = _didForCookie(cookieSnapshot);
         final result = await _requestH5Play(
           roomId: roomId,
           rate: rate,
@@ -647,6 +659,36 @@ class DouyuSite implements LiveSite {
     required String cookieSnapshot,
     required int generation,
   }) async {
+    // did 是本实例自己生成的时候，服务端按设备号收口过一次，换一个再试一次就能
+    // 绕开；用的是用户登录 cookie 里的 did，就不擅自替换。
+    final canRotateDid = did == _anonymousDid;
+    var attemptDid = did;
+    for (var attempt = 0;; attempt++) {
+      try {
+        return await _fetchEncryptionKey(
+          roomId,
+          did: attemptDid,
+          cookieSnapshot: cookieSnapshot,
+          generation: generation,
+        );
+      } on CoreError catch (error) {
+        if (!canRotateDid ||
+            attempt != 0 ||
+            error.kind != CoreErrorKind.response) {
+          rethrow;
+        }
+        _anonymousDid = generateRandomString(32);
+        attemptDid = _anonymousDid!;
+      }
+    }
+  }
+
+  Future<_DouyuEncryptionKey> _fetchEncryptionKey(
+    String roomId, {
+    required String did,
+    required String cookieSnapshot,
+    required int generation,
+  }) async {
     final response = await HttpClient.instance.getJson(
       '$_origin/wgapi/livenc/liveweb/websec/getEncryption',
       queryParameters: {'did': did},
@@ -658,7 +700,7 @@ class DouyuSite implements LiveSite {
       throw CoreError('斗鱼加密参数响应格式错误', kind: CoreErrorKind.response);
     }
     if (_asInt(response['error']) != 0) {
-      throw CoreError('斗鱼加密参数请求失败', kind: CoreErrorKind.response);
+      throw _apiFailure('斗鱼加密参数', response);
     }
     if (response['data'] is! Map) {
       throw CoreError('斗鱼加密参数响应格式错误', kind: CoreErrorKind.response);
@@ -761,7 +803,7 @@ class DouyuSite implements LiveSite {
       throw CoreError('斗鱼取流响应格式错误', kind: CoreErrorKind.response);
     }
     if (_asInt(response['error']) != 0) {
-      throw CoreError('斗鱼取流请求失败', kind: CoreErrorKind.response);
+      throw _apiFailure('斗鱼取流', response);
     }
     if (response['data'] is! Map) {
       throw CoreError('斗鱼取流响应格式错误', kind: CoreErrorKind.response);
@@ -884,6 +926,26 @@ class DouyuSite implements LiveSite {
   }
 
   int? _asInt(dynamic value) => value is int ? value : int.tryParse('$value');
+
+  /// 把服务端返回的错误码/错误文案拼进提示，让一次真机报错自带证据。
+  ///
+  /// 以前这里不分原因只抛固定文案「斗鱼XX请求失败」，用户反馈时无法区分是服务端
+  /// 业务错误码、缺 error 字段，还是边缘节点返回了别的载荷，只能靠猜。
+  CoreError _apiFailure(String stage, Map response) {
+    final error = _asInt(response['error']);
+    final msg = response['msg']?.toString().trim() ??
+        response['message']?.toString().trim() ??
+        '';
+    final redirect = response['redirect_url']?.toString().trim() ?? '';
+    final reason = error == null
+        ? '响应缺少error字段'
+        : (msg.isEmpty ? '错误码$error' : '错误码$error:$msg');
+    final suffix = redirect.isEmpty ? '' : '(跳转$redirect)';
+    return CoreError(
+      '$stage请求失败:$reason$suffix',
+      kind: CoreErrorKind.response,
+    );
+  }
 
   List<_DouyuRateGroup> _readRateGroups(dynamic value) {
     if (value is! List) return const [];
