@@ -8,8 +8,13 @@ class _FakeConnection implements WebSocketConnection {
   final List<dynamic> sent = <dynamic>[];
   bool closed = false;
 
+  /// ready 的完成方式：null = 立即完成（多数用例用这个）。
+  final Future<void> Function()? readyFn;
+
+  _FakeConnection({this.readyFn});
+
   @override
-  Future<void> get ready => Future<void>.value();
+  Future<void> get ready => readyFn == null ? Future<void>.value() : readyFn!();
 
   @override
   Stream<dynamic> get stream => controller.stream;
@@ -20,6 +25,22 @@ class _FakeConnection implements WebSocketConnection {
   @override
   Future<void> close() async {
     closed = true;
+  }
+}
+
+/// ready 永不完成的连接：模拟「TCP 通了但 WebSocket 握手不返回」。
+/// 真实世界里 `IOWebSocketChannel.connectTimeout` 对这种状态无效（实测传 3s、
+/// 静默等 12s，ready 既不完成也不报错），所以这一类必须由上层超时兜住。
+class _HangingConnection extends _FakeConnection {
+  final void Function()? onClosed;
+
+  _HangingConnection({this.onClosed})
+      : super(readyFn: () => Completer<void>().future);
+
+  @override
+  Future<void> close() async {
+    onClosed?.call();
+    await super.close();
   }
 }
 
@@ -420,6 +441,168 @@ void main() {
     expect(timers.last.isActive, isTrue);
     expect(calls, 1);
     expect(socket.status, SocketStatus.connected);
+    socket.close();
+  });
+
+  // === 握手悬挂（TCP 通了但不回升级响应）===
+  // 这是「一直显示正在连接弹幕服务器」的真正来源：ready 既不完成也不报错，
+  // 于是 onReady / onClose / onConnectAttemptFailed 一个都不触发，重连不排期，
+  // 读侧看门狗也还没启动（它在 _ready 里才启动）——永久卡死且无任何提示。
+  test('握手悬挂会被 handshakeTimeout 兜住，并按候选地址失败继续轮换', () async {
+    final calls = <String>[];
+    final timers = <_FakeTimer>[];
+    final attemptErrors = <String>[];
+    var ready = 0;
+    final good = _FakeConnection();
+    final socket = WebScoketUtils(
+      url: 'wss://hang.test/ws',
+      backupUrls: const ['wss://good.test/ws'],
+      heartBeatTime: 0,
+      handshakeTimeout: const Duration(milliseconds: 20),
+      connector: (url, _) {
+        calls.add(url);
+        if (url.contains('hang')) return _HangingConnection();
+        ready += 1;
+        return good;
+      },
+      onConnectAttemptFailed: attemptErrors.add,
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    expect(calls, ['wss://hang.test/ws']);
+    // 关键：超时必须被识别成失败并排期重试（旧实现在这里永久挂起）。
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await _flushAsync();
+    expect(attemptErrors, hasLength(1));
+    expect(attemptErrors.single, contains('TimeoutException'));
+    expect(timers, hasLength(1));
+
+    timers[0].fire();
+    await _flushAsync();
+    expect(calls, ['wss://hang.test/ws', 'wss://good.test/ws']);
+    expect(ready, 1);
+    expect(socket.status, SocketStatus.connected);
+    socket.close();
+  });
+
+  test('握手悬挂时会关掉那条半截连接，不留僵尸', () async {
+    var closeHits = 0;
+    final timers = <_FakeTimer>[];
+    final socket = WebScoketUtils(
+      url: 'wss://hang.test/ws',
+      heartBeatTime: 0,
+      handshakeTimeout: const Duration(milliseconds: 20),
+      connector: (_, __) => _HangingConnection(onClosed: () => closeHits += 1),
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    await _flushAsync();
+    expect(closeHits, greaterThanOrEqualTo(1));
+    socket.close();
+  });
+
+  test('handshakeTimeout 默认取 connectTimeout 的两倍（无需调用方配置）', () async {
+    final timers = <_FakeTimer>[];
+    var attemptErrors = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://hang.test/ws',
+      heartBeatTime: 0,
+      connectTimeout: const Duration(milliseconds: 30),
+      connector: (_, __) => _HangingConnection(),
+      onConnectAttemptFailed: (_) => attemptErrors += 1,
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    // 默认值本身不依赖时钟，直接断言；避免用毫秒级 Future.delayed 判定
+    // "还没超时"，那种断言在测试 isolate 里有计时竞争、会偶发误判。
+    expect(socket.effectiveHandshakeTimeout, const Duration(milliseconds: 60));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await _flushAsync();
+    expect(attemptErrors, 1);
+    socket.close();
+  });
+
+  test('握手成功前的失败用短间隔轮换，不等指数退避', () async {
+    final delays = <Duration>[];
+    final timers = <_FakeTimer>[];
+    var calls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://a.test/ws',
+      backupUrls: const ['wss://b.test/ws', 'wss://c.test/ws'],
+      heartBeatTime: 0,
+      reconnectDelay: const Duration(seconds: 5),
+      attemptRetryDelay: const Duration(milliseconds: 400),
+      maxReconnectTime: 10,
+      connector: (_, __) {
+        calls += 1;
+        throw StateError('refused');
+      },
+      retryTimerFactory: (delay, callback) {
+        delays.add(delay);
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    for (var i = 0; i < 4 && i < timers.length; i++) {
+      timers[i].fire();
+      await _flushAsync();
+    }
+    // 一次都没连上过 ⇒ 全部走短间隔，不该出现 5s/10s/20s 的退避。
+    expect(calls, 5);
+    expect(delays, hasLength(5));
+    expect(delays.toSet(), {const Duration(milliseconds: 400)});
+    socket.close();
+  });
+
+  test('真正连上过之后再断，仍走 reconnectDelay 的退避', () async {
+    final delays = <Duration>[];
+    final timers = <_FakeTimer>[];
+    final connection = _FakeConnection();
+    var calls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://a.test/ws',
+      backupUrls: const ['wss://b.test/ws'],
+      heartBeatTime: 0,
+      reconnectDelay: const Duration(seconds: 5),
+      attemptRetryDelay: const Duration(milliseconds: 400),
+      maxReconnectTime: 10,
+      connector: (_, __) {
+        calls += 1;
+        return connection;
+      },
+      retryTimerFactory: (delay, callback) {
+        delays.add(delay);
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    );
+
+    await socket.connect();
+    expect(calls, 1);
+    // 已经 ready 过，现在断开：退避必须回到 5s 起步，不能用 400ms 猛重连。
+    connection.controller.addError(StateError('dropped'));
+    await _flushAsync();
+    expect(delays, [const Duration(seconds: 5)]);
     socket.close();
   });
 }

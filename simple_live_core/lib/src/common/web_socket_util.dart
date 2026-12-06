@@ -98,6 +98,17 @@ class WebScoketUtils {
   /// 读侧静默超时触发了主动重连（诊断用，可为 null）。
   final Function(Duration idle)? onRxIdle;
 
+  /// 候选地址连接失败后的重试间隔。
+  ///
+  /// 与 [reconnectDelay] 分开是有意的：候选地址轮询（还没成功连上过任何一个
+  /// 地址）本质是"找可用端口"，不是"线路断了"，用 5 秒起步的指数退避会让
+  /// 首屏白白多等十几秒甚至几十秒。给了本值时，**首次连上之前**的失败一律用
+  /// 这个短间隔快速轮换；真正连上过之后断开，仍走 [reconnectDelay] 的退避，
+  /// 不会因为疯狂重试去打爆故障中的服务器。
+  ///
+  /// 默认 null = 沿用 [reconnectDelay]，保持既有调用方行为不变。
+  final Duration? attemptRetryDelay;
+
   /// 重连退避的上限；null（默认）表示不退避、始终用 [reconnectDelay]，
   /// 保持既有调用方的固定间隔行为。
   ///
@@ -117,7 +128,25 @@ class WebScoketUtils {
   final WebSocketRetryTimerFactory _retryTimerFactory;
 
   /// 单个候选地址的连接超时时间。
+  ///
+  /// 注意：本值只被传给 `IOWebSocketChannel.connect`，而它**只约束 TCP 建连**，
+  /// 管不住 WebSocket 握手。握手的超时见 [handshakeTimeout]。
   final Duration connectTimeout;
+
+  /// 「连接建立阶段」的整体超时：从发起连接到 [WebSocketConnection.ready] 完成。
+  ///
+  /// 为什么必须有它：[connectTimeout] 只覆盖 TCP 三次握手，服务端接受了 TCP
+  /// 却一直不回 WebSocket 升级响应时（被中间设备吞包、非常规端口被半封），
+  /// `ready` 既不完成也不报错——实测传 3s 超时、静默等 12s，`ready` 依旧悬挂。
+  /// 这里一旦悬挂，[onReady]、[onClose]、[onConnectAttemptFailed] 一个都不会触发，
+  /// 重连不会排期，读侧看门狗 [rxIdleTimeout] 也还没启动（它在 [_ready] 里才启动），
+  /// 于是界面永久停在"正在连接弹幕服务器"，既不恢复也不报错。
+  ///
+  /// 超时后按"这个候选地址不行"处理，继续试下一个，而不是无限等下去。
+  ///
+  /// null（默认）= 取 [connectTimeout] 的两倍（TCP 建连 + 握手各留一份预算）；
+  /// 传 [Duration.zero] 表示显式关闭这道保护。
+  final Duration? handshakeTimeout;
 
   /// 是否随机化候选地址顺序。
   final bool shuffleUrls;
@@ -144,9 +173,11 @@ class WebScoketUtils {
     WebSocketConnector? connector,
     WebSocketRetryTimerFactory? retryTimerFactory,
     this.connectTimeout = const Duration(seconds: 10),
+    this.handshakeTimeout,
     this.shuffleUrls = false,
     this.maxConnectAttempts,
     this.reconnectDelay = const Duration(seconds: 5),
+    this.attemptRetryDelay,
     this.maxReconnectTime = 5,
     this.rxIdleTimeout = Duration.zero,
     this.onRxIdle,
@@ -181,6 +212,12 @@ class WebScoketUtils {
   StreamSubscription<dynamic>? streamSubscription;
   bool _manuallyClosed = true;
   bool _disconnectHandled = false;
+
+  /// 本实例是否真正就绪过（[_ready] 被调用过）。
+  ///
+  /// 用来区分"还在找可用地址"和"连上过之后断了"，两者的重试节奏不该一样，
+  /// 见 [attemptRetryDelay]。
+  bool _everReady = false;
   int _nextUrlIndex = 0;
   int _connectionGeneration = 0;
   List<String> _activeConnectUrls = const [];
@@ -242,7 +279,7 @@ class WebScoketUtils {
         return;
       }
       webSocket = connection;
-      await connection.ready;
+      await _awaitReady(connection);
       if (_manuallyClosed || generation != _connectionGeneration) {
         await connection.close();
         return;
@@ -258,6 +295,27 @@ class WebScoketUtils {
       );
     }
   }
+
+  /// 等 [WebSocketConnection.ready]，并施加 [handshakeTimeout] 上限。
+  ///
+  /// 单独抽出来是因为这一步必须能超时：`IOWebSocketChannel.connectTimeout` 只
+  /// 管 TCP，握手不返回时 `ready` 会永久悬挂（原因见 [handshakeTimeout]）。
+  /// 超时抛出后由调用方按候选地址失败处理，继续试下一个。
+  Future<void> _awaitReady(WebSocketConnection connection) async {
+    final limit = effectiveHandshakeTimeout;
+    if (limit <= Duration.zero) {
+      await connection.ready;
+      return;
+    }
+    await connection.ready.timeout(limit);
+  }
+
+  /// 生效的握手超时（未显式配置时 = [connectTimeout] 的两倍）。
+  ///
+  /// 单测观察点：断言默认值时用它，避免依赖真实时钟（毫秒级的 `Future.delayed`
+  /// 在测试 isolate 里不稳定，用它判定"还没超时"会偶发误判）。
+  Duration get effectiveHandshakeTimeout =>
+      handshakeTimeout ?? connectTimeout * 2;
 
   List<String> _buildConnectAttemptUrls() {
     final urls = _connectUrls.toList();
@@ -359,6 +417,7 @@ class WebScoketUtils {
 
   void _ready(int generation) {
     status = SocketStatus.connected;
+    _everReady = true;
     streamSubscription = webSocket?.stream.listen(
       receiveMessage,
       onError: (Object error, StackTrace stackTrace) {
@@ -442,7 +501,9 @@ class WebScoketUtils {
       onGiveUp?.call();
       return;
     }
-    final delay = _reconnectBackoff(reconnectTime);
+    final delay = _everReady
+        ? _reconnectBackoff(reconnectTime)
+        : (attemptRetryDelay ?? _reconnectBackoff(reconnectTime));
     reconnectTime += 1;
     if (_suppressNextReconnectNotice) {
       _suppressNextReconnectNotice = false;

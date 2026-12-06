@@ -77,18 +77,30 @@ class DouyuDanmaku implements LiveDanmaku {
   /// 补发比重建连接代价小，丢的通常也只是 joingroup 这一条订阅包。
   static const int kMaxJoinAttempts = 3;
 
-  /// 订阅成功后迟迟没有弹幕/进场消息的等待时间。静默房间也会照常收到
-  /// 服务端每 45 秒左右的 `pingreq`，这段时间足以确认链路是活的、
-  /// 只是这个房间没有弹幕 —— 到点给界面一句说明，避免被误认为故障。
+  /// 订阅成功后迟迟没有弹幕/进场消息的等待时间。即使房间完全静默，服务端也会
+  /// 把自己发出的 `mrkl` 心跳回显回来（约每 45 秒一条），这段时间足以确认链路是
+  /// 活的、只是这个房间没有弹幕 —— 到点给界面一句说明，避免被误认为故障。
   static const Duration kQuietRoomHintTimeout = Duration(seconds: 90);
 
-  /// 只承载链路自身状态的报文类型，不能当作"房间有内容"的证据。
+  /// 只承载链路自身状态、或明确表示出错的报文类型，都不能当作"房间有内容"的证据。
   /// 只发 `loginreq` 也会收到 `loginres` 与 `pingreq`，所以确认进房成功
-  /// 要看有没有这两类以外的报文。
+  /// 要看有没有这几类以外的报文。
+  ///
+  /// `err`/`error` 也在其中：服务端拒绝订阅时（房间不存在、被风控）就是回一条
+  /// 错误包，若把它算作"房间有内容"，补发订阅会被立刻取消，界面只剩一句
+  /// "连接成功"却永远没有弹幕。
+  ///
+  /// `mrkl` 是**自己发出去的心跳被服务端原样回显**（实测：45s 发出 mrkl 后约
+  /// 130ms 就收到一条 `type@=mrkl/` 下行）。它是自己造出来的下行流量，与房间
+  /// 有没有订阅上毫无关系，必须排除——否则第一条心跳一回显，补发订阅就被取消，
+  /// 整条进房确认链等于每 45 秒被自己骗过去一次。
   static const List<String> kControlPacketTypes = [
     "loginres",
     "loginresp",
-    "pingreq"
+    "pingreq",
+    "mrkl",
+    "err",
+    "error",
   ];
 
   Timer? _joinAckTimer;
@@ -144,6 +156,7 @@ class DouyuDanmaku implements LiveDanmaku {
       // 或者房间本身只发链路报文（录像房/无人房）——两者在协议上无法区分，
       // 所以提示要同时说清两种可能，不能一口咬定是故障。
       onNotice?.call("弹幕暂无数据（录像/无人发言房间属正常，也可能是订阅未生效，重进房间可恢复）");
+      _maybeRebuildForSilence();
       return;
     }
     _joinAckTimer = Timer(kJoinAckTimeout, () {
@@ -199,8 +212,33 @@ class DouyuDanmaku implements LiveDanmaku {
     _quietHintTimer = null;
   }
 
+  /// 补发订阅用尽后，允许重建连接的次数。
+  ///
+  /// 实测每次新建 WebSocket 都能在 150ms 内正常收到房间弹幕，而在**同一条连接**
+  /// 上反复补发 `joingroup` 有时就是收不到接受——即服务端侧这次订阅没生效，
+  /// 客户端在原连接上做什么补救都没用。所以补发用完之后要换一条连接。
+  ///
+  /// 必须有上限：真正没人说话的房间（录像房）也走这条路，不设上限就会无休止地
+  /// 重连。2 次足够排除偶发，之后停在提示上，不再产生额外流量。
+  static const int kMaxSilenceRebuilds = 2;
+
+  int _silenceRebuilds = 0;
+
+  /// 补发订阅仍未见效时，换一条连接重试（原因见 [kMaxSilenceRebuilds]）。
+  void _maybeRebuildForSilence() {
+    if (_silenceRebuilds >= kMaxSilenceRebuilds) {
+      return;
+    }
+    _silenceRebuilds += 1;
+    CoreLog.w(
+        "[DouyuDanmaku] 补发订阅无效果，重建连接（第 $_silenceRebuilds/$kMaxSilenceRebuilds 次）");
+    webScoketUtils?.reconnect();
+  }
+
   /// 单测观察点：确认链的内部状态，不参与运行时逻辑。
   bool get roomTrafficSeen => _roomTrafficSeen;
+
+  int get silenceRebuilds => _silenceRebuilds;
 
   int get joinAttempts => _joinAttempts;
 
@@ -229,11 +267,19 @@ class DouyuDanmaku implements LiveDanmaku {
       // 都能连上），限制为 5 个等于每轮随机漏掉一个。
       maxConnectAttempts: kServerPorts.length,
       connectTimeout: const Duration(seconds: 3),
+      // 握手超时必须单独设：connectTimeout 只管 TCP 建连，服务端 accept 后不回
+      // WebSocket 升级响应时 ready 会永久悬挂（实测传 3s、静默等 12s 无任何回调），
+      // 悬挂期间既不报错也不重连，界面就永久停在"正在连接弹幕服务器"。
+      handshakeTimeout: const Duration(seconds: 6),
+      // 候选地址轮询用短间隔：6 个端口里有 2 个常年被拒，若按 reconnectDelay
+      // 的 5s 起步指数退避，找到可用端口最坏要等一分多钟。
+      attemptRetryDelay: const Duration(milliseconds: 400),
       reconnectDelay: const Duration(seconds: 5),
       // 指数退避封顶 60s：服务器短时故障或网络抖动时不再以固定 5s 间隔反复重连。
       maxReconnectDelay: const Duration(seconds: 60),
-      // 半开连接看门狗：静默房间也会每 45 秒收到服务端 pingreq，正常情况下
-      // 最多 45 秒就有一个下行帧，120s 无任何下行即可判定链路已死。
+      // 半开连接看门狗：实测服务端只在连接初期下发一条 `pingreq`，之后靠把自己
+      // 发出的 `mrkl` 原样回显来维持下行（45s 发出 → 约 130ms 后收到回显）。
+      // 所以正常链路最多 45 秒必有一个下行帧，120s 无任何下行即可判定链路已死。
       rxIdleTimeout: const Duration(seconds: 120),
       onRxIdle: (idle) {
         CoreLog.w("[DouyuDanmaku] ${idle.inSeconds}s 未收到任何下行数据，主动重建连接");

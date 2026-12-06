@@ -196,6 +196,47 @@ void main() {
       expect(danmaku.quietHintPending, isTrue);
     });
 
+    // 服务端拒绝订阅（房间不存在/被风控）时回的是错误包。若把它算作"房间有
+    // 内容"，补发订阅会被立刻取消，界面上只剩一句"连接成功"而永远没有弹幕。
+    test('err / error 错误包不算进房成功，仍继续补发订阅', () {
+      final danmaku = DouyuDanmaku();
+      danmaku.joinRoom('6979222');
+      danmaku.decodeMessage(packet('type@=err/rid@=6979222/error@=1/'));
+      danmaku.decodeMessage(packet('type@=error/msg@=denied/'));
+      expect(danmaku.roomTrafficSeen, isFalse);
+      expect(danmaku.joinRetryPending, isTrue);
+      expect(danmaku.quietHintPending, isFalse);
+    });
+
+    // 实测：45s 发出 mrkl 心跳后约 130ms 会收到一条 `type@=mrkl/` 下行 —— 服务端
+    // 把自己发出的心跳原样回显。它是自己造的下行流量，跟房间有没有订阅上无关。
+    // 若算作"房间有内容"，整条进房确认链每 45 秒被自己骗一次。
+    test('mrkl 心跳回显不算进房成功', () {
+      final danmaku = DouyuDanmaku();
+      danmaku.joinRoom('6979222');
+      danmaku.decodeMessage(packet('type@=mrkl/'));
+      expect(danmaku.roomTrafficSeen, isFalse);
+      expect(danmaku.joinRetryPending, isTrue);
+      expect(danmaku.quietHintPending, isFalse);
+    });
+
+    // 实测每次新建 WebSocket 都能 150ms 内收到弹幕，而在同一条连接上反复补发
+    // joingroup 有时就是收不到接受（服务端侧这次订阅没生效）。所以补发用尽后
+    // 必须换一条连接，且要有上限（录像房也走这条路，否则无休止重连）。
+    test('补发用尽后会重建连接，且有次数上限', () {
+      final source = File(
+        'lib/src/danmaku/douyu_danmaku.dart',
+      ).readAsStringSync();
+      expect(source, contains('_maybeRebuildForSilence()'));
+      expect(source, contains('static const int kMaxSilenceRebuilds'));
+      expect(source, contains('webScoketUtils?.reconnect()'));
+      // 上限必须存在且在自增之前判定，否则计数会被绕过。
+      final guard = RegExp(
+        r'if \(_silenceRebuilds >= kMaxSilenceRebuilds\) \{\s*\n\s*return;',
+      );
+      expect(guard.hasMatch(source), isTrue);
+    });
+
     test('收到第一条弹幕后撤掉「暂无弹幕」提示', () {
       final danmaku = DouyuDanmaku();
       final got = <LiveMessage>[];
