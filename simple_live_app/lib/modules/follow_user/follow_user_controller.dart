@@ -486,7 +486,7 @@ class FollowUserController extends BasePageController<FollowUser> {
       updateTag(tag);
     }
     await DBService.instance.followBox.delete(item.id);
-    refreshData();
+    await refreshData(forceStatus: false);
   }
 
   void updateItem(FollowUser item) {
