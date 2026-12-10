@@ -81,7 +81,13 @@ class _IndexedPageStack extends StatelessWidget {
     return Obx(
       () => IndexedStack(
         index: controller.index.value,
-        children: controller.pages,
+        children: [
+          for (var i = 0; i < controller.pages.length; i++)
+            TickerMode(
+              enabled: i == controller.index.value,
+              child: controller.pages[i],
+            ),
+        ],
       ),
     );
   }

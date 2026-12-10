@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
+import 'package:simple_live_app/widgets/page_grid_view.dart';
+import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
 
 class _TestIndexedController extends IndexedController {
   // The production hook reads Hive and schedules route work; this isolated
@@ -55,6 +58,39 @@ void main() {
     for (final item in Constant.allHomePages.values) {
       expect(find.text(item.title), findsOneWidget);
     }
+  });
+
+  testWidgets('idle home grid and inactive tabs stop requesting frames',
+      (tester) async {
+    final indexed = Get.find<IndexedController>();
+    final grid = BasePageController<int>()..list.add(1);
+    indexed.pages[0] = PageGridView(
+      pageController: grid,
+      crossAxisCount: 1,
+      itemBuilder: (_, i) => Text('room ${grid.list[i]}'),
+    );
+    await pumpAtWidth(tester, 1200);
+    const timeout = Duration(seconds: 2);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate, timeout);
+    expect(find.text('room 1'), findsOneWidget);
+    expect(find.byType(AppLoaddingWidget, skipOffstage: false), findsNothing);
+
+    // Visit a tab with an ongoing load, then return to the idle home grid.
+    indexed.pages[1] = const AppLoaddingWidget();
+    indexed.setIndex(1);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.binding.hasScheduledFrame, isTrue);
+    indexed.setIndex(0);
+    await tester.pumpAndSettle(const Duration(milliseconds: 100),
+        EnginePhase.sendSemanticsUpdate, timeout);
+    expect(find.byType(AppLoaddingWidget, skipOffstage: false), findsOneWidget);
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    indexed.setIndex(1);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.binding.hasScheduledFrame, isTrue);
   });
 
   testWidgets('keeps the bottom navigation centered and capped on wide windows',
