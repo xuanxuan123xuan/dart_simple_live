@@ -16,6 +16,7 @@ import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
+import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
@@ -44,6 +45,8 @@ class FollowUserController extends BasePageController<FollowUser> {
   static const int paginationThreshold = 400;
   StreamSubscription<dynamic>? onUpdatedIndexedStream;
   StreamSubscription<dynamic>? onUpdatedListStream;
+  Timer? _currentRoomScrollTimer;
+  bool _suppressCurrentRoomScroll = false;
 
   var groupMode = FollowGroupMode.liveStatus.obs;
   var selectedGroupId = "all".obs;
@@ -243,11 +246,33 @@ class FollowUserController extends BasePageController<FollowUser> {
         .indexWhere((item) => "${item.siteId}_${item.roomId}" == currentKey);
   }
 
+  void _cancelCurrentRoomScroll({bool stopActiveAnimation = false}) {
+    _currentRoomScrollTimer?.cancel();
+    _currentRoomScrollTimer = null;
+    if (stopActiveAnimation && scrollController.hasClients) {
+      scrollController.jumpTo(scrollController.offset);
+    }
+  }
+
   void _scrollToCurrentRoom(int index, int visibleCount) {
-    if (index < 0 || index >= visibleCount) {
+    _cancelCurrentRoomScroll();
+    // A follow refresh can finish while the live-room route is on top of this
+    // page. Do not queue a scroll in that case, because the hidden page keeps
+    // the same controller and would apply the offset after returning.
+    if (index < 0 ||
+        index >= visibleCount ||
+        _suppressCurrentRoomScroll ||
+        Get.currentRoute != RoutePath.kFollowUser) {
       return;
     }
-    Future.delayed(const Duration(milliseconds: 80), () {
+
+    final currentRoomKey = CurrentRoomService.instance.currentKey;
+    _currentRoomScrollTimer = Timer(const Duration(milliseconds: 80), () {
+      _currentRoomScrollTimer = null;
+      if (Get.currentRoute != RoutePath.kFollowUser ||
+          CurrentRoomService.instance.currentKey != currentRoomKey) {
+        return;
+      }
       if (!scrollController.hasClients) {
         return;
       }
@@ -543,17 +568,26 @@ class FollowUserController extends BasePageController<FollowUser> {
   }
 
   Future<void> openFollowRoom(FollowUser item) async {
+    _suppressCurrentRoomScroll = true;
+    _cancelCurrentRoomScroll(stopActiveAnimation: true);
     final resolved =
         await FollowService.instance.resolveFollowBeforeEnter(item);
     final site = Sites.allSites[resolved.siteId];
     if (site == null) {
+      _suppressCurrentRoomScroll = false;
       return;
     }
-    AppNavigator.toLiveRoomDetail(
-      site: site,
-      roomId: resolved.roomId,
-      xiaohongshuHostId: resolved.xiaohongshuHostId,
-    );
+    try {
+      await AppNavigator.toLiveRoomDetail(
+        site: site,
+        roomId: resolved.roomId,
+        xiaohongshuHostId: resolved.xiaohongshuHostId,
+      );
+    } finally {
+      if (Get.currentRoute == RoutePath.kFollowUser) {
+        _suppressCurrentRoomScroll = false;
+      }
+    }
   }
 
   // 修改item的标签
@@ -635,6 +669,7 @@ class FollowUserController extends BasePageController<FollowUser> {
   @override
   void onClose() {
     FollowService.instance.cancelFollowPageRefresh();
+    _cancelCurrentRoomScroll();
     onUpdatedIndexedStream?.cancel();
     onUpdatedListStream?.cancel();
     super.onClose();
