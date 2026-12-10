@@ -293,7 +293,13 @@ jobs:
         run: |
           $path = Join-Path $env:GITHUB_WORKSPACE "simple_live_tv_app\pubspec.yaml"
           $text = Get-Content -Raw -LiteralPath $path
-          $text = [regex]::Replace($text, '(?m)^version:\s*[^\r\n]+$', "version: $env:TV_VERSION+$env:TV_BUILD_NUMBER")
+          $pattern = '(?m)^version:[ \t]*[^\r\n]+?(?=\r?$)'
+          $matchCount = [regex]::Matches($text, $pattern).Count
+          if ($matchCount -ne 1) {
+            throw "Expected exactly one TV pubspec version line, found $matchCount."
+          }
+          $expectedVersion = "$env:TV_VERSION+$env:TV_BUILD_NUMBER"
+          $text = [regex]::Replace($text, $pattern, "version: $expectedVersion")
           Set-Content -LiteralPath $path -Value $text -Encoding utf8NoBOM
 
       - name: 启用 Windows 桌面并恢复依赖
@@ -321,12 +327,22 @@ jobs:
         shell: pwsh
         env:
           TV_VERSION: ${{ needs.prepare.outputs.version }}
+          TV_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP "release-tv-windows"
           $dist = Join-Path $env:GITHUB_WORKSPACE "simple_live_tv_app\dist"
           New-Item -ItemType Directory -Force $out | Out-Null
           if (-not (Test-Path -LiteralPath $dist -PathType Container)) {
             throw "Fastforge output directory was not created: $dist"
+          }
+          $expectedVersion = "$env:TV_VERSION+$env:TV_BUILD_NUMBER"
+          $appExe = Join-Path $env:GITHUB_WORKSPACE "simple_live_tv_app\build\windows\x64\runner\Release\simple_live_tv_app.exe"
+          if (-not (Test-Path -LiteralPath $appExe -PathType Leaf)) {
+            throw "Windows TV app executable was not created: $appExe"
+          }
+          $appVersion = (Get-Item -LiteralPath $appExe).VersionInfo.ProductVersion
+          if ($appVersion -ne $expectedVersion) {
+            throw "Windows TV app version mismatch: expected $expectedVersion, actual $appVersion"
           }
           $files = @(Get-ChildItem -LiteralPath $dist -Recurse -File |
             Where-Object { $_.Extension -ieq ".exe" } |
@@ -335,6 +351,10 @@ jobs:
           $target = Join-Path $out ("simple-live-tv-{0}-windows.exe" -f $env:TV_VERSION)
           Copy-Item -LiteralPath $files[0].FullName -Destination $target -Force
           $file = Get-Item -LiteralPath $target
+          $installerVersion = $file.VersionInfo.ProductVersion
+          if ($installerVersion -ne $expectedVersion) {
+            throw "Windows TV installer version mismatch: expected $expectedVersion, actual $installerVersion"
+          }
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
           "$hash  $($file.Name)" | Out-File -LiteralPath (Join-Path $out "SHA256SUMS-tv-windows.txt") -Encoding ascii
 
