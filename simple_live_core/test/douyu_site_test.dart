@@ -247,15 +247,17 @@ void main() {
             [2, 1],
           );
           final encryptionRequest = interceptor.encryptionRequests.single;
-          expect(encryptionRequest.uri.queryParameters['did'],
-              '10000000000000000000000000001501');
+          // 匿名 did 每次进程启动随机生成（不再共用固定占位 did）。
+          final anonymousDid =
+              encryptionRequest.uri.queryParameters['did'] ?? '';
+          expect(anonymousDid, matches(RegExp(r'^[0-9a-f]{32}$')));
           expect(encryptionRequest.headers['origin'], 'https://www.douyu.com');
           expect(
             encryptionRequest.headers['referer'],
             'https://www.douyu.com/$_roomId',
           );
           expect(encryptionRequest.headers['cookie'],
-              'dy_did=10000000000000000000000000001501; acf_did=10000000000000000000000000001501');
+              'dy_did=$anonymousDid; acf_did=$anonymousDid');
 
           final playRequest = interceptor.playbackRequests.single;
           expect(playRequest.uri.path, '/lapi/live/getH5PlayV1/$_roomId');
@@ -270,7 +272,7 @@ void main() {
           expect(body['auth'], _md5('${secret}key-secret$salt'));
           expect(body['enc_data'], 'enc+data/with=reserved');
           expect(body['tt'], timestamp);
-          expect(body['did'], '10000000000000000000000000001501');
+          expect(body['did'], anonymousDid);
           expect(body['cdn'], '');
           expect(body['rate'], '-1');
           expect(body['ver'], 'Douyu_new');
@@ -281,7 +283,7 @@ void main() {
           expect(
               playRequest.headers['referer'], 'https://www.douyu.com/$_roomId');
           expect(playRequest.headers['cookie'],
-              'dy_did=10000000000000000000000000001501; acf_did=10000000000000000000000000001501');
+              'dy_did=$anonymousDid; acf_did=$anonymousDid');
         }
       }
     });
@@ -300,7 +302,8 @@ void main() {
 
       expect(qualities.map((quality) => quality.quality), ['高清', '流畅']);
       final encryptionRequest = interceptor.encryptionRequests.single;
-      expect(encryptionRequest.uri.queryParameters['did'], 'authenticated-device');
+      expect(
+          encryptionRequest.uri.queryParameters['did'], 'authenticated-device');
       expect(encryptionRequest.headers['cookie'], contains('acf_uid=17'));
 
       final playRequest = interceptor.playbackRequests.single;
@@ -327,6 +330,29 @@ void main() {
           'acf_uid=17; acf_did=secondary; dy_did=preferred');
       expect(interceptor.playbackRequests.single.headers['cookie'],
           'acf_uid=17; acf_did=secondary; dy_did=preferred');
+    });
+
+    test('anonymous did is random per site instance', () async {
+      final firstSite = DouyuSite(clock: () => now);
+      await firstSite.getPlayQualites(detail: _detail());
+      final firstDid =
+          interceptor.encryptionRequests.single.uri.queryParameters['did']!;
+      expect(firstDid, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(interceptor.encryptionRequests.single.headers['cookie'],
+          'dy_did=$firstDid; acf_did=$firstDid');
+      expect(
+        Uri.splitQueryString(
+          interceptor.playbackRequests.single.data as String,
+        )['did'],
+        firstDid,
+      );
+
+      interceptor.encryptionResponse = _encryptionResponse(now);
+      await DouyuSite(clock: () => now).getPlayQualites(detail: _detail());
+      final otherDid =
+          interceptor.encryptionRequests.last.uri.queryParameters['did'];
+      expect(otherDid, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(otherDid, isNot(firstDid));
     });
 
     test('shares encryption fetches and expires cache at the earlier deadline',
@@ -420,6 +446,208 @@ void main() {
           CoreErrorKind.response,
         )),
       );
+    });
+
+    test('encryption failure message carries the server code and text',
+        () async {
+      interceptor.encryptionResponse = {
+        'error': 20002,
+        'msg': '访问太频繁',
+        'data': <String, dynamic>{},
+      };
+      await expectLater(
+        DouyuSite(clock: () => now).getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>().having(
+          (error) => error.message,
+          'message',
+          contains('错误码20002:访问太频繁'),
+        )),
+      );
+
+      interceptor.encryptionResponse = {'data': <String, dynamic>{}};
+      await expectLater(
+        DouyuSite(clock: () => now).getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('斗鱼加密参数请求失败'), contains('响应缺少error字段')),
+        )),
+      );
+    });
+
+    test('playback failure message carries the server code', () async {
+      interceptor.playbackResponder =
+          (_) => {'error': -9, 'msg': 'timestamp error'};
+      await expectLater(
+        site.getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>().having(
+          (error) => error.message,
+          'message',
+          contains('斗鱼取流请求失败:错误码-9:timestamp error'),
+        )),
+      );
+    });
+
+    test('anonymous encryption failure retries once with a new did', () async {
+      var encryptionCalls = 0;
+      interceptor.encryptionResponder = (options) => ++encryptionCalls == 1
+          ? {'error': 403, 'msg': 'forbidden'}
+          : _encryptionResponse(now);
+      final rotatingSite = DouyuSite(clock: () => now);
+      final qualities = await rotatingSite.getPlayQualites(detail: _detail());
+
+      expect(qualities, isNotEmpty);
+      final dids = interceptor.encryptionRequests
+          .map((request) => request.uri.queryParameters['did']!)
+          .toList();
+      expect(dids, hasLength(2));
+      expect(dids.first, isNot(dids.last));
+      // 取流必须跟着用换过之后的 did，否则签名里的 did 与加密参数不一致。
+      expect(
+        Uri.splitQueryString(
+          interceptor.playbackRequests.single.data as String,
+        )['did'],
+        dids.last,
+      );
+      expect(interceptor.playbackRequests.single.headers['cookie'],
+          contains('dy_did=${dids.last}'));
+    });
+
+    test('does not rotate the did taken from the user cookie', () async {
+      site.cookie = 'acf_uid=17; dy_did=preferred';
+      interceptor.encryptionResponse = {'error': 403, 'msg': 'forbidden'};
+
+      await expectLater(
+        site.getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>()),
+      );
+
+      expect(interceptor.encryptionRequests, hasLength(1));
+      expect(interceptor.encryptionRequests.single.uri.queryParameters['did'],
+          'preferred');
+    });
+
+    test('falls back to anonymous when the login cookie is rejected', () async {
+      // 看斗鱼不需要登录：存着的登录 cookie 被判 902 时应该退回匿名继续拿到档位，
+      // 而不是让整个房间报错。
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      var encryptionCalls = 0;
+      interceptor.encryptionResponder = (options) => ++encryptionCalls == 1
+          ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+          : _encryptionResponse(now);
+
+      final qualities = await site.getPlayQualites(detail: _detail());
+
+      expect(qualities, isNotEmpty);
+      final cookies =
+          interceptor.encryptionRequests.map((r) => r.headers['cookie'] ?? '');
+      expect(cookies, hasLength(2));
+      expect(cookies.first, contains('acf_auth=secret'));
+      expect(cookies.last, isNot(contains('acf_auth')));
+      expect(cookies.last, contains('dy_did='));
+      // 退回匿名之后，取流也不能再带那份失效的登录 cookie。
+      expect(interceptor.playbackRequests.single.headers['cookie'],
+          isNot(contains('acf_auth')));
+      expect(
+        Uri.splitQueryString(
+          interceptor.playbackRequests.single.data as String,
+        )['did'],
+        isNot('logindevice'),
+      );
+    });
+
+    test('does not knock on the rejected login cookie again in one session',
+        () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      interceptor.encryptionResponder = (options) =>
+          (options.headers['cookie'] ?? '').contains('acf_auth')
+              ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+              : _encryptionResponse(now);
+
+      await site.getPlayQualites(detail: _detail());
+      await site.getPlayQualites(detail: _detail());
+
+      // 第一次撞 902 + 换匿名一次；之后同会话直接用匿名，不再重复撞。
+      expect(interceptor.encryptionRequests, hasLength(2));
+      expect(interceptor.playbackRequests, hasLength(2));
+    });
+
+    test('replacing the account cookie retries the login path', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=stale; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      interceptor.encryptionResponder = (options) =>
+          (options.headers['cookie'] ?? '').contains('acf_auth=stale')
+              ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+              : _encryptionResponse(now);
+
+      await site.getPlayQualites(detail: _detail());
+      expect(interceptor.encryptionRequests, hasLength(2));
+
+      // 用户在账号管理里手动续期成功（换了 cookie），就该重新用登录态试一次。
+      site.cookie = 'acf_uid=17; acf_auth=fresh; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      await site.getPlayQualites(detail: _detail());
+
+      expect(interceptor.encryptionRequests, hasLength(3));
+      expect(interceptor.encryptionRequests.last.headers['cookie'],
+          contains('acf_auth=fresh'));
+    });
+
+    test('playback stage also recovers from a rejected login cookie', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; dy_did=logindevice; '
+          'acf_jwt_token=$validJwt';
+      var playbackCalls = 0;
+      interceptor.playbackResponder = (options) => ++playbackCalls == 1
+          ? {'error': 902, 'msg': '登录信息已过期，请重新登录'}
+          : {
+              'error': 0,
+              'data': {
+                'rtmp_url': 'https://media.example/live',
+                'rtmp_live': 'default.flv',
+                'multirates': [
+                  {'rate': 2, 'name': '高清'},
+                ],
+              },
+            };
+
+      final qualities = await site.getPlayQualites(detail: _detail());
+
+      expect(qualities, isNotEmpty);
+      expect(interceptor.playbackRequests, hasLength(2));
+      expect(interceptor.encryptionRequests, hasLength(2));
+      expect(interceptor.playbackRequests.last.headers['cookie'],
+          isNot(contains('acf_auth')));
+    });
+
+    test('keeps failing on other errors while logged in', () async {
+      final validJwt = _jwt(
+          now.add(const Duration(hours: 2)).millisecondsSinceEpoch ~/ 1000);
+      site.cookie = 'acf_uid=17; acf_auth=secret; acf_jwt_token=$validJwt';
+      interceptor.encryptionResponse = {
+        'error': 20002,
+        'msg': '访问太频繁',
+      };
+
+      await expectLater(
+        site.getPlayQualites(detail: _detail()),
+        throwsA(isA<CoreError>().having(
+          (error) => error.message,
+          'message',
+          contains('错误码20002:访问太频繁'),
+        )),
+      );
+      // 不是登录问题就不该退回匿名，只请求一次。
+      expect(interceptor.encryptionRequests, hasLength(1));
     });
 
     test('safeAuth merges multiple headers and preserves Expires commas',

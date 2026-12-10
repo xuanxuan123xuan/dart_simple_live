@@ -77,7 +77,6 @@ export 'ohos_playback_degrade_evidence.dart' show OhosPlaybackDegradeEvidence;
 export 'ohos_reconnect_confirmation.dart'
     show OhosReconnectConfirmation, OhosReconnectOutcome;
 
-import 'live_room_auto_quality_buffer_tracker.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
 import 'ohos_playback_degrade_evidence.dart';
@@ -1148,6 +1147,7 @@ class LiveRoomController extends PlayerController
       FollowService.instance.loadData(updateStatus: false);
     }
     initAutoExit();
+    _hookOhosTaskDiagnostics();
     showDanmakuState.value = DesktopStartupArgs.isSecondaryDesktopInstance
         ? false
         : AppSettingsController.instance.danmuEnable.value;
@@ -1198,8 +1198,11 @@ class LiveRoomController extends PlayerController
         SmartDialog.showToast('请先返回视频');
         return false;
       }
-      return !Utils.isOhos && !_roomDisposed && liveStatus.value &&
-          player.state.playing && !isPlayerClosing;
+      return !Utils.isOhos &&
+          !_roomDisposed &&
+          liveStatus.value &&
+          player.state.playing &&
+          !isPlayerClosing;
     },
     danmakuVisible: () => showDanmakuState.value,
     protectPlayerMutation: runRecordingNativeMutation,
@@ -1211,7 +1214,9 @@ class LiveRoomController extends PlayerController
 
   @override
   bool get listeningPlaybackAvailable =>
-      !_roomDisposed && liveStatus.value && _hasActivePlaybackSession &&
+      !_roomDisposed &&
+      liveStatus.value &&
+      _hasActivePlaybackSession &&
       super.listeningPlaybackAvailable;
 
   @override
@@ -2160,6 +2165,9 @@ class LiveRoomController extends PlayerController
 
   void _restartSuperChatRefreshTimer() {
     _superChatRefreshTimer?.cancel();
+    if (_ohosBackgroundTimerFrozen) {
+      return;
+    }
     if (site.id != Constant.kHuya || !liveStatus.value) {
       return;
     }
@@ -2216,6 +2224,13 @@ class LiveRoomController extends PlayerController
     _onlineRefreshTimer?.cancel();
     _onlineRefreshTimer = null;
     if (_roomDisposed) {
+      return;
+    }
+    // 鸿蒙后台一律不排：这个方法有 8 个调用点（弹幕事件、切线路、重试等都调），
+    // 只在退后台那一刻 cancel 挡不住后续再排；而它的 finally 又会无条件续排，
+    // 于是「后台一次 HTTP -> 永远续下去」。回前台由 `_applyOhosBackgroundTimerPolicy`
+    // 显式重启，语义不变。其它平台维持原状（后台照常轮询），不顺手改行为。
+    if (_ohosBackgroundTimerFrozen) {
       return;
     }
 
@@ -2961,6 +2976,9 @@ class LiveRoomController extends PlayerController
 
   void _startLiveEventFlowTimer() {
     _liveEventFlowTimer?.cancel();
+    if (_ohosBackgroundTimerFrozen) {
+      return;
+    }
     _liveEventFlowTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _flushLiveEventFlow(),
@@ -3421,6 +3439,7 @@ class LiveRoomController extends PlayerController
       windowManager.removeListener(this);
     }
     unawaited(cancelAutoPipOnLeave());
+    _unhookOhosTaskDiagnostics();
     CurrentRoomService.instance.clearRoom();
     scrollController.removeListener(scrollListener);
     liveRoomFollowScrollController.dispose();
@@ -3492,6 +3511,7 @@ class LiveRoomController extends PlayerController
     liveDanmaku.onMessage = onWSMessage;
     liveDanmaku.onClose = onWSClose;
     liveDanmaku.onReady = onWSReady;
+    liveDanmaku.onNotice = onWSNotice;
   }
 
   /// 接收 WebSocket 消息
@@ -3566,9 +3586,41 @@ class LiveRoomController extends PlayerController
     addSysMsg(msg);
   }
 
+  /// 接收弹幕侧的提示（既不是断线也不是错误）
+  ///
+  /// 典型内容是「订阅后一直没有房间数据」——过去这种情况界面上只会留着一句
+  /// 「弹幕服务器连接成功」，用户完全无法判断是坏了还是这个房间本来就没人说话。
+  void onWSNotice(String msg) {
+    addSysMsg(msg);
+  }
+
   /// WebSocket 已连接完成
   void onWSReady() {
+    // 措辞刻意只说"连接"：拿到 WebSocket 与 loginres 并不代表订阅上了弹幕组。
+    // 斗鱼侧只发 loginreq 不发 joingroup 时连接完全正常、loginres 照常，但零弹幕。
     addSysMsg("弹幕服务器连接成功");
+  }
+
+  /// 把鸿蒙「后台保活被系统动手」的两条事件接到本页弹幕流上。
+  ///
+  /// 这条提示必须显示出来：后台保活被系统撤回时，界面上什么都不会发生 —— 音频
+  /// 可能被系统直接掐掉、进程随后被杀，用户的观感就是「它自己停了」。官方
+  /// 文档里这一类撤回的原因（不在播 / 未接播控中心 / 静音 / 负载超标）
+  /// 修法完全不同，所以除了给用户一句人话，还得把原始 reason 记到日志里。
+  void _hookOhosTaskDiagnostics() {
+    if (!Utils.isOhos) return;
+    final service = BackgroundPlaybackService.instance;
+    service.onTaskInterrupt = onWSNotice;
+    service.onPreviousKill = onWSNotice;
+  }
+
+  void _unhookOhosTaskDiagnostics() {
+    if (!Utils.isOhos) return;
+    final service = BackgroundPlaybackService.instance;
+    // onPreviousKill 是有 setter 的属性，置 null 之后下次进房会重新补投暂存的
+    // 那条死因，不会丢记录。
+    service.onTaskInterrupt = null;
+    service.onPreviousKill = null;
   }
 
   /// 加载直播间信息
@@ -4427,6 +4479,7 @@ class LiveRoomController extends PlayerController
       _ohosCurrentPlayerAllowsAutoLineSelection = allowOhosAutoLineSelection;
       _ohosPlayerStartedDuringRecovery = ohosPlaybackRecovery;
       ohosPlayerRevision.value = nextPlayerGeneration;
+
       _hasActivePlaybackSession = true;
       waitingForPlaybackUrl.value = false;
       if (site.id == Constant.kKuaishou) {
@@ -4475,7 +4528,8 @@ class LiveRoomController extends PlayerController
       audioOutputFailed.value = false;
       // Warmup 必须覆盖 player.open() 期间产生的起播 buffering 事件。
       markStreamOpening();
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
         return;
       }
@@ -4661,7 +4715,8 @@ class LiveRoomController extends PlayerController
       return;
     }
     try {
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       await player.stop();
       await Future.delayed(const Duration(milliseconds: 120));
     } catch (e, stackTrace) {
@@ -4677,7 +4732,8 @@ class LiveRoomController extends PlayerController
     bool suppressOhosAutoLineSelection = false,
   }) async {
     try {
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
     } catch (error, stack) {
       Log.e('开流前录制资源清理失败: $error', stack);
       return false;
@@ -4787,6 +4843,36 @@ class LiveRoomController extends PlayerController
       site.id == Constant.kDouyu ||
       site.id == Constant.kKuaishou;
 
+  /// 录像/重播房在鸿蒙上让原生循环播放（详见 `OhosVideoPlayer.loopPlayback`）。
+  ///
+  /// 只按 `isRecord` 开：SDK 明确 `loop` "This setting is not supported in live
+  /// mode"，而原生 `setLooping` 的 `duration > 0` 守卫在 `isLooping=true` 时恒真、
+  /// 挡不住直播源，所以门控必须放在这里。有 `isRecord` 语义的源只有斗鱼
+  /// （`videoLoop==1`）与快手两家（`simple_live_core` 内 grep 确认）。
+  bool get ohosLoopRecordSource =>
+      Utils.isOhos && (detail.value?.isRecord ?? false);
+
+  /// 鸿蒙在后台收到完成/错误信号时，把恢复动作延后到回前台（返回 true 表示已延后，
+  /// 调用方必须立刻 return）。
+  ///
+  /// 延后的原因：恢复动作是 `setPlayer` = 整个播放器 teardown + 新建，而后台
+  /// 新建的 AVPlayer 往往起不了声（拿不到音频焦点/AVSession）。用户听到的「挂
+  /// 后台后音频不再播放」正是这条链在后台执行造成的。后台续播是这个项目的既定
+  /// 设计，所以正确做法是后台保持原播放器不动，回到前台再恢复。
+  ///
+  /// 顺带跳过 `super.mediaEnd()/mediaError()`：它们会关掉屏幕常亮并
+  /// `stopBackgroundPlaybackService()`，那正是后台续播需要的东西，不能停。
+  bool _deferOhosRecoveryToForeground(String reason) {
+    if (!Utils.isOhos || !isBackground) {
+      return false;
+    }
+    _deferredOhosForegroundRecovery = true;
+    Log.d("鸿蒙后台期间$reason，播放器保持不动，回前台再恢复");
+    return true;
+  }
+
+  bool _deferredOhosForegroundRecovery = false;
+
   @override
   void mediaEnd() async {
     if (_roomDisposed || _roomSwitching || recordingNativeMutationQuiet) {
@@ -4803,6 +4889,9 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _handleMediaEnd(int recoveryGeneration) async {
+    if (_deferOhosRecoveryToForeground("播放结束")) {
+      return;
+    }
     super.mediaEnd();
     if (mediaErrorRetryCount < 2) {
       Log.d("播放结束，尝试第${mediaErrorRetryCount + 1}次恢复");
@@ -4813,9 +4902,11 @@ class LiveRoomController extends PlayerController
           return;
         }
       }
-      final refreshUrls =
-          mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
+      final refreshUrls = _shouldRefreshUrlsOnPlaybackRetry &&
+          (mediaErrorRetryCount > 0 || Utils.isOhos);
+      // 鸿蒙首次恢复只换地址不换线路（线路大概率是好的），第二次才轮换。
+      final rotateOhosLine =
+          Utils.isOhos && refreshUrls && mediaErrorRetryCount > 0;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
@@ -4891,6 +4982,9 @@ class LiveRoomController extends PlayerController
     String error,
     int recoveryGeneration,
   ) async {
+    if (_deferOhosRecoveryToForeground("播放失败")) {
+      return;
+    }
     super.mediaError(error);
     if (mediaErrorRetryCount < 2) {
       Log.d("播放失败，尝试第${mediaErrorRetryCount + 1}次恢复");
@@ -4901,9 +4995,11 @@ class LiveRoomController extends PlayerController
           return;
         }
       }
-      final refreshUrls =
-          mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
+      final refreshUrls = _shouldRefreshUrlsOnPlaybackRetry &&
+          (mediaErrorRetryCount > 0 || Utils.isOhos);
+      // 鸿蒙首次恢复只换地址不换线路（线路大概率是好的），第二次才轮换。
+      final rotateOhosLine =
+          Utils.isOhos && refreshUrls && mediaErrorRetryCount > 0;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
@@ -5429,8 +5525,9 @@ class LiveRoomController extends PlayerController
             shrinkWrap: true,
             padding: AppStyle.edgeInsetsV12,
             children: [
-              if (!Utils.isOhos) RecordingMenuTile(
-                recording: recording, closeMenu: () => Get.back()),
+              if (!Utils.isOhos)
+                RecordingMenuTile(
+                    recording: recording, closeMenu: () => Get.back()),
               if (supportsDouyinDualScreenLayout) ...[
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -5464,27 +5561,27 @@ class LiveRoomController extends PlayerController
                 ),
                 const Divider(),
               ],
-              RadioListTile(
+              const RadioListTile(
                 value: 0,
                 title: Text("适应"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 1,
                 title: Text("拉伸"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 2,
                 title: Text("铺满"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 3,
                 title: Text("16:9"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 4,
                 title: Text("4:3"),
                 visualDensity: VisualDensity.compact,
@@ -5511,8 +5608,8 @@ class LiveRoomController extends PlayerController
     if (categoryResolver is LiveRoomCategoryResolver) {
       return _roomDetailLoadingGeneration == _loadGeneration
           ? null
-          : _categoryRecommendationState.categoryFor(
-              _categoryRecommendationKey(roomDetail));
+          : _categoryRecommendationState
+              .categoryFor(_categoryRecommendationKey(roomDetail));
     }
     if (roomDetail == null) {
       return null;
@@ -5608,8 +5705,8 @@ class LiveRoomController extends PlayerController
       _categoryRecommendationRevision.value;
       return _currentCategoryRecommendationStatus ==
               LiveRoomCategoryResolutionStatus.available &&
-          _categoryRecommendationState.categoryFor(
-                  _categoryRecommendationKey(detail.value)) !=
+          _categoryRecommendationState
+                  .categoryFor(_categoryRecommendationKey(detail.value)) !=
               null;
     }
     return _buildRecommendationCategory() != null;
@@ -5635,7 +5732,8 @@ class LiveRoomController extends PlayerController
         case LiveRoomCategoryResolutionStatus.failed:
           return "分区识别失败，重新打开快捷入口可重试";
         case LiveRoomCategoryResolutionStatus.available:
-          final category = state.categoryFor(_categoryRecommendationKey(roomDetail));
+          final category =
+              state.categoryFor(_categoryRecommendationKey(roomDetail));
           if (category == null) return "当前直播间暂无可用分区标签";
           final parentName = (roomDetail?.categoryParentName ?? "").trim();
           if (parentName.isNotEmpty && parentName != category.name) {
@@ -7379,10 +7477,57 @@ ${errorStackTrace ?? ""}''');
     _markHoldPreviewOverlayNeedsBuild();
   }
 
+  /// 「后台冻结周期任务」是否生效。与 [_applyOhosBackgroundTimerPolicy] 同一套
+  /// 门槛，供四个 restart 入口各自自检 —— 因为它们加起来有将近十个调用点
+  /// （弹幕事件、切线路、重试、刷新房间都会调），只在退后台那一刻 cancel 一次
+  /// 挡不住后续再排。
+  bool get _ohosBackgroundTimerFrozen =>
+      Utils.isOhos && isBackground && !recording.active;
+
+  /// 鸿蒙退后台时关掉「只有界面才需要」的周期任务，回前台原样恢复。
+  ///
+  /// 这是修复「后台保活被系统撤回」的一环：官方《应用管控设计规范》里对长时任务的
+  /// 判定是「进程后台负载是否持续高于所申请类型的典型负载」，而 audioPlayback
+  /// 的典型负载就是「一路纯音频解码」。应用退到后台后却还挂着 1 秒的开播时长计时、
+  /// 3 秒的弹幕聚合刷新、10 秒一次的完整房间详情 HTTP（虎牙房再 +4 秒一次超级
+  /// 弹幕）——这个唤醒频率与网络活动画像明显不像「只在放声音」，正是最容易被管控
+  /// 规则命中的一类。播放器看门狗不在冻结名单里：它住在播放器组件内，且后台期间
+  /// 的断流判定要靠它推进。
+  ///
+  /// 三条刻意的边界：
+  /// 1. 只在鸿蒙做。其它平台的后台负载不由这套长时任务规则管，改了纯亏。
+  /// 2. 录制中一个都不关。录制要盯房间状态变化，停轮询会让录制错过收尾。
+  /// 3. 只碰这四个自带 restart 能力的定时器：它们开头都自己 cancel、
+  ///    且各自带平台/开播状态门槛，重复调用天然幂等，所以「关了再开」不需要
+  ///    额外状态机，也不会和别的启动路径打架。自动退出倒计时、PiP、快手冷却
+  ///    刻意留在名单外 —— 那些关掉会破坏恢复语义。
+  void _applyOhosBackgroundTimerPolicy(bool background) {
+    if (!Utils.isOhos) return;
+    if (recording.active) return;
+    if (background) {
+      _liveDurationTimer?.cancel();
+      _liveDurationTimer = null;
+      _liveEventFlowTimer?.cancel();
+      _liveEventFlowTimer = null;
+      _superChatRefreshTimer?.cancel();
+      _superChatRefreshTimer = null;
+      _onlineRefreshTimer?.cancel();
+      _onlineRefreshTimer = null;
+      return;
+    }
+    // 回前台：四个都走各自的 restart 入口，由它们内部的状态门槛决定要不要真开。
+    startLiveDurationTimer();
+    _startLiveEventFlowTimer();
+    _restartSuperChatRefreshTimer();
+    _restartOnlineRefreshTimer();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!Utils.isOhos && (Platform.isAndroid || Platform.isIOS) &&
-        (state == AppLifecycleState.paused || state == AppLifecycleState.hidden)) {
+    if (!Utils.isOhos &&
+        (Platform.isAndroid || Platform.isIOS) &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
       // Invalidate a resume even when there is no active segment to stop.
       unawaited(recording.stop(reason: '进入后台').catchError((Object error) {
         Log.logPrint('后台停止录制失败: $error');
@@ -7422,6 +7567,7 @@ ${errorStackTrace ?? ""}''');
           ),
         );
       }
+      _applyOhosBackgroundTimerPolicy(true);
     } else if (state == AppLifecycleState.resumed) {
       Log.d("返回前台");
       recordLiveLinkHealthEvent(LiveLinkEventType.appForegrounded);
@@ -7431,10 +7577,17 @@ ${errorStackTrace ?? ""}''');
         AppSettingsController.instance.setLastLiveRoomResumePending(false),
       );
       _refreshDanmakuOverlay("返回前台");
+      // 必须在 `isBackground = false` 之后：这四个 restart 入口现在都自带
+      // `_ohosBackgroundTimerFrozen` 自检，标志没清就会被自己挡掉。
+      _applyOhosBackgroundTimerPolicy(false);
       var backgroundedAt = _backgroundedAt;
       var positionBeforeBackground = _positionBeforeBackground;
       var ohosWasPlayingBeforeBackground = _ohosWasPlayingBeforeBackground;
       var wasPlayingBeforeBackground = _wasPlayingBeforeBackground;
+      // 后台被延后的恢复动作（见 `_deferOhosRecoveryToForeground`）：必须无条件
+      // 执行，所以这里把它并进 ohosWasPlaying，并在下面绕过"后台太短"的门槛。
+      final deferredOhosRecovery = _deferredOhosForegroundRecovery;
+      _deferredOhosForegroundRecovery = false;
       // Always release the lifecycle gate. The user-pause gate remains
       // independent, so this does not restart a stream paused by the user.
       unawaited(resumeLiveLatencyChase(appForegrounded: true));
@@ -7449,6 +7602,7 @@ ${errorStackTrace ?? ""}''');
           previousPosition: positionBeforeBackground,
           ohosWasPlaying: ohosWasPlayingBeforeBackground,
           wasPlaying: wasPlayingBeforeBackground,
+          forceOhos: deferredOhosRecovery,
         ),
       );
     } else if (state == AppLifecycleState.inactive) {
@@ -7466,14 +7620,20 @@ ${errorStackTrace ?? ""}''');
     required Duration? previousPosition,
     required bool? ohosWasPlaying,
     required bool? wasPlaying,
+
+    /// 后台曾收到完成/错误信号（被 `_deferOhosRecoveryToForeground` 延后）。
+    /// 这时播放器已经死了，`ohosWasPlaying` 与"后台够不够久"都不再是有效门槛：
+    /// 只要回到前台就必须恢复。
+    bool forceOhos = false,
   }) async {
     if (Utils.isOhos) {
-      if (ohosWasPlaying != true ||
+      if ((!forceOhos && ohosWasPlaying != true) ||
           since == null ||
           !liveStatus.value ||
           currentLineIndex < 0 ||
           playUrls.isEmpty ||
-          DateTime.now().difference(since) < const Duration(seconds: 3)) {
+          (!forceOhos &&
+              DateTime.now().difference(since) < const Duration(seconds: 3))) {
         return;
       }
       await Future.delayed(const Duration(milliseconds: 500));
@@ -7498,8 +7658,12 @@ ${errorStackTrace ?? ""}''');
           // 命中就走 setPlayer(refreshUrls) 重连，避免 play() 造成假播放。
           if (_ohosPlaybackLooksStalled(controller)) {
             Log.d("$reason 后鸿蒙播放器疑似断流，重新加载");
+            // 与本函数非鸿蒙分支（同 reason）保持同一参数：写死 false 时
+            // reason=playbackUrlRefresh 名不副实，而斗鱼/虎牙/快手的 FLV 地址带
+            // 会过期的鉴权参数，用后台期间拿到的旧地址重建最典型的症状就是
+            // 「新播放器刚起来就被服务端关掉」。
             await setPlayer(
-              refreshUrls: false,
+              refreshUrls: _shouldRefreshUrlsOnPlaybackRetry,
               reconnectReason: LiveReconnectReason.playbackUrlRefresh,
             );
             return;
@@ -7508,7 +7672,7 @@ ${errorStackTrace ?? ""}''');
         }
       }
       await setPlayer(
-        refreshUrls: false,
+        refreshUrls: _shouldRefreshUrlsOnPlaybackRetry,
         reconnectReason: LiveReconnectReason.playbackUrlRefresh,
       );
       return;
@@ -7600,6 +7764,13 @@ ${errorStackTrace ?? ""}''');
 
   // 启动并更新开播时长计时器
   void startLiveDurationTimer() {
+    if (_ohosBackgroundTimerFrozen) {
+      // 后台没有界面在看这个文本，1 秒一次的 Rx 写入纯属白烧唤醒。
+      // 数值保持不动，回前台重启时会重新算。
+      _liveDurationTimer?.cancel();
+      _liveDurationTimer = null;
+      return;
+    }
     // 非开播状态，或没有 showTime 时，不启动计时器。
     if (!(detail.value?.status ?? false) || detail.value?.showTime == null) {
       liveDuration.value = "00:00:00"; // 未开播时显示 00:00:00

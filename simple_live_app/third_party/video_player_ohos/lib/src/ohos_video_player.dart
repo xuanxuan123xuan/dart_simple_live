@@ -75,6 +75,22 @@ enum OhosPlaybackTelemetryKind {
 
   /// Read-ahead cache fill in the range 0..100.
   bufferingPercent,
+
+  /// The AVPlayer state machine moved. This is the only authoritative playback
+  /// signal: `video_player`'s `isPlaying` is written locally by `play()/pause()`
+  /// and this plugin never emits `isPlayingStateUpdate`, so a dead player still
+  /// looks like `isPlaying == true` on the Dart side.
+  nativeState,
+
+  /// The AVPlayer reported the stream ended.
+  nativeEndOfStream,
+
+  /// Audio focus was taken or forced away (`audioInterrupt`).
+  audioInterrupt,
+
+  /// A native error the plugin deliberately swallows as non-fatal (801 /
+  /// 5400102). Invisible on screen otherwise, which is exactly when it matters.
+  nativeIgnoredError,
 }
 
 /// Out-of-band playback telemetry from the native HarmonyOS AVPlayer.
@@ -89,6 +105,7 @@ class OhosPlaybackTelemetryEvent {
     this.position,
     this.cacheDuration,
     this.cachePercent,
+    this.detail,
   });
 
   final OhosPlaybackTelemetryKind kind;
@@ -107,6 +124,10 @@ class OhosPlaybackTelemetryEvent {
 
   /// Cache fill in the range 0..100, when reported.
   final double? cachePercent;
+
+  /// Human-readable payload of the diagnostic kinds ([nativeState],
+  /// [audioInterrupt], [nativeIgnoredError]); null for the rest.
+  final String? detail;
 }
 
 /// An Android implementation of [VideoPlayerPlatform] that uses the
@@ -358,6 +379,48 @@ class OhosVideoPlayer extends VideoPlayerPlatform {
               status: status,
               lowLatencyExperimentalSupported:
                   map['lowLatencyExperimentalSupported'] == true,
+            ),
+          );
+          return VideoEvent(eventType: VideoEventType.unknown);
+        case 'nativeState':
+          _playbackTelemetryController.add(
+            OhosPlaybackTelemetryEvent(
+              kind: OhosPlaybackTelemetryKind.nativeState,
+              textureId: map['textureId'] as int,
+              detail: '${map['state']}(prepared=${map['prepared'] == true} '
+                  'frame=${map['firstFrameRendered'] == true} '
+                  'gen=${map['appGeneration']})',
+            ),
+          );
+          return VideoEvent(eventType: VideoEventType.unknown);
+        case 'nativeEndOfStream':
+          _playbackTelemetryController.add(
+            OhosPlaybackTelemetryEvent(
+              kind: OhosPlaybackTelemetryKind.nativeEndOfStream,
+              textureId: map['textureId'] as int,
+              detail: 'state=${map['nativeState']}',
+            ),
+          );
+          return VideoEvent(eventType: VideoEventType.unknown);
+        case 'audioInterrupt':
+          _playbackTelemetryController.add(
+            OhosPlaybackTelemetryEvent(
+              kind: OhosPlaybackTelemetryKind.audioInterrupt,
+              textureId: map['textureId'] as int,
+              // eventType 1=BEGIN 2=END; forceType 0=FORCE 1=SHARE;
+              // hintType 0=NONE 1=RESUME 2=PAUSE 3=STOP 4=DUCK 5=UNDUCK
+              // 6=MUTE 7=UNMUTE
+              detail: 'ev=${map['eventType']} force=${map['forceType']} '
+                  'hint=${map['hintType']} state=${map['nativeState']}',
+            ),
+          );
+          return VideoEvent(eventType: VideoEventType.unknown);
+        case 'nativeIgnoredError':
+          _playbackTelemetryController.add(
+            OhosPlaybackTelemetryEvent(
+              kind: OhosPlaybackTelemetryKind.nativeIgnoredError,
+              textureId: map['textureId'] as int,
+              detail: 'code=${map['code']} state=${map['nativeState']}',
             ),
           );
           return VideoEvent(eventType: VideoEventType.unknown);

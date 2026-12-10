@@ -35,19 +35,39 @@ const QUERYABLE_SITES: Record<string, string> = {
   'bilibili': 'https://api.live.bilibili.com/room/v1/Room/get_info?room_id={roomId}',
 };
 
+/** 查播接口的响应只用到这几个字段，ArkTS 要求 JSON.parse 结果有显式类型。 */
+interface LiveApiResponse {
+  data?: LiveApiData;
+}
+
+interface LiveApiData {
+  stream?: HuyaStream;
+  room_status?: string;
+  live_status?: number;
+}
+
+interface HuyaStream {
+  living?: number;
+}
+
 function isLivingResponse(siteId: string, body: string): boolean {
   try {
-    const json = JSON.parse(body);
+    const json = JSON.parse(body) as LiveApiResponse;
+    const data = json.data;
+    if (data === undefined) {
+      return false;
+    }
     if (siteId === 'huya') {
-      return json?.data?.stream?.living === 1;
+      const stream = data.stream;
+      return stream !== undefined && stream.living === 1;
     }
     if (siteId === 'douyu') {
-      return json?.data?.room_status === '1';
+      return data.room_status === '1';
     }
     if (siteId === 'bilibili') {
-      return json?.data?.live_status === 1;
+      return data.live_status === 1;
     }
-  } catch { /* ignore */ }
+  } catch (e) { /* ignore */ }
   return false;
 }
 
@@ -96,12 +116,12 @@ export default class FollowCheckExtension extends WorkSchedulerExtensionAbility 
       const snapshot = JSON.parse(raw) as Snapshot;
       // 只处理「特别关注」且「无需签名」的条目
       const targets = snapshot.items.filter(
-        (item) => item.special && !item.needsSign && QUERYABLE_SITES[item.siteId]
+        (item: FollowItem): boolean => item.special && !item.needsSign && !!QUERYABLE_SITES[item.siteId]
       );
       if (targets.length === 0) return;
 
       const prevNotifiedRaw = prefs.getSync(LAST_NOTIFIED_KEY, '[]') as string;
-      const prevNotified: string[] = JSON.parse(prevNotifiedRaw);
+      const prevNotified: string[] = JSON.parse(prevNotifiedRaw) as string[];
 
       const nowNotified: string[] = [];
       let notifId = 3000;
@@ -134,11 +154,20 @@ export default class FollowCheckExtension extends WorkSchedulerExtensionAbility 
       await prefs.put(LAST_NOTIFIED_KEY, JSON.stringify(nowNotified));
       // 同步更新快照（后台查到的新鲜状态写回，卡片下次刷新时读取）
       const now = Date.now();
-      const updatedItems = snapshot.items.map((item) => {
+      const updatedItems = snapshot.items.map((item: FollowItem): FollowItem => {
         const id = `${item.siteId}_${item.roomId}`;
-        const checked = targets.find(t => `${t.siteId}_${t.roomId}` === id);
-        if (checked) {
-          return { ...item, living: nowNotified.includes(id) };
+        const checked = targets.find((t: FollowItem): boolean => `${t.siteId}_${t.roomId}` === id);
+        if (checked !== undefined) {
+          // ArkTS 不允许对象展开，逐字段重建并覆盖 living。
+          return {
+            siteId: item.siteId,
+            roomId: item.roomId,
+            userName: item.userName,
+            face: item.face,
+            special: item.special,
+            needsSign: item.needsSign,
+            living: nowNotified.includes(id)
+          };
         }
         return item;
       });

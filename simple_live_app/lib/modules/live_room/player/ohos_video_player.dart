@@ -165,6 +165,62 @@ bool looksLikeOhosPlaybackCompleted({
   return stoppedAtEnd;
 }
 
+/// State name from the native telemetry payload (`nativeState`), i.e. the
+/// part of detail before the opening parenthesis.
+///
+/// detail looks like `completed(prepared=true frame=true gen=2)`; the detail
+/// prefix is reused instead of adding fields to the telemetry structure the
+/// plugin already publishes. Returns null for non-`nativeState` events.
+@visibleForTesting
+String? ohosNativeStateName(
+  ohos_plugin.OhosPlaybackTelemetryEvent event,
+) {
+  if (event.kind != ohos_plugin.OhosPlaybackTelemetryKind.nativeState) {
+    return null;
+  }
+  final detail = event.detail;
+  if (detail == null) {
+    return null;
+  }
+  final paren = detail.indexOf('(');
+  return (paren < 0 ? detail : detail.substring(0, paren)).trim();
+}
+
+/// Authoritative detection of AVPlayer declaring "played to the end / stream
+/// ended" (native telemetry -> recovery chain).
+///
+/// This exists because on a `completed` event the video_player fork runs
+/// `pause().then((_) => seekTo(value.duration))` (video_player.dart in the
+/// forked flutter_packages dep), which produces two separate
+/// notifyListeners: in the first snapshot `isPlaying` is already false but
+/// position is still mid-video; in the second position reaches duration but
+/// the previous snapshot no longer had `isPlaying` true. So the frame
+/// [looksLikeOhosPlaybackCompleted] needs (`previous.isPlaying == true` and
+/// position at the end) can never be observed by construction, and on
+/// HarmonyOS the `onCompleted` -> `mediaEnd` retry/line-switch chain was
+/// never triggered. The desktop mpv path passes `player.stream.completed`
+/// straight to `mediaEnd()` (player_controller.dart) and has no such
+/// problem. Here the native `endOfStream` / `state == completed` signal is
+/// used directly as completion evidence, aligning HarmonyOS with the desktop
+/// semantics.
+@visibleForTesting
+bool isOhosNativeCompletionEvent(
+  ohos_plugin.OhosPlaybackTelemetryEvent event,
+) {
+  switch (event.kind) {
+    case ohos_plugin.OhosPlaybackTelemetryKind.nativeEndOfStream:
+      return true;
+    case ohos_plugin.OhosPlaybackTelemetryKind.nativeState:
+      return ohosNativeStateName(event) == 'completed';
+    case ohos_plugin.OhosPlaybackTelemetryKind.playbackTime:
+    case ohos_plugin.OhosPlaybackTelemetryKind.cachedDuration:
+    case ohos_plugin.OhosPlaybackTelemetryKind.bufferingPercent:
+    case ohos_plugin.OhosPlaybackTelemetryKind.audioInterrupt:
+    case ohos_plugin.OhosPlaybackTelemetryKind.nativeIgnoredError:
+      return false;
+  }
+}
+
 /// HarmonyOS native AVPlayer texture surface (HLS and HTTP-FLV).
 class OhosVideoPlayer extends StatefulWidget {
   const OhosVideoPlayer({
@@ -181,6 +237,7 @@ class OhosVideoPlayer extends StatefulWidget {
     this.onFirstFrame,
     this.onPlaybackProfileChanged,
     this.onCompleted,
+    this.loopPlayback = false,
     this.fit = BoxFit.contain,
     this.forcedAspectRatio,
     required this.initialVolume,
@@ -215,6 +272,23 @@ class OhosVideoPlayer extends StatefulWidget {
 
   /// Persisted app setting (`stable` or `lowLatencyExperimental`).
   final String requestedPlaybackProfile;
+
+  /// Record/replay sources only: let the native AVPlayer loop (`loop=true`).
+  ///
+  /// True only when the room detail says it is a recording
+  /// (`LiveRoomDetail.isRecord`; in practice only Douyu `videoLoop==1` and
+  /// Kuaishou `isRecord` carry this semantics). The SDK documents `loop` as
+  /// not supported in live mode, and the native `setLooping` guard
+  /// `duration > 0` is bypassed whenever `isLooping` is true (it cannot block
+  /// a live source), so this switch must be gated on the Dart side by the
+  /// record flag.
+  ///
+  /// With it, "record finished" never produces a completed event (native
+  /// rewinds and keeps playing), so the completion chain cannot tear the
+  /// player down and rebuild it in the background -- and a freshly created
+  /// background AVPlayer typically fails to start audio, which is exactly
+  /// the reported "audio stops after backgrounding".
+  final bool loopPlayback;
 
   @override
   State<OhosVideoPlayer> createState() => _OhosVideoPlayerState();
@@ -344,6 +418,25 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       if (!_isCurrent(generation, controller)) {
         return;
       }
+      // Record/replay rooms: enable native looping (`loop=true` -> rewind at
+      // endOfStream). Then "record finished" never produces a completed
+      // event, so the completion chain cannot tear the player down and
+      // rebuild it while in background (see the background guard in the
+      // controller's _handleMediaEnd).
+      //
+      // Separate try: some sources may reject `loop` (e.g. unknown length);
+      // on failure keep the old behavior and let the completion chain handle
+      // it -- an extra setting must not break playback entirely.
+      if (widget.loopPlayback) {
+        try {
+          await controller.setLooping(true);
+        } catch (_) {
+          // Ignore: fall back to the original rebuild-on-completion path.
+        }
+        if (!_isCurrent(generation, controller)) {
+          return;
+        }
+      }
       await controller.setVolume(widget.initialVolume.clamp(0.0, 1.0));
       await controller.play();
       if (_isCurrent(generation, controller)) {
@@ -356,8 +449,10 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       if (!_isCurrent(generation, controller)) {
         return;
       }
-      // 初始化超时/失败后 AVPlayer 可能仍挂在 native 侧：必须像开头释放旧
-      // controller 一样把它 detach 并 dispose，避免悬挂的原生播放器泄漏。
+      // After an initialization timeout/failure an AVPlayer may still exist
+      // on the native side: detach and dispose it just like the old
+      // controller is released above, to avoid leaking a dangling native
+      // player.
       final failedListener = _controllerListener;
       if (failedListener != null) {
         controller.removeListener(failedListener);
@@ -445,7 +540,11 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
     ohos_plugin.OhosPlaybackTelemetryEvent event,
   ) {
     final controller = _controller;
-    if (!mounted || controller == null) {
+    if (!mounted) {
+      return;
+    }
+
+    if (controller == null) {
       return;
     }
     // This app pins a video_player fork whose texture id is the only stable
@@ -466,6 +565,18 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       _hasObservedHeartbeat = true;
     }
 
+    // The native AVPlayer end signal is the only reliable completion
+    // evidence. The video_player fork turns a `completed` event into
+    // `pause().then(seekTo(value.duration))`, i.e. two independent
+    // notifyListeners rounds, so `looksLikeOhosPlaybackCompleted` never sees
+    // the snapshot it needs (see isOhosNativeCompletionEvent). Driving the
+    // recovery chain from the native end-of-stream/completed signal instead
+    // avoids that structurally broken heuristic.
+    if (!_completionReported && _isNativeCompletion(event)) {
+      _completionReported = true;
+      widget.onCompleted?.call();
+    }
+
     widget.onTelemetry?.call(
       widget.revision,
       OhosPlaybackTelemetry(
@@ -475,6 +586,13 @@ class _OhosVideoPlayerState extends State<OhosVideoPlayer> {
       ),
     );
   }
+
+  /// Authoritative per-player-instance verdict from the native side that this
+  /// player finished / its stream ended (see isOhosNativeCompletionEvent).
+  static bool _isNativeCompletion(
+    ohos_plugin.OhosPlaybackTelemetryEvent event,
+  ) =>
+      isOhosNativeCompletionEvent(event);
 
   void _handleNativeFirstFrame(ohos_plugin.OhosFirstFrameEvent event) {
     final controller = _controller;

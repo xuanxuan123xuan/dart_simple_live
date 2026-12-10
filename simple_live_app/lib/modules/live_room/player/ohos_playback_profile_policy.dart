@@ -27,9 +27,14 @@ class OhosPlaybackProfileDecision {
 
 /// Resolves the native HarmonyOS playback profile without guessing support.
 ///
-/// The first experimental release is deliberately limited to HTTP-FLV. HLS
-/// and unknown/custom protocols keep the stable AVPlayer policy even when the
-/// persisted user preference requests the experiment.
+/// The experiment only touches `preferredBufferDuration`, so it is kept away
+/// from segmented sources: HLS buffers per segment and RTMP sits outside the
+/// AVPlayer live path, so both keep the stable policy. Progressive/FLV-style
+/// and unclassified HTTP(S) live sources are eligible, because on HarmonyOS
+/// the stable profile passes an empty `media.PlaybackStrategy` to AVPlayer
+/// (see buildLivePlaybackStrategy in the plugin's VideoPlayer.ets) and
+/// follows the system buffering policy, which in practice lets a live room
+/// start with audio while the first video frame is still buffering.
 OhosPlaybackProfileDecision resolveOhosPlaybackProfile({
   required String requestedProfile,
   required String source,
@@ -59,7 +64,10 @@ OhosPlaybackProfileDecision resolveOhosPlaybackProfile({
   final isHttp = uri != null &&
       (uri.scheme.toLowerCase() == 'http' ||
           uri.scheme.toLowerCase() == 'https');
-  if (!isHttp || classifyLiveStreamProtocol(source) != LiveStreamProtocol.flv) {
+  final protocol = classifyLiveStreamProtocol(source);
+  final segmented =
+      protocol == LiveStreamProtocol.hls || protocol == LiveStreamProtocol.rtmp;
+  if (!isHttp || segmented) {
     return const OhosPlaybackProfileDecision(
       profile: OhosPlaybackProfile.stable,
       reason: OhosPlaybackProfileDecisionReason.unsupportedProtocol,

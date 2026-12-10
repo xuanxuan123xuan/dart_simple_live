@@ -68,7 +68,8 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     visible: Platform.isAndroid,
                     child: SettingsSwitch(
                       title: "播放器兼容模式",
-                      subtitle: "适用于部分设备出现黑屏、无画面、播放卡顿等问题。启用后使用 MediaCodec 嵌入式渲染。",
+                      subtitle:
+                          "适用于部分设备出现黑屏、无画面、播放卡顿等问题。启用后使用 MediaCodec 嵌入式渲染。",
                       value: controller.playerCompatMode.value,
                       onChanged: (e) {
                         controller.setPlayerCompatMode(e);
@@ -428,18 +429,29 @@ class _OhosPlaybackProfileSectionState
               ),
             ),
             Obx(
-              () => Padding(
-                padding: AppStyle.edgeInsetsH16.copyWith(bottom: 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    _effectiveProfileLabel(),
-                    style: Get.textTheme.bodySmall?.copyWith(
-                      color: Colors.grey,
+              () {
+                // 🔴 这条订阅是必需的，不是冗余：Obx 的 builder 若一条 Rx 都没
+                // 读到，GetX 会抛「improper use of a GetX」。而 release 包里
+                // ErrorWidget 只画一块 RenderErrorBox，它的 computeDryLayout 返回
+                // Size(100000, 100000)，于是这一个坏 widget 就变成吃掉整页后半段
+                // 的灰色大洞（鸿蒙上「播放与网络」页下半截灰屏的真实原因）。
+                // 没有活动直播间时 _effectiveProfileLabel 只能返回常量，所以这里
+                // 先订阅偏好本身：既保证永远至少观测到 1 条 Rx，也让偏好变化时
+                // 这一行文案跟着刷新。
+                final preference = widget.controller.ohosPlaybackProfile.value;
+                return Padding(
+                  padding: AppStyle.edgeInsetsH16.copyWith(bottom: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _effectiveProfileLabel(preference),
+                      style: Get.textTheme.bodySmall?.copyWith(
+                        color: Colors.grey,
+                      ),
                     ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ],
         );
@@ -455,9 +467,14 @@ class _OhosPlaybackProfileSectionState
     return "当前偏好：稳定；优先保证起播和连续播放";
   }
 
-  String _effectiveProfileLabel() {
+  String _effectiveProfileLabel(String preference) {
+    final preferenceLabel = preference ==
+            AppSettingsController.kOhosPlaybackProfileLowLatencyExperimental
+        ? "低延迟（实验）"
+        : "稳定";
     if (!Get.isRegistered<LiveRoomController>()) {
-      return "本次会话实际生效：暂无活动播放会话";
+      // 常量分支也必须能被上面的 Obx 观测到，所以调用方在本帧里至少读过一条 Rx。
+      return "本次会话实际生效：暂无活动播放会话（当前偏好：$preferenceLabel）";
     }
     final roomController = Get.find<LiveRoomController>();
     final status = roomController.ohosPlaybackProfileStatus.value;

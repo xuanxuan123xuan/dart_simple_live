@@ -21,7 +21,6 @@ import 'package:simple_live_app/app/custom_throttle.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:simple_live_app/modules/live_room/live_room_auto_quality_buffer_tracker.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
 import 'package:simple_live_app/modules/live_room/player/player_volume_session_policy.dart';
@@ -157,7 +156,8 @@ mixin PlayerMixin {
     final existing = _playerLifecycleReadyFuture;
     if (existing != null) return existing;
     late final Future<void> readyFuture;
-    readyFuture = _preparePlayerView().catchError((Object error, StackTrace stack) {
+    readyFuture =
+        _preparePlayerView().catchError((Object error, StackTrace stack) {
       if (!lifecycleClosing) {
         playerViewReady.value = false;
       }
@@ -211,9 +211,10 @@ mixin PlayerMixin {
 
   void onListeningModeChanged() {}
 
-  LiveListeningSession get _listening => _listeningSession ??=
-      LiveListeningSession(
-        writeVideoEnabled: (enabled) => videoController.setVideoEnabled(enabled),
+  LiveListeningSession get _listening =>
+      _listeningSession ??= LiveListeningSession(
+        writeVideoEnabled: (enabled) =>
+            videoController.setVideoEnabled(enabled),
         canChange: () => listeningPlaybackAvailable && !listeningRecordingBusy,
         prepareToListen: prepareListeningPlayback,
         onChanged: () {
@@ -296,7 +297,8 @@ mixin PlayerMixin {
   String? _recordingDeferredError;
 
   bool get recordingNativeMutationQuiet =>
-      _recordingNativeMutationDepth > 0 || (_recordingRecheckTimer?.isActive ?? false);
+      _recordingNativeMutationDepth > 0 ||
+      (_recordingRecheckTimer?.isActive ?? false);
 
   Future<void> runRecordingNativeMutation(
       Future<void> Function() operation) async {
@@ -1092,13 +1094,18 @@ mixin PlayerMixin {
   /// Whether the current source is actually taller than it is wide.
   final RxBool isVertical = false.obs;
 
-  bool _douyinLayoutEnabled = false;
+  /// Reactive on purpose. The room page reads this from inside `Obx` to size
+  /// the player viewport; a plain field registers no subscription, and GetX
+  /// then throws "improper use of a GetX" during that `Obx` build, which the
+  /// framework swallows into an `ErrorWidget` (a full-height grey block on
+  /// OHOS, where nothing else inside that `Obx` reads an observable).
+  final RxBool _douyinLayoutEnabled = false.obs;
   double? _douyinStreamAspectRatioHint;
 
-  bool get douyinLayoutEnabled => _douyinLayoutEnabled;
+  bool get douyinLayoutEnabled => _douyinLayoutEnabled.value;
 
   double? get douyinVideoAspectRatio {
-    if (!_douyinLayoutEnabled) {
+    if (!_douyinLayoutEnabled.value) {
       return null;
     }
     return AppSettingsController
@@ -1111,7 +1118,7 @@ mixin PlayerMixin {
   }
 
   void setDouyinLayoutHint({required bool enabled, double? aspectRatio}) {
-    _douyinLayoutEnabled = enabled;
+    _douyinLayoutEnabled.value = enabled;
     _douyinStreamAspectRatioHint = aspectRatio;
     resetDecodedVideoSize();
   }
@@ -1159,14 +1166,80 @@ mixin PlayerMixin {
     if (value.isInitialized && size.width > 0 && size.height > 0) {
       isVertical.value = size.height > size.width;
     }
-    if (Utils.isOhos && wasPlaying != value.isPlaying) {
-      unawaited(_syncOhosBackgroundPlayback(value.isPlaying));
+    if (Utils.isOhos) {
+      unawaited(_syncOhosLivePanel(
+        value,
+        playingChanged: wasPlaying != value.isPlaying,
+      ));
     }
   }
 
+  /// 系统播控中心/实况窗上一次真正下发过的状态，用于「变化才发」。
+  ///
+  /// 官方《基础播控》原话：「应用不需要通过AVPlaybackState实时设置进度，播控
+  /// 中心会根据应用设置的信息自行进行播放进度的计算。只需要在应用播放状态、
+  /// 播放进度、倍速发生变化时，再更新AVPlaybackState。」如果跟着播放进度回调
+  /// 每秒推一次，就违背了这条要求，而且官方 FAQ 里专门有一节讲「播控进度条回退
+  /// 闪烁」正是这么造成的。所以这里改成事件驱动：状态/时长变了、或者进度出现
+  /// 「跳变」（= 用户 seek 或断流重连，系统自己算不出来）才发，另加一个 30 秒的
+  /// 保活兜底。
+  Duration _lastOhosPanelPosition = Duration.zero;
+  Duration _lastOhosPanelDuration = Duration.zero;
+  DateTime? _lastOhosLivePanelSyncAt;
+
+  /// 进度「跳变」判定阈值：比系统按 speed 推算的位置差出这么多，说明不是正常
+  /// 推进（多半是 seek 或换线路重连），必须重新告知系统。
+  static const Duration _ohosPanelJumpTolerance = Duration(seconds: 60);
+
+  /// 保活间隔：长时间播同一个录像房时兜一次底，避免系统侧状态被回收后不自知。
+  static const Duration _ohosPanelKeepAlive = Duration(seconds: 30);
+
+  Future<void> _syncOhosLivePanel(
+    VideoPlayerValue value, {
+    required bool playingChanged,
+  }) async {
+    if (playingChanged) {
+      await _syncOhosBackgroundPlayback(value.isPlaying);
+    }
+    if (!value.isInitialized || value.hasError) {
+      return;
+    }
+    final now = DateTime.now();
+    final lastSyncAt = _lastOhosLivePanelSyncAt;
+    final elapsed = lastSyncAt == null
+        ? const Duration(days: 1)
+        : now.difference(lastSyncAt);
+    // 系统按上次的 position + speed 自己推算进度，所以只有「推算不出来」的
+    // 情况才需要重新下发：状态翻转、时长出现、位置跳变、或者太久没发。
+    final expected = _lastOhosPanelPosition + elapsed;
+    final drift = (value.position - expected).abs();
+    final durationChanged = value.duration != _lastOhosPanelDuration;
+    final jumped = drift > _ohosPanelJumpTolerance;
+    final keepAlive = elapsed > _ohosPanelKeepAlive;
+    if (!playingChanged && !durationChanged && !jumped && !keepAlive) {
+      return;
+    }
+    _lastOhosPanelPosition = value.position;
+    _lastOhosPanelDuration = value.duration;
+    _lastOhosLivePanelSyncAt = now;
+    final buffered = value.buffered;
+    await BackgroundPlaybackService.instance.updatePlaybackState(
+      playing: value.isPlaying,
+      position: value.position,
+      duration: value.duration,
+      // buffered 是 List<DurationRange>，播控中心要的是「已缓冲到的时间点」。
+      buffered: buffered.isEmpty ? Duration.zero : buffered.last.end,
+    );
+  }
+
   Future<void> _syncOhosBackgroundPlayback(bool playing) async {
-    if (playing &&
-        AppSettingsController.instance.allowBackgroundPlayback.value) {
+    final allowed =
+        AppSettingsController.instance.allowBackgroundPlayback.value;
+    // 与应用内「后台播放」开关对齐。注意 ArkTS 侧只在 allowed=false 时才真的
+    // 下发 DISABLE_BACKGROUND_PLAY —— 开启方向保持沉默（audio 会话默认就是
+    // ENABLE；此前在会话上显式声明 ENABLE 曾观察到系统退后台时把音频掐掉）。
+    await BackgroundPlaybackService.instance.setBackgroundPlayEnabled(allowed);
+    if (playing && allowed) {
       await BackgroundPlaybackService.instance.start();
     } else {
       await BackgroundPlaybackService.instance.stop();
@@ -1459,8 +1532,7 @@ mixin PlayerDanmakuMixin on PlayerStateMixin {
 
   int get danmakuOverlayMessageCount => _danmakuOverlayMessageCount;
 
-  int get danmakuOverlayImageMessageCount =>
-      _danmakuOverlayImageMessageCount;
+  int get danmakuOverlayImageMessageCount => _danmakuOverlayImageMessageCount;
 
   int get danmakuViewRebuildCount => _danmakuViewRebuildCount;
 
@@ -1797,9 +1869,9 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
           // widget into the fullscreen layout.
           await WidgetsBinding.instance.endOfFrame;
           if (Platform.isWindows) {
-            final transitionCompleted = await WindowsFullscreenService
-                .completeEnter()
-                .timeout(const Duration(seconds: 2));
+            final transitionCompleted =
+                await WindowsFullscreenService.completeEnter()
+                    .timeout(const Duration(seconds: 2));
             if (!transitionCompleted) {
               await _setWindowsFullScreenState(false);
               fullScreenState.value = false;
@@ -3972,7 +4044,8 @@ class PlayerController extends BaseController
           return;
         }
         Log.i("正在重启解码器...");
-        await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+        await beforePlayerMutationForRecording(
+            resumeRecordingAfterMutation: true);
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
         }
@@ -3987,17 +4060,20 @@ class PlayerController extends BaseController
           return;
         }
         _lastPlayerOpenAt = now;
-        await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+        await beforePlayerMutationForRecording(
+            resumeRecordingAfterMutation: true);
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
         }
         await openListeningMedia(
           currentMedia,
-          isCurrent: () => !_playerClosing &&
+          isCurrent: () =>
+              !_playerClosing &&
               expectedGeneration == _livePlaybackGeneration &&
               canonicalizeLivePlaybackSource(
-                _currentPlaylistMedia()?.uri.toString() ?? '',
-              ) == sourceIdentity,
+                    _currentPlaylistMedia()?.uri.toString() ?? '',
+                  ) ==
+                  sourceIdentity,
         );
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
@@ -4192,7 +4268,8 @@ class PlayerController extends BaseController
       await suspendLiveLatencyChase(
         MpvLiveLatencyProtectionReason.playbackStalled,
       );
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       await player.pause();
       await Future.delayed(const Duration(milliseconds: 300));
       if (!_isCurrentSurfaceRecovery(
@@ -4235,9 +4312,11 @@ class PlayerController extends BaseController
       if (_decodeFailureCount >= _maxDecodeFailuresBeforeFallback) {
         await _applySoftwareDecodeFallback();
       }
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       if (!_isCurrentSurfaceRecovery(
-        token: recoveryToken, generation: generation,
+        token: recoveryToken,
+        generation: generation,
         sourceIdentity: sourceIdentity,
       )) {
         return;

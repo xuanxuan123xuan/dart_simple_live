@@ -3,8 +3,6 @@
  * 快照字段由 FollowFormAbility 通过 formBindingData 注入，
  * 卡片不联网，只渲染 Flutter 侧写入的开播状态快照。
  */
-let localStorageProp: LocalStorageProp<string> = LocalStorage.getShared().link('snapshot');
-
 interface FollowItem {
   siteId: string;
   roomId: string;
@@ -21,12 +19,18 @@ interface Snapshot {
 }
 
 function parseSnapshot(raw: string): Snapshot | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as Snapshot;
-  } catch {
+  if (!raw) {
     return null;
   }
+  try {
+    return JSON.parse(raw) as Snapshot;
+  } catch (e) {
+    return null;
+  }
+}
+
+function emptySnapshot(): Snapshot {
+  return { updatedAt: 0, items: [] } as Snapshot;
 }
 
 function formatAge(ts: number): string {
@@ -42,8 +46,16 @@ function formatAge(ts: number): string {
 struct FollowCard {
   @LocalStorageProp('snapshot') snapshot: string = '';
 
+  // build() 体内只放 UI 描述；解析逻辑放这里，每次渲染取一次快照。
+  private current(): Snapshot {
+    const parsed: Snapshot | null = parseSnapshot(this.snapshot);
+    if (parsed === null) {
+      return emptySnapshot();
+    }
+    return parsed;
+  }
+
   build() {
-    const data = parseSnapshot(this.snapshot);
     Column({ space: 0 }) {
       // 标题栏
       Row() {
@@ -53,8 +65,8 @@ struct FollowCard {
           .fontWeight(FontWeight.Medium)
           .maxLines(1)
         Blank()
-        if (data) {
-          Text(formatAge(data.updatedAt))
+        if (this.current().updatedAt > 0) {
+          Text(formatAge(this.current().updatedAt))
             .fontSize(10)
             .fontColor('#99FFFFFF')
         }
@@ -62,7 +74,7 @@ struct FollowCard {
       .width('100%')
       .padding({ left: 12, right: 12, top: 10, bottom: 4 })
 
-      if (!data || data.items.length === 0) {
+      if (this.current().items.length === 0) {
         // 空态
         Column() {
           Text('暂无关注')
@@ -75,7 +87,7 @@ struct FollowCard {
         .alignItems(HorizontalAlign.Center)
       } else {
         // 最多渲染 4 条（2×2 / 4×2 卡片尺寸下合适）
-        ForEach(data.items.slice(0, 4), (item: FollowItem) => {
+        ForEach(this.current().items.slice(0, 4), (item: FollowItem) => {
           Row({ space: 8 }) {
             // 头像 + 开播圆点
             Stack({ alignContent: Alignment.BottomEnd }) {

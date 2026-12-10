@@ -50,9 +50,21 @@ const PLAYBACK_PROFILE_STABLE: string = 'stable';
 const PLAYBACK_PROFILE_LOW_LATENCY_EXPERIMENTAL: string =
   'lowLatencyExperimental';
 // `preferredBufferDuration` and the media-source strategy overload are
-// available from the API 12 baseline. API 18-only catch-up fields remain
-// restricted to the stable profile below.
+// available from the API 12 baseline, which is this module's compile-time
+// contract. Newer fields are applied behind an explicit runtime API gate.
 const LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION: number = 12;
+// `showFirstFrameOnPrepare` exists from API 17.
+const SHOW_FIRST_FRAME_MIN_API_VERSION: number = 17;
+// `preferredBufferDurationForPlaying` exists from API 18.
+const PLAYING_WATERLINE_MIN_API_VERSION: number = 18;
+// Start/restart waterline used by the experimental profile, in seconds. Live
+// rooms need a low value; a value that is too high makes the player wait for
+// more data than a live endpoint ever hands over at once.
+const LOW_LATENCY_PLAYING_WATERLINE_SECONDS: number = 1;
+// Total buffer ceiling used by the experimental profile, in seconds. The
+// documented range is [5,20] (ceiling bytes = value x 1MB, default 20); 5 is
+// the floor and the tightest value still inside the contract.
+const LOW_LATENCY_BUFFER_CEILING_SECONDS: number = 5;
 
 const TAG = 'VideoPlayer'
 export class VideoPlayer {
@@ -189,10 +201,33 @@ export class VideoPlayer {
       // before the app's initialization timeout on slower live endpoints.
       return {};
     }
-    // Experimental low latency changes only the preferred buffer duration.
-    return {
-      preferredBufferDuration: 1,
+    // Experimental low latency. `preferredBufferDuration` is the total buffer
+    // ceiling (ceiling bytes = value x 1MB, documented range [5,20], default
+    // 20), NOT a startup waterline, so the previous value of 1 asked for a 1MB
+    // live buffer and starved the decoder into repeated rebuffering. Use the
+    // documented floor instead, and control latency with the real waterline
+    // field below.
+    let strategy: media.PlaybackStrategy = {
+      preferredBufferDuration: LOW_LATENCY_BUFFER_CEILING_SECONDS,
     };
+    // Two newer AVPlayer knobs do the heavy lifting for live rooms, but both
+    // are above this module's compatibleSdkVersion, so they are applied by
+    // version gate instead of unconditionally. Both are documented as:
+    // - showFirstFrameOnPrepare (API 17): render the first frame during
+    //   prepare, which is what closes the "audio already started while the
+    //   picture is still spinning" gap.
+    // - preferredBufferDurationForPlaying (API 18): the start/restart waterline
+    //   in seconds, i.e. how much has to accumulate before buffering ends.
+    //   Without it a live room keeps waiting on the system default waterline
+    //   and re-enters buffering repeatedly.
+    if (deviceInfo.sdkApiVersion >= SHOW_FIRST_FRAME_MIN_API_VERSION) {
+      strategy.showFirstFrameOnPrepare = true;
+    }
+    if (deviceInfo.sdkApiVersion >= PLAYING_WATERLINE_MIN_API_VERSION) {
+      strategy.preferredBufferDurationForPlaying =
+        LOW_LATENCY_PLAYING_WATERLINE_SECONDS;
+    }
+    return strategy;
   }
 
   private logPlaybackStrategy(
@@ -200,16 +235,24 @@ export class VideoPlayer {
     generation: number,
     usesConfiguredStrategy: boolean = true,
   ): void {
-    const preferredBuffer =
+    const configured =
       usesConfiguredStrategy &&
-        this.playbackProfile === PLAYBACK_PROFILE_LOW_LATENCY_EXPERIMENTAL ?
-      '1s' : 'system-default';
+        this.playbackProfile === PLAYBACK_PROFILE_LOW_LATENCY_EXPERIMENTAL;
+    const preferredBuffer = configured ?
+      `${LOW_LATENCY_BUFFER_CEILING_SECONDS}s` : 'system-default';
+    const playingWaterline = configured &&
+      deviceInfo.sdkApiVersion >= PLAYING_WATERLINE_MIN_API_VERSION ?
+      `${LOW_LATENCY_PLAYING_WATERLINE_SECONDS}s` : 'system-default';
+    const firstFrameOnPrepare = configured &&
+      deviceInfo.sdkApiVersion >= SHOW_FIRST_FRAME_MIN_API_VERSION ?
+      'on' : 'system-default';
     Log.i(TAG,
       `playback strategy ${result} generation=${generation} sdkApi=${deviceInfo.sdkApiVersion} ` +
       `profile=${this.playbackProfile} appGeneration=${this.appPlayerGeneration ?? 'none'} ` +
       `sourceKind=${this.sourceKind} ` +
       `preferredBuffer=${preferredBuffer} ` +
-      `playingWaterline=system-default smartCatchup=system-default`);
+      `playingWaterline=${playingWaterline} firstFrameOnPrepare=${firstFrameOnPrepare} ` +
+      `smartCatchup=system-default`);
   }
 
   private sendPlaybackProfile(status: string): void {
@@ -390,6 +433,7 @@ export class VideoPlayer {
         return;
       }
       Log.i(TAG, "bindState, on STATE_CHANGE, avplayerStatus=" + avplayerStatus);
+      this.sendNativeState(avplayerStatus);
       switch (avplayerStatus) {
         case AvplayerStatus.IDLE:
           this.resetProgress();
@@ -420,7 +464,15 @@ export class VideoPlayer {
           if (this.playerModel != null) {
             this.playerModel.playSpeed = PlayConstants.PLAY_SPEED;
           }
-          this.sendCompleted();
+          // With loop=true the native player restarts from the beginning on its own
+          // (the endOfStream docs: "AVPlayer seeks to the beginning and plays again"),
+          // so completion is not reported to Flutter. Reporting it would make the app
+          // side tear the player down and rebuild it in the background, and a player
+          // created in the background produces no audio — which shows up as "audio
+          // stops after going to the background".
+          if (!this.loop) {
+            this.sendCompleted();
+          }
           this.duration = PlayConstants.PLAYER_DURATION;
           if (!this.loop) {
             let globalVideoListObj = GlobalContext.getContext().getObject('globalVideoList');
@@ -489,10 +541,35 @@ export class VideoPlayer {
       // the progress watchdog remains responsible for detecting a real stall.
       if (this.shouldIgnorePreparedPlaybackError(err)) {
         Log.w(TAG, `ignore non-fatal native error code=${err.code} state=${this.avPlayer?.state ?? 'released'} generation=${this.playerGeneration}`);
+        this.sendIgnoredNativeError(err.code);
         return;
       }
       Log.e(TAG, `native error code=${err.code} state=${this.avPlayer?.state ?? 'released'} generation=${this.playerGeneration}`);
       this.sendError(err);
+    })
+
+    // Audio focus being taken away or force-paused is the only direct evidence for
+    // the "audio just disappeared" reports.
+    // Actual fields of InterruptEvent (SDK @ohos.multimedia.audio.d.ts:1790):
+    //   eventType   1=BEGIN interrupt started, 2=END interrupt ended
+    //   forceType   0=FORCE forced, 1=SHARE may mix
+    //   hintType    0=NONE 1=RESUME 2=PAUSE 3=STOP 4=DUCK 5=UNDUCK 6=MUTE 7=UNMUTE
+    // hintType is the value that explains why the audio went away, so all three are sent.
+    this.avPlayer.on(Events.AUDIO_INTERRUPT, (event: audio.InterruptEvent) => {
+      if (this.disposed || this.avPlayer !== boundPlayer) {
+        return;
+      }
+      this.sendAudioInterrupt(
+        Number(event.eventType), Number(event.forceType), Number(event.hintType));
+    })
+
+    // The stream ran out. When a live stream breaks, AVPlayer may report completed or
+    // error, or emit only endOfStream — until now there was no channel to see that.
+    this.avPlayer.on(Events.END_OF_STREAM, () => {
+      if (this.disposed || this.avPlayer !== boundPlayer) {
+        return;
+      }
+      this.sendEndOfStream();
     })
   }
 
@@ -547,6 +624,53 @@ export class VideoPlayer {
 
   restoreOutputSurface(): void {
     this.useOutputSurface(this.surfaceId);
+  }
+
+  /**
+   * Whether this player is still bound to the engine output surface and therefore
+   * needs the foreground recovery routine.
+   *
+   * Only the picture-in-picture path swaps the output to another surface; when that
+   * is the case the floating window owns the frames and touching the binding from
+   * the recovery path is exactly what would break it.
+   */
+  isBoundToEngineOutput(): boolean {
+    return !this.disposed && this.surfaceId.length > 0;
+  }
+
+  /**
+   * Re-bind the cached output surface, used when the app window regains focus.
+   *
+   * The texture surface id never changes for the life of a player, but the surface
+   * behind it can be torn down while the app is in the background. AVPlayer then keeps
+   * pushing frames into a surface nobody presents anymore: audio continues and the
+   * player still reports itself as playing, while the picture stays frozen on the
+   * loading spinner until the player is rebuilt. Re-assigning the same id makes
+   * AVPlayer resolve the current surface again.
+   *
+   * The AVPlayer contract only accepts an updated surfaceId in prepared / playing /
+   * paused / completed / stopped, and every failure is swallowed here: a focus change
+   * must never be able to break a player that is already rendering.
+   */
+  reattachOutputSurface(): boolean {
+    const player = this.avPlayer;
+    if (this.disposed || player === null || this.surfaceId.length === 0) {
+      return false;
+    }
+    const state = player.state;
+    if (state !== AvplayerStatus.PREPARED && state !== AvplayerStatus.PLAYING &&
+      state !== AvplayerStatus.PAUSED && state !== AvplayerStatus.COMPLETED &&
+      state !== AvplayerStatus.STOPPED) {
+      return false;
+    }
+    try {
+      player.surfaceId = this.surfaceId;
+      Log.i(TAG, `Re-attached output surface for player ${this.playerGeneration}`);
+      return true;
+    } catch (error) {
+      Log.w(TAG, `Failed to re-attach output surface: ${error}`);
+      return false;
+    }
   }
 
   seekTo(position: number) {
@@ -977,6 +1101,60 @@ export class VideoPlayer {
     details.set("prepared", this.prepared);
     details.set("firstFrameRendered", this.firstFrameRendered);
     this.eventSink?.error("videoError", `HarmonyOS AVPlayer error ${error.code}`, details);
+  }
+
+  /**
+   * Diagnostic channel: surface the native truth to Dart.
+   *
+   * Why it is needed: `isPlaying` on the Dart side is an optimistic flag written by
+   * the local `play()/pause()` calls. video_player only overwrites it with the native
+   * value when it receives an `isPlayingStateUpdate` event, and this plugin never
+   * sends one — so audio and video can both be dead while Dart still sees play=1, and
+   * any check based on Dart state will miss the problem.
+   * The events below are edge events (not once per second), so they need no
+   * hasDelegate gate.
+   */
+  sendNativeState(state: string): void {
+    let event: HashMap<string, Object> = new HashMap<string, Object>();
+    event.set("event", "nativeState");
+    event.set("textureId", this.textureEntry.getTextureId());
+    event.set("state", state);
+    event.set("appGeneration", this.playerGeneration);
+    event.set("prepared", this.prepared);
+    event.set("firstFrameRendered", this.firstFrameRendered);
+    this.eventSink?.success(event);
+  }
+
+  sendAudioInterrupt(
+    eventType: number, forceType: number, hintType: number): void {
+    let event: HashMap<string, Object> = new HashMap<string, Object>();
+    event.set("event", "audioInterrupt");
+    event.set("textureId", this.textureEntry.getTextureId());
+    event.set("eventType", eventType);
+    event.set("forceType", forceType);
+    event.set("hintType", hintType);
+    event.set("nativeState", this.avPlayer?.state ?? AvplayerStatus.RELEASED);
+    this.eventSink?.success(event);
+  }
+
+  sendEndOfStream(): void {
+    let event: HashMap<string, Object> = new HashMap<string, Object>();
+    event.set("event", "nativeEndOfStream");
+    event.set("textureId", this.textureEntry.getTextureId());
+    event.set("nativeState", this.avPlayer?.state ?? AvplayerStatus.RELEASED);
+    this.eventSink?.success(event);
+  }
+
+  /// Native errors classified as non-fatal are swallowed, but they still have to be
+  /// reported — otherwise a swallowed 801 / 5400102 that falls inside the window of
+  /// the current failure leaves nothing to look at.
+  sendIgnoredNativeError(code: number): void {
+    let event: HashMap<string, Object> = new HashMap<string, Object>();
+    event.set("event", "nativeIgnoredError");
+    event.set("textureId", this.textureEntry.getTextureId());
+    event.set("code", code);
+    event.set("nativeState", this.avPlayer?.state ?? AvplayerStatus.RELEASED);
+    this.eventSink?.success(event);
   }
 
   getIUri(): string {

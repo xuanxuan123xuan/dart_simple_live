@@ -64,22 +64,25 @@ void main() {
     expect(nativePlayer, contains('event.set("event", "firstFrame")'));
   });
 
-  test('OHOS build keeps API 12 compatibility and targets API 18', () {
+  test('OHOS build targets the API 26 (dot-notation) SDK line', () {
     final buildProfile = File(
       'ohos/build-profile.json5',
     ).readAsStringSync();
 
+    // v7 起抬到 API 26：点分制 "26.0.0"，且 compatible 与 target 一致。
     expect(
       buildProfile,
-      contains('"compatibleSdkVersion": "5.0.0(12)"'),
+      contains('"compatibleSdkVersion": "26.0.0"'),
     );
     expect(
       buildProfile,
-      contains('"targetSdkVersion": "5.1.0(18)"'),
+      contains('"targetSdkVersion": "26.0.0"'),
     );
   });
 
-  test('OHOS live buffering policy keeps stable defaults and low latency override', () {
+  test(
+      'OHOS live buffering policy keeps stable defaults and low latency override',
+      () {
     final nativePlayer = File(
       'third_party/video_player_ohos/ohos/src/main/ets/components/'
       'videoplayer/VideoPlayer.ets',
@@ -94,7 +97,8 @@ void main() {
     );
     expect(
       nativePlayer,
-      contains('deviceInfo.sdkApiVersion >= LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION'),
+      contains(
+          'deviceInfo.sdkApiVersion >= LOW_LATENCY_EXPERIMENTAL_MIN_API_VERSION'),
     );
     expect(
       policyBuilder,
@@ -103,9 +107,27 @@ void main() {
       ),
     );
     expect(policyBuilder, contains('return {};'));
-    expect(policyBuilder, contains('preferredBufferDuration:'));
-    expect(policyBuilder, contains('preferredBufferDuration: 1'));
-    expect(policyBuilder, isNot(contains('preferredBufferDurationForPlaying')));
+    // preferredBufferDuration 是「总缓冲上限」（值×1MB，官方范围 [5,20]，默认 20），
+    // 不是起播水线。旧值 1 等于只要 1MB 缓冲，会把直播饿成反复缓冲，故抬到下限 5。
+    expect(
+      policyBuilder,
+      contains('preferredBufferDuration: LOW_LATENCY_BUFFER_CEILING_SECONDS'),
+    );
+    expect(
+      nativePlayer,
+      contains('LOW_LATENCY_BUFFER_CEILING_SECONDS: number = 5'),
+    );
+    // 真正的起播水线走 API 18 的 preferredBufferDurationForPlaying，按版本闸下发。
+    expect(
+      policyBuilder,
+      contains('strategy.preferredBufferDurationForPlaying'),
+    );
+    expect(
+      nativePlayer,
+      contains(
+        'if (deviceInfo.sdkApiVersion >= PLAYING_WATERLINE_MIN_API_VERSION)',
+      ),
+    );
     expect(policyBuilder, isNot(contains('thresholdForAutoQuickPlay')));
 
     bool supportsLowLatency(int sdkApiVersion) => sdkApiVersion >= 12;
@@ -124,7 +146,8 @@ void main() {
     ).firstMatch(nativePlayer)!.group(0)!;
 
     expect(nativePlayer, contains('playbackStrategyGeneration: number = -1'));
-    expect(nativePlayer, contains('playbackStrategyTask: Promise<void> | null'));
+    expect(
+        nativePlayer, contains('playbackStrategyTask: Promise<void> | null'));
     expect(nativePlayer, contains('prepareGeneration: number = -1'));
     expect(
       nativePlayer,
@@ -136,7 +159,8 @@ void main() {
       contains('this.playbackStrategyGeneration === generation'),
     );
     expect(prepareCurrent, contains('this.prepareGeneration === generation'));
-    expect(prepareCurrent, contains('await this.applyPlaybackStrategyIfNeeded'));
+    expect(
+        prepareCurrent, contains('await this.applyPlaybackStrategyIfNeeded'));
     expect(
       prepareCurrent.indexOf('await this.applyPlaybackStrategyIfNeeded'),
       lessThan(prepareCurrent.indexOf('await player.prepare()')),
@@ -396,7 +420,8 @@ void main() {
       r'Events\.TIME_UPDATE, \(time: number\) => \{([\s\S]*?)\n    \}\);',
     ).firstMatch(nativePlayer)!.group(1)!;
 
-    expect(timeUpdate, contains('this.disposed || this.avPlayer !== boundPlayer'));
+    expect(
+        timeUpdate, contains('this.disposed || this.avPlayer !== boundPlayer'));
     expect(timeUpdate, contains('this.lastKnownTimeMs = time;'));
   });
 
@@ -683,11 +708,14 @@ void main() {
       2,
     );
     expect(
-      '_ohosReconnectConfirmationTimer?.cancel();'.allMatches(controller).length,
+      '_ohosReconnectConfirmationTimer?.cancel();'
+          .allMatches(controller)
+          .length,
       greaterThanOrEqualTo(3),
     );
     // 两处重开记账点都不再按平台跳过。
-    expect(controller, isNot(contains('recordedReason != null && !Utils.isOhos')));
+    expect(
+        controller, isNot(contains('recordedReason != null && !Utils.isOhos')));
     expect(
       controller,
       isNot(contains('!Utils.isOhos &&\n          automaticReconnectReason')),

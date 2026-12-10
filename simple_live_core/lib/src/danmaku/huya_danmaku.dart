@@ -51,6 +51,8 @@ class HuyaDanmaku implements LiveDanmaku {
   Function(String msg)? onClose;
   @override
   Function()? onReady;
+  @override
+  Function(String msg)? onNotice;
   String serverUrl = "wss://cdnws.api.huya.com";
 
   WebScoketUtils? webScoketUtils;
