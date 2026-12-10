@@ -1590,8 +1590,8 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     return result;
   }
 
-  Map? _roomFromRoomData(Map roomData) {
-    final data = roomData["data"];
+  Map? _roomFromRoomData(Map? roomData) {
+    final data = roomData?["data"];
     if (data is! Map) {
       return null;
     }
