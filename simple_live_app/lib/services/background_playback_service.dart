@@ -6,6 +6,15 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:video_player/video_player.dart';
 
+/// Listening is an explicit audio-only intent, so it must keep playing even
+/// when background playback for ordinary video is disabled.
+bool shouldEnableBackgroundPlayback({
+  required bool listening,
+  required bool allowBackgroundPlayback,
+}) {
+  return listening || allowBackgroundPlayback;
+}
+
 class BackgroundPlaybackService {
   BackgroundPlaybackService._()
       : _channel = const MethodChannel('simple_live/background_playback'),
@@ -32,6 +41,7 @@ class BackgroundPlaybackService {
   final bool Function() _isOhos;
 
   bool _running = false;
+  bool _ohosListening = false;
   VideoPlayerController? _ohosController;
   Future<void> _transition = Future<void>.value();
 
@@ -50,14 +60,31 @@ class BackgroundPlaybackService {
     }
   }
 
-  Future<void> syncOhosEnabled(bool enabled) async {
+  Future<void> syncOhosPlayback({
+    required bool playing,
+    required bool listening,
+    required bool allowBackgroundPlayback,
+  }) async {
     if (!_isOhos()) return;
-    final controller = _ohosController;
-    if (enabled && controller?.value.isPlaying == true) {
+    _ohosListening = listening;
+    final enabled = shouldEnableBackgroundPlayback(
+      listening: listening,
+      allowBackgroundPlayback: allowBackgroundPlayback,
+    );
+    if (playing && enabled) {
       await start();
-    } else if (!enabled) {
+    } else {
       await stop();
     }
+  }
+
+  Future<void> syncOhosEnabled(bool enabled) {
+    if (!_isOhos()) return Future<void>.value();
+    return syncOhosPlayback(
+      playing: _ohosController?.value.isPlaying == true,
+      listening: _ohosListening,
+      allowBackgroundPlayback: enabled,
+    );
   }
 
   Future<void> _handleNativeControl(MethodCall call) async {
@@ -123,6 +150,7 @@ class BackgroundPlaybackService {
       // task whose successful start reply was lost during engine shutdown.
       await _channel.invokeMethod('release');
       _running = false;
+      _ohosListening = false;
     });
   }
 

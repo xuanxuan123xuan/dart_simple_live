@@ -128,7 +128,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsSwitch(
                     title: "允许后台继续播放",
-                    subtitle: "移动端仍可能被系统省电策略关闭，返回前台时会尽量自动恢复",
+                    subtitle: "听直播始终支持后台与息屏播放；视频播放按此开关，仍可能受系统省电策略限制",
                     value: controller.allowBackgroundPlayback.value,
                     onChanged: (e) {
                       controller.setAllowBackgroundPlayback(e);

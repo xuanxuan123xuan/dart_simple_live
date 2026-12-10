@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/services/background_playback_service.dart';
+import 'package:video_player/video_player.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -13,6 +14,66 @@ void main() {
 
   tearDown(() {
     messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  test('listening enables background playback independently of video setting',
+      () {
+    expect(
+      shouldEnableBackgroundPlayback(
+        listening: true,
+        allowBackgroundPlayback: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldEnableBackgroundPlayback(
+        listening: false,
+        allowBackgroundPlayback: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldEnableBackgroundPlayback(
+        listening: false,
+        allowBackgroundPlayback: true,
+      ),
+      isTrue,
+    );
+  });
+
+  test('video background setting cannot stop an active listening session',
+      () async {
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    final service = BackgroundPlaybackService.test(channel: channel);
+    final controller = VideoPlayerController.networkUrl(
+      Uri.parse('https://example.test/live.m3u8'),
+    );
+    addTearDown(controller.dispose);
+    controller.value = controller.value.copyWith(
+      isInitialized: true,
+      isPlaying: true,
+    );
+    service.attachOhosController(controller);
+
+    await service.syncOhosPlayback(
+      playing: true,
+      listening: true,
+      allowBackgroundPlayback: false,
+    );
+    await service.syncOhosEnabled(false);
+    expect(calls, ['start']);
+
+    await service.syncOhosPlayback(
+      playing: true,
+      listening: false,
+      allowBackgroundPlayback: false,
+    );
+    expect(calls, ['start', 'stop']);
+    service.detachOhosController(controller);
   });
 
   test('serializes stop behind an in-flight start', () async {

@@ -193,6 +193,9 @@ mixin PlayerMixin {
           listeningMode.value = _listeningSession!.listening;
           listeningModeChanging.value = _listeningSession!.changing;
           _setKeepScreenAwake(_ohosListeningPlayer?.isPlaying ?? false);
+          if (Utils.isOhos) {
+            unawaited(_syncOhosBackgroundPlayback(ohosPlaying.value));
+          }
           onListeningModeChanged();
         },
       );
@@ -1020,13 +1023,13 @@ mixin PlayerMixin {
     }
   }
 
-  Future<void> _syncOhosBackgroundPlayback(bool playing) async {
-    if (playing &&
-        AppSettingsController.instance.allowBackgroundPlayback.value) {
-      await BackgroundPlaybackService.instance.start();
-    } else {
-      await BackgroundPlaybackService.instance.stop();
-    }
+  Future<void> _syncOhosBackgroundPlayback(bool playing) {
+    return BackgroundPlaybackService.instance.syncOhosPlayback(
+      playing: playing,
+      listening: listeningMode.value,
+      allowBackgroundPlayback:
+          AppSettingsController.instance.allowBackgroundPlayback.value,
+    );
   }
 
   Future<void> toggleOhosPlayback() async {
@@ -3756,11 +3759,14 @@ class PlayerController extends BaseController
     if (!Platform.isAndroid) {
       return;
     }
-    if (playing &&
-        AppSettingsController.instance.allowBackgroundPlayback.value) {
+    final enabled = shouldEnableBackgroundPlayback(
+      listening: listeningMode.value,
+      allowBackgroundPlayback:
+          AppSettingsController.instance.allowBackgroundPlayback.value,
+    );
+    if (playing && enabled) {
       await BackgroundPlaybackService.instance.start();
-    } else if (!playing ||
-        !AppSettingsController.instance.allowBackgroundPlayback.value) {
+    } else {
       await BackgroundPlaybackService.instance.stop();
     }
   }

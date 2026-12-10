@@ -1184,8 +1184,11 @@ class LiveRoomController extends PlayerController
   /// 应用是否处于后台
   var isBackground = false;
 
-  bool get _allowBackgroundPlayback =>
-      AppSettingsController.instance.allowBackgroundPlayback.value;
+  bool get _allowBackgroundPlayback => shouldEnableBackgroundPlayback(
+        listening: listeningMode.value,
+        allowBackgroundPlayback:
+            AppSettingsController.instance.allowBackgroundPlayback.value,
+      );
 
   /// 直播间加载是否失败
   var loadError = false.obs;
