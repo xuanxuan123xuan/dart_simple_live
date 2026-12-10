@@ -57,6 +57,13 @@ bool isAndroidExternalPlayerWindow({
   return !inPip && (inMultiWindow || isFreeform);
 }
 
+bool shouldContinueLivePlaybackInBackground({
+  required bool allowBackgroundPlayback,
+  required bool listeningMode,
+}) {
+  return allowBackgroundPlayback || listeningMode;
+}
+
 bool shouldUseAndroidPhoneOrientationPolicy({
   required double displayWidth,
   required double displayHeight,
@@ -148,6 +155,12 @@ mixin PlayerMixin {
   bool get videoPresentationEnabled =>
       !listeningMode.value && !listeningModeChanging.value;
 
+  bool get backgroundPlaybackAllowed => shouldContinueLivePlaybackInBackground(
+        allowBackgroundPlayback:
+            AppSettingsController.instance.allowBackgroundPlayback.value,
+        listeningMode: listeningMode.value,
+      );
+
   bool get lifecycleClosing => false;
 
   /// Waits for the previous single-room owner and for the native video output
@@ -209,17 +222,25 @@ mixin PlayerMixin {
 
   Future<void> prepareListeningPlayback() async {}
 
+  Future<void> setListeningVideoEnabled(bool enabled) =>
+      videoController.setVideoEnabled(enabled);
+
+  Future<void> syncBackgroundPlaybackForCurrentState() async {}
+
   void onListeningModeChanged() {}
 
   LiveListeningSession get _listening => _listeningSession ??=
       LiveListeningSession(
-        writeVideoEnabled: (enabled) => videoController.setVideoEnabled(enabled),
+        writeVideoEnabled: setListeningVideoEnabled,
         canChange: () => listeningPlaybackAvailable && !listeningRecordingBusy,
         prepareToListen: prepareListeningPlayback,
         onChanged: () {
           listeningMode.value = _listeningSession!.listening;
           listeningModeChanging.value = _listeningSession!.changing;
-          _setKeepScreenAwake(player.state.playing);
+          _setKeepScreenAwake(_playerInitialized && player.state.playing);
+          if (!listeningModeChanging.value) {
+            unawaited(syncBackgroundPlaybackForCurrentState());
+          }
           onListeningModeChanged();
         },
       );
@@ -3353,6 +3374,7 @@ class PlayerController extends BaseController
   StreamSubscription? _logSubscription;
   StreamSubscription? _playingSubscription;
   StreamSubscription<bool>? _bufferingSubscription;
+  Worker? _backgroundPlaybackSettingWorker;
   Timer? _iosVideoOutputSyncTimer;
   Worker? _iosOriginalQualityPowerSavingWorker;
   IosVideoOutputSize? _iosVideoOutputSize;
@@ -3631,6 +3653,12 @@ class PlayerController extends BaseController
   }
 
   void initStream() {
+    if (Platform.isAndroid || Platform.isIOS) {
+      _backgroundPlaybackSettingWorker = ever<bool>(
+        AppSettingsController.instance.allowBackgroundPlayback,
+        (_) => unawaited(syncBackgroundPlaybackForCurrentState()),
+      );
+    }
     if (Platform.isIOS) {
       _iosOriginalQualityPowerSavingWorker = ever<bool>(
         AppSettingsController.instance.iosOriginalQualityPowerSaving,
@@ -3846,6 +3874,8 @@ class PlayerController extends BaseController
     _ohosPipSubscription?.cancel();
     _playingSubscription?.cancel();
     _bufferingSubscription?.cancel();
+    _backgroundPlaybackSettingWorker?.dispose();
+    _backgroundPlaybackSettingWorker = null;
     _networkHintTimer?.cancel();
     _surfaceHealthCheckTimer?.cancel();
     _playbackStallWatchdogTimer?.cancel();
@@ -4349,17 +4379,23 @@ class PlayerController extends BaseController
     unawaited(stopBackgroundPlaybackService());
   }
 
+  @override
+  Future<void> syncBackgroundPlaybackForCurrentState() async {
+    if (_playerClosing || (!Platform.isAndroid && !Platform.isIOS)) {
+      return;
+    }
+    await _syncBackgroundPlaybackService(player.state.playing);
+  }
+
   Future<void> _syncBackgroundPlaybackService(bool playing) async {
     if (!Platform.isAndroid && !Platform.isIOS) {
       return;
     }
-    if (playing &&
-        AppSettingsController.instance.allowBackgroundPlayback.value) {
+    if (playing && backgroundPlaybackAllowed) {
       await BackgroundPlaybackService.instance.start();
       await BackgroundPlaybackService.instance
           .updatePlaybackState(playing: true);
-    } else if (!playing ||
-        !AppSettingsController.instance.allowBackgroundPlayback.value) {
+    } else {
       await BackgroundPlaybackService.instance.stop();
     }
   }

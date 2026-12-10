@@ -38,6 +38,7 @@ class BackgroundPlaybackService {
   Future<void> Function(String control)? _androidControlHandler;
 
   bool _running = false;
+  Map<String, Object?>? _metadata;
   VideoPlayerController? _ohosController;
   Future<void> _transition = Future<void>.value();
 
@@ -93,6 +94,10 @@ class BackgroundPlaybackService {
       if (_running) return;
       await _channel.invokeMethod('start');
       _running = true;
+      final metadata = _metadata;
+      if (metadata != null && !_isOhos()) {
+        await _channel.invokeMethod('updateMetadata', metadata);
+      }
     });
   }
 
@@ -105,18 +110,22 @@ class BackgroundPlaybackService {
     required String album,
     String? artwork,
   }) async {
-    if (!_isOhos()) return;
+    if (!_isSupported()) return;
+    final metadata = <String, Object?>{
+      'assetId': assetId,
+      'siteId': siteId,
+      'roomId': roomId,
+      'title': title,
+      'artist': artist,
+      'album': album,
+      if (artwork != null && artwork.trim().isNotEmpty)
+        'artwork': artwork.trim(),
+    };
+    _metadata = metadata;
+    if (!_isOhos() && !_running) return;
     return _enqueue(() async {
-      await _channel.invokeMethod('updateMetadata', {
-        'assetId': assetId,
-        'siteId': siteId,
-        'roomId': roomId,
-        'title': title,
-        'artist': artist,
-        'album': album,
-        if (artwork != null && artwork.trim().isNotEmpty)
-          'artwork': artwork.trim(),
-      });
+      if (!_isOhos() && !_running) return;
+      await _channel.invokeMethod('updateMetadata', metadata);
     });
   }
 

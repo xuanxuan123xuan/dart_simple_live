@@ -1007,8 +1007,7 @@ class LiveRoomController extends PlayerController
   /// 应用是否处于后台
   var isBackground = false;
 
-  bool get _allowBackgroundPlayback =>
-      AppSettingsController.instance.allowBackgroundPlayback.value;
+  bool get _allowBackgroundPlayback => backgroundPlaybackAllowed;
 
   /// 直播间加载是否失败
   var loadError = false.obs;
@@ -5278,7 +5277,7 @@ class LiveRoomController extends PlayerController
                 Obx(
                   () => SettingsSwitch(
                     title: "后台播放",
-                    subtitle: "移动端仍可能被系统省电策略关闭",
+                    subtitle: "听直播支持后台及息屏；普通视频按此开关执行",
                     value: settings.allowBackgroundPlayback.value,
                     onChanged: settings.setAllowBackgroundPlayback,
                   ),

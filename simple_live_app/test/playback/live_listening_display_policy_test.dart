@@ -23,10 +23,76 @@ class _Display implements PlaybackDisplayGateway {
   Future<void> setImmersiveSystemUi(bool immersive) async {}
 }
 
+class _ListeningSyncPlayer with PlayerMixin {
+  final videoWrites = <bool>[];
+  int backgroundSyncs = 0;
+
+  @override
+  bool get listeningPlaybackAvailable => true;
+
+  @override
+  Future<void> setListeningVideoEnabled(bool enabled) async {
+    videoWrites.add(enabled);
+  }
+
+  @override
+  Future<void> syncBackgroundPlaybackForCurrentState() async {
+    backgroundSyncs++;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() async => Get.reset());
+
+  test('listening enables background playback independently of video setting',
+      () {
+    expect(
+      shouldContinueLivePlaybackInBackground(
+        allowBackgroundPlayback: false,
+        listeningMode: false,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldContinueLivePlaybackInBackground(
+        allowBackgroundPlayback: false,
+        listeningMode: true,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldContinueLivePlaybackInBackground(
+        allowBackgroundPlayback: true,
+        listeningMode: false,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldContinueLivePlaybackInBackground(
+        allowBackgroundPlayback: true,
+        listeningMode: true,
+      ),
+      isTrue,
+    );
+  });
+
+  test('completed listening transitions synchronize background playback',
+      () async {
+    final room = _ListeningSyncPlayer();
+    addTearDown(room.closeListeningSession);
+
+    await room.toggleListeningMode();
+    expect(room.listeningMode.value, isTrue);
+    expect(room.videoWrites, [false]);
+    expect(room.backgroundSyncs, 1);
+
+    await room.toggleListeningMode();
+    expect(room.listeningMode.value, isFalse);
+    expect(room.videoWrites, [false, true]);
+    expect(room.backgroundSyncs, 2);
+  });
 
   test('playing events cannot keep the screen awake while listening or switching',
       () async {

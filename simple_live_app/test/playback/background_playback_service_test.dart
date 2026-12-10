@@ -83,10 +83,10 @@ void main() {
     });
   });
 
-  test('does not send OHOS metadata on other platforms', () async {
-    var callCount = 0;
+  test('caches mobile metadata until the playback service starts', () async {
+    final calls = <MethodCall>[];
     messenger.setMockMethodCallHandler(channel, (call) async {
-      callCount++;
+      calls.add(call);
       return null;
     });
     final service = BackgroundPlaybackService.test(
@@ -95,14 +95,60 @@ void main() {
     );
 
     await service.updateMetadata(
-      assetId: 'room',
+      assetId: 'douyin:old',
+      siteId: 'douyin',
+      roomId: 'old',
+      title: '旧标题',
+      artist: '旧主播',
+      album: '抖音',
+    );
+    await service.updateMetadata(
+      assetId: 'douyin:123',
       siteId: 'douyin',
       roomId: '123',
-      title: 'title',
-      artist: 'artist',
-      album: 'site',
+      title: '直播标题',
+      artist: '主播',
+      album: '抖音',
+    );
+    expect(calls, isEmpty);
+
+    await service.start();
+
+    expect(calls.map((call) => call.method), ['start', 'updateMetadata']);
+    expect(calls.last.arguments, {
+      'assetId': 'douyin:123',
+      'siteId': 'douyin',
+      'roomId': '123',
+      'title': '直播标题',
+      'artist': '主播',
+      'album': '抖音',
+    });
+  });
+
+  test('updates mobile metadata while the playback service is running',
+      () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    final service = BackgroundPlaybackService.test(
+      channel: channel,
+      ohos: false,
+    );
+    await service.start();
+    calls.clear();
+
+    await service.updateMetadata(
+      assetId: 'douyin:123',
+      siteId: 'douyin',
+      roomId: '123',
+      title: '直播标题',
+      artist: '主播',
+      album: '抖音',
     );
 
-    expect(callCount, 0);
+    expect(calls.map((call) => call.method), ['updateMetadata']);
+    await service.stop();
   });
 }

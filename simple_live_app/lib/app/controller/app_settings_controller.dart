@@ -1233,8 +1233,6 @@ class AppSettingsController extends GetxController {
         .setValue(LocalStorageService.kPlayerAutoPause, !e);
     if (Platform.operatingSystem == 'ohos') {
       BackgroundPlaybackService.instance.syncOhosEnabled(e);
-    } else if (!e) {
-      BackgroundPlaybackService.instance.stop();
     }
   }
 

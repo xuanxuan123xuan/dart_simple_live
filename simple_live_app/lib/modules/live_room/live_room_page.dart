@@ -1234,25 +1234,29 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           child: ColoredBox(color: Colors.black),
         ),
         Obx(
-          () => PlayerViewGate(
-            ready: controller.playerViewReady.value,
-            waitingBuilder: (_) => const SizedBox.expand(),
-            readyBuilder: (_) => Video(
-              key: controller.globalPlayerKey,
-              controller: controller.videoController,
-              pauseUponEnteringBackgroundMode:
-                  !AppSettingsController.instance.allowBackgroundPlayback.value,
-              resumeUponEnteringForegroundMode:
-                  !AppSettingsController.instance.allowBackgroundPlayback.value,
-              controls: (state) {
-                return playerControls(state, controller);
-              },
-              aspectRatio: aspectRatio,
-              fit: boxFit,
-              // 自己实现
-              wakelock: false,
-            ),
-          ),
+          () {
+            final pauseUponEnteringBackgroundMode =
+                !controller.backgroundPlaybackAllowed;
+            return PlayerViewGate(
+              ready: controller.playerViewReady.value,
+              waitingBuilder: (_) => const SizedBox.expand(),
+              readyBuilder: (_) => Video(
+                key: controller.globalPlayerKey,
+                controller: controller.videoController,
+                pauseUponEnteringBackgroundMode:
+                    pauseUponEnteringBackgroundMode,
+                resumeUponEnteringForegroundMode:
+                    pauseUponEnteringBackgroundMode,
+                controls: (state) {
+                  return playerControls(state, controller);
+                },
+                aspectRatio: aspectRatio,
+                fit: boxFit,
+                // 自己实现
+                wakelock: false,
+              ),
+            );
+          },
         ),
         Obx(
           () => Visibility(
