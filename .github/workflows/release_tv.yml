@@ -340,7 +340,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $appExe -PathType Leaf)) {
             throw "Windows TV app executable was not created: $appExe"
           }
-          $appVersion = (Get-Item -LiteralPath $appExe).VersionInfo.ProductVersion
+          $appVersion = (Get-Item -LiteralPath $appExe).VersionInfo.ProductVersion.Trim()
           if ($appVersion -ne $expectedVersion) {
             throw "Windows TV app version mismatch: expected $expectedVersion, actual $appVersion"
           }
@@ -351,7 +351,8 @@ jobs:
           $target = Join-Path $out ("simple-live-tv-{0}-windows.exe" -f $env:TV_VERSION)
           Copy-Item -LiteralPath $files[0].FullName -Destination $target -Force
           $file = Get-Item -LiteralPath $target
-          $installerVersion = $file.VersionInfo.ProductVersion
+          # Inno Setup pads this version resource with trailing spaces.
+          $installerVersion = $file.VersionInfo.ProductVersion.Trim()
           if ($installerVersion -ne $expectedVersion) {
             throw "Windows TV installer version mismatch: expected $expectedVersion, actual $installerVersion"
           }
