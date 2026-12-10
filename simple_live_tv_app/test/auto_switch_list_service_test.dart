@@ -1,6 +1,10 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive/hive.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/models/auto_switch_item.dart';
+import 'package:simple_live_tv_app/models/db/history.dart';
 import 'package:simple_live_tv_app/services/auto_switch_list_service.dart';
 
 void main() {
@@ -12,6 +16,38 @@ void main() {
         face: '',
         liveStatus: status,
       );
+
+  test('history import appends rooms in order and preserves existing entries',
+      () async {
+    final directory = await Directory.systemTemp.createTemp('tv-playlist-');
+    Hive.init(directory.path);
+    Hive.registerAdapter(AutoSwitchItemAdapter());
+    addTearDown(() async {
+      await Hive.close();
+      await directory.delete(recursive: true);
+    });
+    final service = AutoSwitchListService();
+    service.box = await Hive.openBox<AutoSwitchItem>('playlist');
+    final existing = item('site_one', 2);
+    await service.addItems([existing]);
+    final histories = [
+      for (final room in ['three', 'one', 'two', 'three'])
+        History(
+          id: 'site_$room',
+          siteId: 'site',
+          roomId: room,
+          userName: 'Host $room',
+          face: 'avatar-$room',
+          updateTime: DateTime(2026),
+        ),
+    ];
+    await service.addItems(histories.map(AutoSwitchItem.fromHistory));
+    expect(service.items.map((entry) => entry.id),
+        ['site_one', 'site_three', 'site_two']);
+    expect(service.items.first.liveStatus, 2);
+    expect(service.box.get('site_three')!.face, 'avatar-three');
+    expect(service.box.get('site_two')!.sortOrder, 2);
+  });
 
   test('playlist status cache is one minute', () {
     expect(

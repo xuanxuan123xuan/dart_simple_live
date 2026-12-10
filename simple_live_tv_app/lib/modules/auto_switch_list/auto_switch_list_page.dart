@@ -41,6 +41,13 @@ class AutoSwitchListPage extends StatelessWidget {
               AppStyle.hGap16,
               HighlightButton(
                 focusNode: AppFocusNode(),
+                iconData: Icons.history,
+                text: '从观看记录导入',
+                onTap: () => _selectHistory(context, service),
+              ),
+              AppStyle.hGap16,
+              HighlightButton(
+                focusNode: AppFocusNode(),
                 iconData: Icons.refresh,
                 text: '刷新状态',
                 onTap: service.refreshStatuses,
@@ -52,7 +59,7 @@ class AutoSwitchListPage extends StatelessWidget {
           Expanded(
             child: Obx(
               () => service.items.isEmpty
-                  ? const Center(child: Text('轮播列表为空，请先加入关注主播'))
+                  ? const Center(child: Text('轮播列表为空，可从关注或观看记录加入直播间'))
                   : ListView.builder(
                       padding: AppStyle.edgeInsetsH48,
                       itemCount: service.items.length,
@@ -88,32 +95,70 @@ Future<void> _selectFollows(
     );
     return;
   }
-  final selected = service.items.map((item) => item.id).toSet();
+  await _selectRooms(
+    context,
+    service,
+    title: '选择要加入轮播列表的关注',
+    rooms: follows.map(AutoSwitchItem.fromFollow).toList(),
+    selected: service.items.map((item) => item.id).toSet(),
+  );
+}
+
+Future<void> _selectHistory(
+  BuildContext context,
+  AutoSwitchListService service,
+) async {
+  final histories = DBService.instance.getHistores();
+  final seen = service.items.map((item) => item.id).toSet();
+  final rooms = [
+    for (final history in histories)
+      if (history.siteId.isNotEmpty &&
+          history.roomId.isNotEmpty &&
+          seen.add(history.id))
+        AutoSwitchItem.fromHistory(history),
+  ];
+  if (rooms.isEmpty) {
+    final message = histories.isEmpty ? '暂无观看记录' : '没有可加入的观看记录';
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+    return;
+  }
+  await _selectRooms(context, service,
+      title: '从观看记录导入', rooms: rooms, selected: {});
+}
+
+Future<void> _selectRooms(
+  BuildContext context,
+  AutoSwitchListService service, {
+  required String title,
+  required List<AutoSwitchItem> rooms,
+  required Set<String> selected,
+}) async {
   final result = await showDialog<Set<String>>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: const Text('选择要加入轮播列表的关注'),
+        title: Text(title),
         content: SizedBox(
           width: 720,
           height: 520,
           child: ListView.builder(
-            itemCount: follows.length,
+            itemCount: rooms.length,
             itemBuilder: (context, index) {
-              final follow = follows[index];
+              final room = rooms[index];
               return CheckboxListTile(
                 autofocus: index == 0,
-                value: selected.contains(follow.id),
+                value: selected.contains(room.id),
                 title: Text(
-                  follow.userName.isEmpty ? follow.roomId : follow.userName,
+                  room.userName.isEmpty ? room.roomId : room.userName,
                 ),
-                subtitle: Text('${follow.siteId} · ${follow.roomId}'),
+                subtitle: Text('${room.siteId} · ${room.roomId}'),
                 onChanged: (checked) {
                   setState(() {
                     if (checked == true) {
-                      selected.add(follow.id);
+                      selected.add(room.id);
                     } else {
-                      selected.remove(follow.id);
+                      selected.remove(room.id);
                     }
                   });
                 },
@@ -124,18 +169,24 @@ Future<void> _selectFollows(
         actions: [
           TextButton(
             onPressed: () => setState(() {
-              selected
-                ..clear()
-                ..addAll(follows.map((follow) => follow.id));
+              if (rooms.every((room) => selected.contains(room.id))) {
+                selected.clear();
+              } else {
+                selected.addAll(rooms.map((room) => room.id));
+              }
             }),
-            child: const Text('全选'),
+            child: Text(rooms.every((room) => selected.contains(room.id))
+                ? '取消全选'
+                : '全选'),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('取消'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(context).pop(selected),
+            onPressed: selected.isEmpty
+                ? null
+                : () => Navigator.of(context).pop(selected),
             child: const Text('加入'),
           ),
         ],
@@ -143,9 +194,7 @@ Future<void> _selectFollows(
     ),
   );
   if (result == null) return;
-  await service.addFollows(
-    follows.where((follow) => result.contains(follow.id)),
-  );
+  await service.addItems(rooms.where((room) => result.contains(room.id)));
 }
 
 class _AutoSwitchItemTile extends StatelessWidget {

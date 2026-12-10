@@ -45,26 +45,8 @@ class AutoSwitchListService extends GetxService {
     await addFollows([follow]);
   }
 
-  Future<void> addFollows(Iterable<FollowUser> follows) async {
-    final existing = items.map((item) => item.id).toSet();
-    final pending = <String, AutoSwitchItem>{};
-    var sortOrder = items.length;
-    for (final follow in follows) {
-      if (!existing.add(follow.id)) continue;
-      pending[follow.id] = AutoSwitchItem(
-        id: follow.id,
-        siteId: follow.siteId,
-        roomId: follow.roomId,
-        userName: follow.userName,
-        face: follow.face,
-        roomCover: follow.roomCover,
-        sortOrder: sortOrder++,
-      );
-    }
-    if (pending.isEmpty) return;
-    await box.putAll(pending);
-    _mutationGeneration++;
-    _reload();
+  Future<void> addFollows(Iterable<FollowUser> follows) {
+    return addItems(follows.map(AutoSwitchItem.fromFollow));
   }
 
   Future<void> addItems(Iterable<AutoSwitchItem> values) async {
