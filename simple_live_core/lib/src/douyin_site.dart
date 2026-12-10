@@ -1604,19 +1604,37 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     required LiveRoomDetail detail,
   }) async {
     final stopwatch = Stopwatch()..start();
-    List<LivePlayQuality> qualities = [];
+    final byStream = <(String?, String?), LivePlayQuality>{};
+    void addQuality(Map quality, String? flv, String? hls) {
+      final urls = [
+        if (flv != null && flv.isNotEmpty) flv,
+        if (hls != null && hls.isNotEmpty) hls,
+      ];
+      if (urls.isEmpty) return;
+      final streams = (_qualityStreamKey(flv), _qualityStreamKey(hls));
+      final level = quality["level"] as int;
+      // A higher label can be an alias for the same lower-quality stream.
+      final existing = byStream[streams];
+      if (existing == null || level < existing.sort) {
+        byStream[streams] = LivePlayQuality(
+          quality: quality["name"],
+          sort: level,
+          data: urls,
+        );
+      }
+    }
 
     try {
       var liveCoreData = detail.data["live_core_sdk_data"];
 
       if (liveCoreData == null) {
-        return qualities;
+        return [];
       }
 
       var pullData = liveCoreData["pull_data"];
 
       if (pullData == null) {
-        return qualities;
+        return [];
       }
 
       var options = pullData["options"];
@@ -1634,51 +1652,28 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
             .toList();
         for (var quality in qulityList) {
           int level = quality["level"];
-          List<String> urls = [];
-          var flvIndex = flvList.length - level;
-          if (flvIndex >= 0 && flvIndex < flvList.length) {
-            urls.add(flvList[flvIndex]);
-          }
-          var hlsIndex = hlsList.length - level;
-          if (hlsIndex >= 0 && hlsIndex < hlsList.length) {
-            urls.add(hlsList[hlsIndex]);
-          }
-          var qualityItem = LivePlayQuality(
-            quality: quality["name"],
-            sort: level,
-            data: urls,
+          final flvIndex = flvList.length - level;
+          final hlsIndex = hlsList.length - level;
+          addQuality(
+            quality,
+            flvIndex >= 0 && flvIndex < flvList.length
+                ? flvList[flvIndex]
+                : null,
+            hlsIndex >= 0 && hlsIndex < hlsList.length
+                ? hlsList[hlsIndex]
+                : null,
           );
-          if (urls.isNotEmpty) {
-            qualities.add(qualityItem);
-          }
         }
       } else {
         var qualityData = json.decode(streamData)["data"] as Map;
 
         for (var quality in qulityList) {
-          List<String> urls = [];
-
-          var flvUrl =
-              qualityData[quality["sdk_key"]]?["main"]?["flv"]?.toString();
-
-          if (flvUrl != null && flvUrl.isNotEmpty) {
-            urls.add(flvUrl);
-          }
-          var hlsUrl =
-              qualityData[quality["sdk_key"]]?["main"]?["hls"]?.toString();
-
-          if (hlsUrl != null && hlsUrl.isNotEmpty) {
-            urls.add(hlsUrl);
-          }
-
-          var qualityItem = LivePlayQuality(
-            quality: quality["name"],
-            sort: quality["level"],
-            data: urls,
+          final main = qualityData[quality["sdk_key"]]?["main"];
+          addQuality(
+            quality,
+            main?["flv"]?.toString(),
+            main?["hls"]?.toString(),
           );
-          if (urls.isNotEmpty) {
-            qualities.add(qualityItem);
-          }
         }
       }
     } catch (e, stackTrace) {
@@ -1688,10 +1683,8 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       CoreLog.error(e);
       CoreLog.error(stackTrace);
     }
-    // var qualityData = json.decode(
-    //     detail.data["live_core_sdk_data"]["pull_data"]["stream_data"])["data"];
-
-    qualities.sort((a, b) => b.sort.compareTo(a.sort));
+    final qualities = byStream.values.toList()
+      ..sort((a, b) => b.sort.compareTo(a.sort));
     _logDebug("获取到的画质列表: ${qualities.map((q) => q.quality).toList()}");
     _logElapsed("getPlayQualites(${detail.roomId})", stopwatch);
     return qualities;
@@ -1707,6 +1700,17 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     final result = LivePlayUrl(urls: List<String>.from(quality.data));
     _logElapsed("getPlayUrls(${detail.roomId}, ${quality.quality})", stopwatch);
     return result;
+  }
+
+  static String? _qualityStreamKey(String? url) {
+    if (url == null || url.isEmpty) return null;
+    try {
+      final id = Uri.tryParse(url)?.queryParameters['unique_id'];
+      if (id != null && id.isNotEmpty) return 'id:$id';
+    } on FormatException {
+      // Some CDN URLs contain malformed percent escapes.
+    }
+    return 'url:$url';
   }
 
   @override
