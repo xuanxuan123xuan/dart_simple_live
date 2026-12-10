@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -9,6 +10,7 @@ import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/app/tv_menu_key_gesture.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/models/db/follow_user.dart';
 import 'package:simple_live_tv_app/modules/follow_user/tv_follow_grid_layout.dart';
@@ -34,6 +36,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, AppFocusNode> _focusNodes = <String, AppFocusNode>{};
   final AppFocusNode _pageFocusNode = AppFocusNode();
+  final _menuKeyGesture = TvMenuKeyGesture(
+    onShortPress: () => unawaited(FollowUserService.instance.refreshAllStatus()),
+  );
   final AppFocusNode _backFocusNode = AppFocusNode();
   final AppFocusNode _searchFocusNode = AppFocusNode();
   final AppFocusNode _displayFocusNode = AppFocusNode();
@@ -58,6 +63,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
   @override
   void dispose() {
     FollowUserService.instance.onFollowPageExited();
+    _menuKeyGesture.dispose();
     _scrollController.dispose();
     _pageFocusNode.dispose();
     _backFocusNode.dispose();
@@ -298,6 +304,10 @@ class _FollowUserPageState extends State<FollowUserPage> {
   }
 
   KeyEventResult _handleShortcutKey(FocusNode node, KeyEvent event) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final result = _menuKeyGesture.handle(event);
+      if (result != KeyEventResult.ignored) return result;
+    }
     if (event is! KeyDownEvent ||
         !FollowUserService.instance.paginationEnabled.value) {
       return KeyEventResult.ignored;
@@ -323,6 +333,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
       child: Focus(
         autofocus: true,
         focusNode: _pageFocusNode,
+        onFocusChange: (focused) {
+          if (!focused) _menuKeyGesture.cancel();
+        },
         onKeyEvent: _handleShortcutKey,
         child: Column(
           children: [
