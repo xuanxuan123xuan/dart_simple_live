@@ -17,12 +17,8 @@ class DAVClient {
       user: webDAVUser,
       password: webDAVPassword,
     );
-    client.setHeaders(
-      {
-        'accept-charset': 'utf-8',
-        'Content-Type': 'text/xml',
-      },
-    );
+    // A global Content-Type can invalidate redirected, signed downloads.
+    client.setHeaders({'accept-charset': 'utf-8'});
     client.setConnectTimeout(15000);
     client.setSendTimeout(60000);
     client.setReceiveTimeout(60000);
