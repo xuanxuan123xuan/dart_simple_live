@@ -280,6 +280,22 @@ jobs:
           Write-Host "Git core.longpaths=$((git config --global --get core.longpaths))"
           Write-Host "PUB_CACHE=$env:PUB_CACHE"
 
+      - name: 安装 Flutter SDK 解压工具
+        shell: pwsh
+        run: |
+          $unzip = Get-Command unzip -ErrorAction SilentlyContinue
+          if (-not $unzip) {
+            choco install unzip --yes --no-progress
+            if ($LASTEXITCODE -ne 0) {
+              throw "Failed to install unzip for Flutter SDK setup."
+            }
+            $unzip = Get-Command unzip -ErrorAction SilentlyContinue
+          }
+          if (-not $unzip) {
+            throw "unzip is unavailable for Flutter SDK setup."
+          }
+          "unzip=$($unzip.Source)"
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.TV_FLUTTER_VERSION }}
