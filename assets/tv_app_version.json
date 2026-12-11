@@ -1,7 +1,7 @@
 {
-  "version": "26.4.5",
-  "version_num": 26405,
-  "version_desc": "小红书热门支持连接电脑或手机共享设备浏览\n关注页可按直播状态和平台筛选\n关注列表优先显示直播中并按名称排序\n设置页增加自动换台与弹幕提示\n底部导航栏上移焦点直接回到内容首行\n设置选择器统一显示标题和当前值\n多屏平台选择器标注搜索平台或房间平台\n删除操作统一全屏确认并默认聚焦取消\n快手房间限流时提示更准确\n关注卡片遵循直播封面显示偏好\n虎牙封面链接加载更稳定\n哔哩哔哩扫码登录跨重定向更可靠\nApple TV 遥控器确认面板支持返回键取消\n多屏播放画面比例设置生效\n小红书设备连接支持局域网地址和连接码\n快手限流时复用近期流减少播放失败",
-  "download_url": "https://github.com/xuanxuan123xuan/dart_simple_live/releases/tag/tv_v26.4.5-dev",
+  "version": "26.4.6",
+  "version_num": 26406,
+  "version_desc": "Android TV 关注页支持菜单键短按刷新\n轮播列表支持从观看记录导入直播间\n抖音直播画质列表合并重复档位\n缓冲检测更稳定，减少误判为卡顿\n虎牙直播优先选择更稳定的视频线路\n低延迟直播卡顿后可自动恢复播放\n修复虎牙直播有弹幕但画面无法播放\n修复虎牙直播弹幕在播放中掉线\n修复抖音直播详情数据缺失时解析失败\n修复网络同步下载文件失败\nAndroid TV 适配遥控器菜单键刷新操作\nApple TV 持续缓冲时自动降低画质\nApple TV 优化虎牙直播线路切换\nApple TV 提升低延迟直播卡顿恢复能力",
+  "download_url": "https://github.com/xuanxuan123xuan/dart_simple_live/releases/tag/tv_v26.4.6-dev",
   "prerelease": false
 }
