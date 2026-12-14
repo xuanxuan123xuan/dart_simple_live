@@ -44,8 +44,10 @@ MpvLiveLatencyPlaybackRole resolveMultiRoomLiveLatencyRole({
 bool shouldSuspendMultiRoomPlaybackForFocus({
   required String roomKey,
   required String? focusedRoomKey,
+  bool suspendedForBackground = false,
 }) {
-  return focusedRoomKey != null && roomKey != focusedRoomKey;
+  return suspendedForBackground ||
+      (focusedRoomKey != null && roomKey != focusedRoomKey);
 }
 
 class MultiRoomController extends GetxController with WidgetsBindingObserver {
@@ -252,6 +254,8 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
     );
   }
 
+  final _dropMonitor = MultiRoomFrameDropMonitor();
+
   void _startAdaptiveQualityTimer() {
     _adaptiveQualityTimer = Timer.periodic(
       const Duration(seconds: 5),
@@ -314,6 +318,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
     final playerController = Get.put(
       MultiRoomPlayerController(
         item,
+        roomCount: () => rooms.length,
         onPlayerOpened: _onPlayerOpened,
         initialVolume: _pendingVolumes.remove(item.key),
         initialShowDanmaku: _pendingDanmaku.remove(item.key),
@@ -322,6 +327,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
         initialPaused: allPaused.value,
         initialPlaybackSuspendedForFocus:
             shouldSuspendMultiRoomPlaybackForFocus(
+          suspendedForBackground: PlatformUtils.isOhos && !_appActive,
           roomKey: item.key,
           focusedRoomKey: focusedRoomKey.value,
         ),
@@ -331,7 +337,10 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
       ),
       tag: tag,
     );
-    if (AppSettingsController.instance.multiRoomSingleAudio.value &&
+    if (PlatformUtils.isOhos && rooms.firstOrNull?.key == item.key &&
+        !rooms.any((room) => _existingPlayerFor(room)?.muted.value == false)) {
+      unawaited(playerController.setMuted(false));
+    } else if (AppSettingsController.instance.multiRoomSingleAudio.value &&
         rooms.any((room) {
           if (room.key == item.key) return false;
           final existing = _existingPlayerFor(room);
@@ -373,6 +382,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
       unawaited(
         controller.setFocusSuspended(
           shouldSuspendMultiRoomPlaybackForFocus(
+            suspendedForBackground: PlatformUtils.isOhos && !_appActive,
             roomKey: room.key,
             focusedRoomKey: focusKey,
           ),
@@ -595,6 +605,8 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
       final focusKey = focusedRoomKey.value;
       final roomSnapshot = rooms.toList();
       final samples = <MultiRoomPlaybackTelemetry>[];
+      _dropMonitor.retain(roomSnapshot.map((room) => room.key).toSet());
+      var droppingFrames = false;
       for (var i = 0; i < roomSnapshot.length; i += 1) {
         if (_closing || isClosed || !_appActive) return;
         final room = roomSnapshot[i];
@@ -606,14 +618,17 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
           isFocused: room.key == focusKey,
           isChatTarget: room.key == chatKey,
         );
+        if (PlatformUtils.isOhos) {
+          final drops = await player.readOhosDroppedFrames();
+          if (_dropMonitor.sample(sample, drops)) droppingFrames = true;
+        }
         samples.add(sample);
         _logLiveLatencyTelemetry(room, player, sample);
       }
       if (_closing || isClosed || !_appActive) return;
       if (!AppSettingsController.instance.multiRoomAdaptiveQuality.value ||
-          // 自动调节只在主次布局（有主画面保护概念）下生效；
-          // 普通布局所有格子等大，不自动降级，避免干扰用户观看。
-          !isMainSubLayoutActive) {
+          // 鸿蒙网格同样共享硬解资源，其他平台保持原有主次布局策略。
+          (!PlatformUtils.isOhos && !isMainSubLayoutActive)) {
         return;
       }
       final bandwidthBudgetMbps = PlatformUtils.isMobileApp ? 24.0 : 48.0;
@@ -622,6 +637,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
         rooms: samples,
         logicalProcessorCount: Platform.numberOfProcessors,
         memoryEmergency: MemoryPressureMonitor.instance.isDegraded,
+        droppingFrames: droppingFrames,
         rssBytes: ProcessInfo.currentRss.toDouble(),
         rssBudgetBytes: 1.2 * 1024 * 1024 * 1024,
         bandwidthBudgetBytesPerSecond: bandwidthBudgetMbps * 1000 * 1000 / 8,
@@ -712,6 +728,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       if (_closing || isClosed) return;
       _appActive = true;
+      if (PlatformUtils.isOhos) _syncFocusedPlaybackState();
       _recordLiveLinkHealthEventForAll(
         LiveLinkEventType.appForegrounded,
       );
@@ -728,6 +745,7 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       _appActive = false;
+      if (PlatformUtils.isOhos) _syncFocusedPlaybackState();
       _recordLiveLinkHealthEventForAll(
         LiveLinkEventType.appBackgrounded,
       );

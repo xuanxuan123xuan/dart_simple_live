@@ -6,7 +6,7 @@ import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
+import 'multi_room_backend.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/log.dart';
@@ -178,6 +178,7 @@ class MultiRoomPlayerController extends GetxController {
   MultiRoomPlayerController(
     this.item, {
     this.onPlayerOpened,
+    this.roomCount,
     double? initialVolume,
     bool? initialShowDanmaku,
     int? initialQualityIndex,
@@ -214,20 +215,33 @@ class MultiRoomPlayerController extends GetxController {
     _playbackSuspendedForFocus = initialPlaybackSuspendedForFocus;
   }
 
-  late final Player player = Player(
-    configuration: PlayerConfiguration(
-      title: item.userName,
-      logLevel: AppSettingsController.instance.logEnable.value
-          ? MPVLogLevel.info
-          // Audio underruns are emitted by libmpv at warning level. Keep this
-          // structured health event available without enabling verbose logs.
-          : MPVLogLevel.warn,
-    ),
-  );
-  late final VideoController videoController = VideoController(
-    player,
-    configuration: MpvOptionsService.videoControllerConfiguration(),
-  );
+  final int Function()? roomCount;
+  late final MultiRoomBackend player = PlatformUtils.isOhos
+      ? OhosMpvBackend(
+          preview: configuration.preferLowestQuality,
+          cancelled: () => _operationCancelled || _routeTransitionClosed,
+          onBuffering: _onBufferingChanged,
+          onFailure: _onOhosFailure,
+        )
+      : MediaKitBackend(Player(
+          configuration: PlayerConfiguration(
+          title: item.userName,
+          logLevel: AppSettingsController.instance.logEnable.value
+              ? MPVLogLevel.info
+              : MPVLogLevel.warn,
+        )));
+
+  Future<int?> readOhosDroppedFrames() async =>
+      int.tryParse(await player.property('frame-drop-count') ?? '');
+
+  void _onOhosFailure(String error) {
+    if (_operationCancelled || _routeTransitionClosed) return;
+    if (!configuration.enableAutomaticRecovery || paused.value) {
+      errorText.value = error;
+      return;
+    }
+    unawaited(_handleStreamError(error));
+  }
 
   final detail = Rx<LiveRoomDetail?>(null);
   final loading = true.obs;
@@ -354,33 +368,14 @@ class MultiRoomPlayerController extends GetxController {
   int? _restoreQualityIndex;
   int? _restoreLineIndex;
 
-  Future<void> _writeLiveLatencyChaseSpeed(double speed) async {
-    final platform = player.platform;
-    if (platform is! NativePlayer) {
-      return;
-    }
-    final dynamic native = platform;
-    await native.setProperty('speed', speed.toStringAsFixed(3));
-  }
+  Future<void> _writeLiveLatencyChaseSpeed(double speed) =>
+      player.writeSpeed(speed);
 
   Future<double?> _readLiveLatencyChaseSpeed() async {
-    final platform = player.platform;
-    if (platform is! NativePlayer) {
-      return null;
-    }
-    try {
-      final dynamic native = platform;
-      final dynamic value = await native.getProperty('speed');
-      final speed = value is num
-          ? value.toDouble()
-          : double.tryParse(value?.toString() ?? '');
-      return speed != null && speed.isFinite && speed > 0 ? speed : null;
-    } catch (_) {
-      return null;
-    }
+    final speed = double.tryParse(await player.property('speed') ?? '');
+    return speed != null && speed.isFinite && speed > 0 ? speed : null;
   }
 
-  /// 当前格子的可选清晰度列表。
   List<LivePlayQuality> get qualities => _qualities;
 
   /// 当前清晰度索引。
@@ -423,6 +418,13 @@ class MultiRoomPlayerController extends GetxController {
   void onInit() {
     super.onInit();
     _tileControls.showTemporarily();
+    if (player is MediaKitBackend) {
+      _bindMediaKit((player as MediaKitBackend).media);
+    }
+    unawaited(load());
+  }
+
+  void _bindMediaKit(Player player) {
     unawaited(MpvOptionsService.applyToPlayer(player));
     // 流错误自动重试（对齐单直播间行为）。
     if (configuration.enableAutomaticRecovery) {
@@ -456,7 +458,6 @@ class MultiRoomPlayerController extends GetxController {
         );
       });
     }
-    unawaited(load());
   }
 
   /// Limits this player's iOS texture to the preview render box in physical
@@ -481,8 +482,10 @@ class MultiRoomPlayerController extends GetxController {
     final maxHeight = _iosVideoOutputMaxPhysicalHeight;
     if (maxWidth == null || maxHeight == null) return;
 
-    var sourceWidth = params?.dw ?? params?.w ?? player.state.width;
-    var sourceHeight = params?.dh ?? params?.h ?? player.state.height;
+    final backend = player as MediaKitBackend;
+    final media = backend.media;
+    var sourceWidth = params?.dw ?? params?.w ?? media.state.width;
+    var sourceHeight = params?.dh ?? params?.h ?? media.state.height;
     final rotate = params?.rotate ?? 0;
     if (rotate % 180 != 0) {
       final originalWidth = sourceWidth;
@@ -497,7 +500,8 @@ class MultiRoomPlayerController extends GetxController {
       maxPhysicalHeight: maxHeight,
     );
     if (target == null || target == _iosVideoOutputSize) return;
-    await videoController.setSize(width: target.width, height: target.height);
+    await backend.videoController
+        .setSize(width: target.width, height: target.height);
     _iosVideoOutputSize = target;
   }
 
@@ -692,8 +696,6 @@ class MultiRoomPlayerController extends GetxController {
       // turn an overdue health deadline into a zero-delay spin loop.
       _nextHealthTelemetryDueAt = sampledAt.add(_healthTelemetryInterval);
     }
-    final platform = player.platform;
-    if (platform is! NativePlayer) return;
     final properties = <String>[
       mpvDemuxerCacheDurationProperty,
       if (includeHealthTelemetry) ...[
@@ -707,8 +709,7 @@ class MultiRoomPlayerController extends GetxController {
       ],
     ];
     final values = await Future.wait([
-      for (final property in properties)
-        _readNativeProperty(platform, property),
+      for (final property in properties) player.property(property),
     ]);
     final raw = <String, String?>{
       for (var index = 0; index < properties.length; index += 1)
@@ -725,7 +726,7 @@ class MultiRoomPlayerController extends GetxController {
     if (_isLiveLatencyChaseEligible) {
       await _liveLatencyChaser.observe(
         cacheDurationSeconds: native.demuxerCacheDurationSeconds,
-        isBuffering: _isBuffering || !player.state.playing,
+        isBuffering: _isBuffering || !player.playing,
         sampledAt: sampledAt,
         generation: chaseGeneration,
       );
@@ -743,7 +744,7 @@ class MultiRoomPlayerController extends GetxController {
       videoBitrate: raw[health_telemetry.mpvVideoBitrateProperty],
       audioBitrate: raw[health_telemetry.mpvAudioBitrateProperty],
     );
-    final state = player.state;
+    final state = player;
     final speed = double.tryParse(
           raw[health_telemetry.mpvSpeedProperty]?.trim() ?? '',
         ) ??
@@ -855,32 +856,9 @@ class MultiRoomPlayerController extends GetxController {
         current.source != generation.source) {
       return false;
     }
-    final playlist = player.state.playlist;
-    if (playlist.medias.isEmpty ||
-        playlist.index < 0 ||
-        playlist.index >= playlist.medias.length) {
-      return false;
-    }
-    final dynamic media = playlist.medias[playlist.index];
-    final source = canonicalizeLivePlaybackSource(
-      media.uri?.toString() ?? '',
-    );
-    return source == generation.source;
-  }
-
-  Future<String?> _readNativeProperty(
-    NativePlayer nativePlayer,
-    String property,
-  ) async {
-    try {
-      // NativePlayer's web stub intentionally omits getProperty. The runtime
-      // type check above plus a dynamic call keeps web compilation safe.
-      final dynamic native = nativePlayer;
-      final dynamic value = await native.getProperty(property);
-      return value is String ? value : value?.toString();
-    } catch (_) {
-      return null;
-    }
+    final source = player.source;
+    return source != null &&
+        canonicalizeLivePlaybackSource(source) == generation.source;
   }
 
   /// 流错误自动重试：最多 3 次，每次重开当前线路。
@@ -888,7 +866,30 @@ class MultiRoomPlayerController extends GetxController {
     return _enqueue(() => _handleStreamErrorInternal(error));
   }
 
+  Future<bool> _retryLowerQuality() async {
+    final room = detail.value;
+    if (room == null ||
+        _operationCancelled ||
+        _qualityIndex < 0 ||
+        _qualityIndex + 1 >= _qualities.length) return false;
+    await player.stop();
+    _qualityIndex++;
+    await _loadPlayUrls(room);
+    await _openCurrentUrl();
+    return true;
+  }
+
   Future<void> _handleStreamErrorInternal(String error) async {
+    if (PlatformUtils.isOhos && error == '鸿蒙解码资源不足') {
+      try {
+        if (await _retryLowerQuality()) return;
+      } catch (e) {
+        Log.w('多开降画质失败 $e');
+      }
+      await player.stop();
+      errorText.value = error;
+      return;
+    }
     final now = DateTime.now();
     if (_lastStreamErrorTime != null &&
         now.difference(_lastStreamErrorTime!) < const Duration(seconds: 2)) {
@@ -986,7 +987,11 @@ class MultiRoomPlayerController extends GetxController {
       if (_operationCancelled) return;
       await _loadPlayUrls(roomDetail);
       if (_operationCancelled) return;
-      await _openCurrentUrl();
+      try {
+        await _openCurrentUrl();
+      } catch (_) {
+        if (!PlatformUtils.isOhos || !await _retryLowerQuality()) rethrow;
+      }
       if (_operationCancelled) return;
       if (configuration.enableDanmaku) {
         unawaited(_startDanmaku(roomDetail));
@@ -1008,6 +1013,21 @@ class MultiRoomPlayerController extends GetxController {
     _qualities = await item.site.liveSite.getPlayQualites(detail: roomDetail);
     if (_qualities.isEmpty) {
       throw Exception("无法读取播放清晰度");
+    }
+    if (PlatformUtils.isOhos &&
+        (configuration.preferLowestQuality ||
+            (_restoreQualityIndex == null &&
+                AppSettingsController
+                    .instance.multiRoomAdaptiveQuality.value))) {
+      _restoreQualityIndex = null;
+      _qualityIndex = ohosInitialQuality(
+        _qualities.map((q) => q.quality).toList(),
+        preview: configuration.preferLowestQuality,
+        rooms: roomCount?.call() ?? 2,
+      );
+      qualityInfo.value = _qualities[_qualityIndex].quality;
+      _userQualityIndex = _qualityIndex;
+      return;
     }
     if (configuration.preferLowestQuality) {
       _restoreQualityIndex = null;
@@ -1098,11 +1118,15 @@ class MultiRoomPlayerController extends GetxController {
         ? _liveLinkHealth.prepareSource(source: url)
         : null;
     final protocol = classifyLiveStreamProtocol(url);
-    await MpvOptionsService.applyLiveLatencyOptions(player, protocol);
+    if (player is MediaKitBackend) {
+      await MpvOptionsService.applyLiveLatencyOptions(
+          (player as MediaKitBackend).media, protocol);
+    }
     if (_operationCancelled || _routeTransitionClosed) return;
     _playbackDesired = true;
     await player.open(
-      Media(url, httpHeaders: _playHeaders),
+      url,
+      _playHeaders,
       play: playbackDesired,
     );
     if (_operationCancelled || _routeTransitionClosed) return;
@@ -1208,11 +1232,11 @@ class MultiRoomPlayerController extends GetxController {
   Future<bool> waitUntilActuallyPlaying(Duration timeout) async {
     if (!shouldRecoverPlayback) return true;
 
-    final initialPosition = player.state.position;
+    final initialPosition = player.position;
     StreamSubscription<Duration>? subscription;
     final completer = Completer<bool>();
     try {
-      subscription = player.stream.position.listen(
+      subscription = player.positions.listen(
         (position) {
           if (!shouldRecoverPlayback && !completer.isCompleted) {
             completer.complete(true);
@@ -1311,10 +1335,11 @@ class MultiRoomPlayerController extends GetxController {
     final requestedQuality = _qualities[index].quality;
     return _enqueue(() async {
       if (_qualities.isEmpty) return;
-      final matchingIndex =
-          _qualities.indexWhere((quality) => quality.quality == requestedQuality);
-      final nextIndex =
-          matchingIndex >= 0 ? matchingIndex : index.clamp(0, _qualities.length - 1);
+      final matchingIndex = _qualities
+          .indexWhere((quality) => quality.quality == requestedQuality);
+      final nextIndex = matchingIndex >= 0
+          ? matchingIndex
+          : index.clamp(0, _qualities.length - 1);
       if (nextIndex == _qualityIndex && qualityInfo.value == requestedQuality) {
         return;
       }
@@ -1684,11 +1709,26 @@ class MultiRoomPlayerController extends GetxController {
   Future<void> releasePlayer() => closeForRouteTransition();
 
   /// Compatibility entrypoint used by the live-room preview coordinator.
-  Future<void> disposePreviewPlayer() => releasePlayer();
+  Future<void> disposePreviewPlayer() async {
+    // A canceled preview may still be resolving the room over the network.
+    // Detach immediately. Late results are rejected by _operationCancelled.
+    if (PlatformUtils.isOhos && configuration.preferLowestQuality) {
+      _routeTransitionClosed = true;
+      _playbackDesired = false;
+      await player.dispose();
+      _playerDisposed = true;
+      return;
+    }
+    await releasePlayer();
+  }
 
   @override
   void onClose() {
     _disposed = true;
+    if (PlatformUtils.isOhos && !_playerDisposed) {
+      _playerDisposed = true;
+      unawaited(player.dispose());
+    }
     _playbackDesired = false;
     _activeLiveProtocol = null;
     _liveLatencyControlToken += 1;

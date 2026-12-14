@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
 
@@ -186,14 +185,7 @@ class ObxPreviewPlayer extends StatelessWidget {
         return Stack(
           fit: StackFit.expand,
           children: [
-            Video(
-              controller: controller.videoController,
-              controls: NoVideoControls,
-              fit: BoxFit.contain,
-              wakelock: false,
-              pauseUponEnteringBackgroundMode: true,
-              resumeUponEnteringForegroundMode: false,
-            ),
+            controller.player.video(preview: true),
             if (controller.loading.value)
               const Center(
                 child: CircularProgressIndicator(strokeWidth: 2),

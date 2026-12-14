@@ -18,17 +18,12 @@ class PlatformUtils {
   /// 时直播间才启用横向分栏布局，也只有这种尺寸才放得下并排的多个播放器。
   static const double multiRoomMinShortestSide = 600;
 
-  /// 当前设备无法多开同屏时的提示文案；可以多开时返回 null。
-  ///
-  /// 这里是多开门禁的唯一判定入口，[supportsInlineMultiRoom] 与各处提示都由它派生，
-  /// 避免"能不能开"和"为什么不能开"两套逻辑走偏。
+  static bool supportsMultiRoomSize(double shortestSide) =>
+      shortestSide >= multiRoomMinShortestSide;
+
+  /// 仅限制移动端同屏网格，直播间内的长按预览不受窗口大小限制。
   static String? get inlineMultiRoomUnavailableReason {
-    // 多开完全基于 media_kit，而鸿蒙上 media_kit 不初始化（见 `main.dart`），
-    // 播放走 video_player_ohos，因此鸿蒙暂不支持多开。
-    if (isOhos) {
-      return "鸿蒙版暂不支持多开同屏";
-    }
-    if (isMobileApp && _shortestSide < multiRoomMinShortestSide) {
+    if (isMobileApp && !supportsMultiRoomSize(_shortestSide)) {
       return "屏幕太小，多开同屏需要平板或桌面端";
     }
     return null;
@@ -45,13 +40,10 @@ class PlatformUtils {
   ///
   /// 通过 `MediaQuery` 读取尺寸，分屏 / 悬浮窗改变窗口大小时会触发重建。
   static bool supportsInlineMultiRoomOf(BuildContext context) {
-    if (isOhos) {
-      return false;
-    }
     if (!isMobileApp) {
       return true;
     }
-    return MediaQuery.sizeOf(context).shortestSide >= multiRoomMinShortestSide;
+    return supportsMultiRoomSize(MediaQuery.sizeOf(context).shortestSide);
   }
 
   /// 当前窗口的逻辑短边。取不到时返回 0（按不支持处理）。

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
@@ -1010,11 +1009,9 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: Video(
+              child: controller.player.video(
                 key: ValueKey('multi-room-video-${controller.item.key}'),
-                controller: controller.videoController,
-                controls: NoVideoControls,
-                fit: BoxFit.contain,
+                preview: false,
               ),
             ),
             // 弹幕铺在画面区域上。行数按格子高度自适应，格子太矮时会自动隐藏。

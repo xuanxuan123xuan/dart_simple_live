@@ -111,6 +111,26 @@ class MultiRoomPlaybackTelemetry {
   }
 }
 
+/// Converts cumulative mpv frame-drop counters to rates over comparable
+/// samples. Pauses, counter resets and source changes start a new baseline.
+class MultiRoomFrameDropMonitor {
+  final _last = <String, (DateTime, DateTime?, int)>{};
+
+  void retain(Set<String> keys) =>
+      _last.removeWhere((key, _) => !keys.contains(key));
+
+  bool sample(MultiRoomPlaybackTelemetry room, int? drops) {
+    final previous = _last.remove(room.roomKey);
+    if (room.paused || drops == null || drops < 0) return false;
+    _last[room.roomKey] = (room.sampledAt, room.lastOpenedAt, drops);
+    if (previous == null || previous.$2 != room.lastOpenedAt) return false;
+    final seconds = room.sampledAt.difference(previous.$1).inMilliseconds / 1000;
+    if (seconds <= 0) return false;
+    final expected = (room.framesPerSecond ?? 30) * seconds;
+    return drops - previous.$3 >= math.max(3, expected * 0.1);
+  }
+}
+
 enum MultiRoomQualityActionType { degrade, restore }
 
 class MultiRoomQualityAction {
@@ -185,6 +205,7 @@ class MultiRoomAdaptiveQualityController {
     required List<MultiRoomPlaybackTelemetry> rooms,
     required int logicalProcessorCount,
     bool memoryEmergency = false,
+    bool droppingFrames = false,
     double? rssBytes,
     double? rssBudgetBytes,
     double? bandwidthBudgetBytesPerSecond,
@@ -219,7 +240,10 @@ class MultiRoomAdaptiveQualityController {
         rssBytes != null && rssBudgetBytes != null && rssBudgetBytes > 0
             ? rssBytes / rssBudgetBytes * 100
             : 0.0;
-    final decodePressure = _decodePressure(active, logicalProcessorCount);
+    final decodePressure = math.max(
+      droppingFrames ? 60.0 : 0.0,
+      _decodePressure(active, logicalProcessorCount),
+    );
     final pressure = memoryEmergency
         ? 100.0
         : math.max(
