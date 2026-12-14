@@ -58,6 +58,7 @@ void main() {
     expect(calls.single.arguments, {
       'name': 'vid',
       'value': 'no',
+      'playerId': -1,
       'generation': -1,
     });
   });

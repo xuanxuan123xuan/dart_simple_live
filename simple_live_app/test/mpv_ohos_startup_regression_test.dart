@@ -220,7 +220,7 @@ void main() {
     final asyncCommand = _section(
       source,
       'void ExecuteAsyncCommand',
-      '\nvoid CompleteAsyncCommand',
+      'static void CompleteAsyncCommand',
     );
     expect(commandPromise, contains('ExecuteAsyncCommand'));
     expect(commandPromise, contains('napi_queue_async_work'));
