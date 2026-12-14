@@ -166,6 +166,47 @@ void main() {
     expect(calls.last.arguments['playerId'], 42);
   });
 
+  testWidgets('secondary decoders limit automatic software fallback',
+      (tester) async {
+    var next = 40;
+    messenger.setMockMethodCallHandler(method, (call) async {
+      calls.add(call);
+      if (call.method == 'create') {
+        next++;
+        return {'playerId': next, 'textureId': next, 'generation': next};
+      }
+      return null;
+    });
+    final failures = <String>[];
+    Future<MpvOhosVideoController> fallback() async {
+      final tile = MpvOhosVideoController(
+        url: 'https://example.com/tile',
+        role: MpvOhosRole.tile,
+        initialVolume: 0,
+      )..onFatal = failures.add;
+      await tile.mpvCreate();
+      await tile.mpvLoad(url: tile.dataSource);
+      await emit('event', 'file-loaded', playerId: next, generation: next);
+      await tester.pump();
+      for (var i = 0; i < 2; i++) {
+        await emit('property', 'hwdec-current',
+            playerId: next, generation: next, value: 'no');
+        await tester.pump();
+      }
+      return tile;
+    }
+
+    final first = await fallback();
+    expect(failures, isEmpty);
+    final second = await fallback();
+    expect(failures, ['鸿蒙解码资源不足']);
+    await first.dispose();
+    final third = await fallback();
+    expect(failures, hasLength(1));
+    await second.dispose();
+    await third.dispose();
+  });
+
   testWidgets('recording readiness follows only the active stream',
       (tester) async {
     final controller = await open();

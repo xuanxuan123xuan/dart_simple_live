@@ -97,6 +97,9 @@ class MpvOhosVideoController extends VideoPlayerController {
   // EventChannel owns a single platform message handler. All instances must
   // subscribe to the same broadcast stream, including during rapid switching.
   static final Stream<dynamic> _sharedEvents = _events.receiveBroadcastStream();
+  // Allow a single automatic software fallback across secondary streams.
+  // A user's explicit software preference and the main player stay independent.
+  static int? _softwareFallbackPlayer;
   final MpvOhosRole role;
   final double initialVolume;
   int _playerId = -1;
@@ -440,12 +443,27 @@ class MpvOhosVideoController extends VideoPlayerController {
         MpvOhosHwdecMode.fromCurrentValue(hwdec) ?? MpvOhosHwdecMode.direct;
   }
 
+  void _releaseSoftwareFallback() {
+    if (_softwareFallbackPlayer == _playerId) _softwareFallbackPlayer = null;
+  }
+
   Future<void> _applyDecoderActions(List<MpvOhosDecoderAction> actions) {
     _decoderTransition = _decoderTransition.then((_) async {
       for (final action in actions) {
         if (_mpvDisposed) return;
         switch (action.type) {
           case MpvOhosDecoderActionType.setHwdec:
+            if (role != MpvOhosRole.main &&
+                action.mode == MpvOhosHwdecMode.software &&
+                _decoderPolicy.preferredHwdec) {
+              if (_softwareFallbackPlayer != null &&
+                  _softwareFallbackPlayer != _playerId) {
+                await pause();
+                if (!_mpvDisposed) onFatal?.call('鸿蒙解码资源不足');
+                return;
+              }
+              _softwareFallbackPlayer = _playerId;
+            }
             await _setProperty('hwdec', action.mpvValue!);
             break;
           case MpvOhosDecoderActionType.armConfirmation:
@@ -459,6 +477,9 @@ class MpvOhosVideoController extends VideoPlayerController {
             _hwdecConfirmationTimer?.cancel();
             break;
           case MpvOhosDecoderActionType.hardwareActive:
+            _releaseSoftwareFallback();
+            Log.i('[mpv-ctrl] hardware decoder=${action.mpvValue}');
+            break;
           case MpvOhosDecoderActionType.softwareResolved:
             Log.i(
                 '[mpv-ctrl] decoder=${action.mpvValue} reason=${action.reason}');
@@ -661,6 +682,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     } else if (kind == 'event' && name == 'end-file') {
       _setFileLoaded(false);
       _hwdecConfirmationTimer?.cancel();
+      _releaseSoftwareFallback();
       _decoderPolicy.reset();
       _revealFallbackTimer?.cancel();
       _clearCache();
@@ -1110,6 +1132,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     Log.d('[mpv-ctrl] dispose gen=$_generation');
     _clearCache();
     _mpvDisposed = true;
+    _releaseSoftwareFallback();
     onFileLoadedChanged = null;
     _hwdecConfirmationTimer?.cancel();
     _decoderPolicy.reset();
