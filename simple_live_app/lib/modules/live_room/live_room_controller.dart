@@ -1009,10 +1009,10 @@ class LiveRoomController extends PlayerController
     if (listeningMode.value || listeningModeChanging.value) {
       return '录制前请先恢复视频输出';
     }
+    if (!controller.fileLoaded) return '等待当前直播线路加载完成';
     final capabilities = _recordingCapabilities;
     if (capabilities == null) return '正在检测 Native 录制能力';
     if (!capabilities.supported) return capabilities.reason;
-    if (!controller.fileLoaded) return '等待当前直播线路加载完成';
     return null;
   }
 
@@ -1067,40 +1067,59 @@ class LiveRoomController extends PlayerController
 
   @override
   void attachOhosVideoController(VideoPlayerController controller) {
+    final previous = ohosVideoController;
+    if (previous is MpvOhosVideoController) previous.onFileLoadedChanged = null;
     super.attachOhosVideoController(controller);
+    if (controller is MpvOhosVideoController) {
+      controller.onFileLoadedChanged = _refreshRecordingCapabilities;
+    }
+    _refreshRecordingCapabilities();
+  }
+
+  void _refreshRecordingCapabilities() {
+    if (_roomDisposed) return;
+    final controller = ohosVideoController;
     _recordingCapabilities = null;
     recordingCapabilitiesRevision.value++;
     recordingCoordinator.notifyListeners();
-    if (controller is MpvOhosVideoController) {
+    if (controller is MpvOhosVideoController && controller.fileLoaded) {
       unawaited(_probeRecordingCapabilities(controller));
     }
   }
 
   @override
   void detachOhosVideoController(VideoPlayerController controller) {
+    final wasAttached = identical(ohosVideoController, controller);
+    if (controller is MpvOhosVideoController) {
+      controller.onFileLoadedChanged = null;
+    }
     super.detachOhosVideoController(controller);
-    if (identical(ohosVideoController, controller)) return;
-    _recordingCapabilities = null;
-    recordingCapabilitiesRevision.value++;
+    if (wasAttached) _refreshRecordingCapabilities();
   }
 
   Future<void> _probeRecordingCapabilities(
       MpvOhosVideoController controller) async {
+    final revision = recordingCapabilitiesRevision.value;
+    bool stillCurrent() =>
+        !_roomDisposed &&
+        identical(ohosVideoController, controller) &&
+        revision == recordingCapabilitiesRevision.value;
     try {
       await controller.waitUntilCreated();
+      if (!stillCurrent()) return;
       final bridge = OhosMpvRecordingBridge(
         generation: controller.mpvGeneration,
       );
       final capabilities = RecordingCapabilities.fromNative(
         await bridge.capabilities(),
       );
-      if (identical(ohosVideoController, controller) && !_roomDisposed) {
+      if (stillCurrent()) {
         _recordingCapabilities = capabilities;
         recordingCapabilitiesRevision.value++;
         recordingCoordinator.notifyListeners();
       }
     } on Object catch (error, stack) {
-      if (identical(ohosVideoController, controller) && !_roomDisposed) {
+      if (stillCurrent()) {
         _recordingCapabilities = const RecordingCapabilities(
           supported: false,
           reason: '当前设备不支持录制：Native 录制能力检测失败',

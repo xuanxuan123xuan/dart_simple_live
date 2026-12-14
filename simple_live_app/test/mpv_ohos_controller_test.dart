@@ -131,6 +131,24 @@ void main() {
     return controller;
   }
 
+  testWidgets('recording readiness follows only the active stream',
+      (tester) async {
+    final controller = await open();
+    final changes = <bool>[];
+    controller.onFileLoadedChanged = () => changes.add(controller.fileLoaded);
+    await emit('event', 'file-loaded', generation: 6);
+    expect(changes, isEmpty);
+    await emit('event', 'file-loaded');
+    await emit('event', 'file-loaded');
+    await emit('event', 'end-file', generation: 6);
+    expect(changes, [true]);
+    await controller.mpvLoad(url: controller.dataSource);
+    await emit('event', 'file-loaded');
+    await emit('event', 'end-file');
+    expect(changes, [true, false, true, false]);
+    await controller.dispose();
+  });
+
   testWidgets('initial geometry applies without the visible-playback debounce',
       (tester) async {
     final controller = await open();

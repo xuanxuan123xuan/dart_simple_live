@@ -220,6 +220,15 @@ class MpvOhosVideoController extends VideoPlayerController {
   /// True once mpv finished opening the current stream (file-loaded).
   bool get fileLoaded => _fileLoaded;
 
+  /// Recording follows the demuxer, independently of video frame delivery.
+  VoidCallback? onFileLoadedChanged;
+
+  void _setFileLoaded(bool loaded) {
+    if (_fileLoaded == loaded) return;
+    _fileLoaded = loaded;
+    onFileLoadedChanged?.call();
+  }
+
   /// Whether mpv has reported end-of-stream for the current file.
   bool get eofReached => _eofReached;
 
@@ -307,7 +316,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     final wasVisualReady = _visualReady;
     _visualReady = false;
     _firstFrameArrived = false;
-    _fileLoaded = false;
+    _setFileLoaded(false);
     _eofReached = false;
     _timePosSeconds = null;
     _demuxerCacheDuration = null;
@@ -615,7 +624,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     } else if (kind == 'event' && name == 'video-frame-presented') {
       _markVisualReady();
     } else if (kind == 'event' && name == 'file-loaded') {
-      _fileLoaded = true;
+      _setFileLoaded(true);
       unawaited(_applyDecoderActions(_decoderPolicy.onFileLoaded()));
       final waiter = _fileLoadedWaiter;
       if (waiter != null) {
@@ -628,7 +637,7 @@ class MpvOhosVideoController extends VideoPlayerController {
         unawaited(_verifyVideoRendering());
       });
     } else if (kind == 'event' && name == 'end-file') {
-      _fileLoaded = false;
+      _setFileLoaded(false);
       _hwdecConfirmationTimer?.cancel();
       _decoderPolicy.reset();
       _revealFallbackTimer?.cancel();
@@ -1075,6 +1084,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     Log.d('[mpv-ctrl] dispose gen=$_generation');
     _clearCache();
     _mpvDisposed = true;
+    onFileLoadedChanged = null;
     _hwdecConfirmationTimer?.cancel();
     _decoderPolicy.reset();
     _geometryDebounce?.cancel();

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,27 @@ void main() {
     ).readAsStringSync();
 
     expect(ffmpeg, contains('--enable-muxer=matroska'));
+  });
+
+  test('OHOS packages the recording build of libmpv', () {
+    final packaged = File(
+      'ohos/entry/src/main/cpp/third_party/libmpv/libmpv.so',
+    ).readAsBytesSync();
+    final integration = File(
+      '../libmpv-ohos-master/integration/libs/arm64-v8a/libmpv.so',
+    ).readAsBytesSync();
+    // Both the demuxer and the recorder contain "matroska". These options
+    // are specific to the writer and survive stripping.
+    final binary = latin1.decode(packaged);
+    for (final marker in [
+      'stream-record',
+      'cues_to_front',
+      'reserve_index_space',
+    ]) {
+      expect(binary.contains('$marker\x00'), isTrue, reason: marker);
+    }
+    expect(binary == latin1.decode(integration), isTrue,
+        reason: 'Integration and packaged libmpv must match');
   });
 
   test('ArkTS derives stream-record capability from native libmpv', () {
