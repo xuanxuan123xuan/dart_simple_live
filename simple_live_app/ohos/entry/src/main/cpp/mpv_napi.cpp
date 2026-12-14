@@ -37,6 +37,7 @@
 namespace {
 
 struct EventPayload {
+    int32_t playerId = 0;
     std::string kind;
     std::string name;
     std::string value;
@@ -86,12 +87,31 @@ private:
     std::string detail;
 };
 
-std::atomic<bool> g_running{false};
+// The shared callback belongs to the engine. The playback state below
+// belongs to exactly one texture, including the pending command replies.
 std::atomic<bool> g_callbackSet{false};
-std::atomic<mpv_handle *> g_mpv{nullptr};
-std::thread g_eventThread;
 napi_threadsafe_function g_tsf = nullptr;
 std::mutex g_callbackMutex;
+
+struct Arguments {
+    napi_value data[5]{};
+    size_t count = 5;
+    int32_t id = 0;
+
+    bool Read(napi_env env, napi_callback_info info) {
+        return napi_get_cb_info(env, info, &count, data, nullptr, nullptr) == napi_ok &&
+               count >= 1 && napi_get_value_int32(env, data[0], &id) == napi_ok && id > 0;
+    }
+};
+
+class MpvInstance {
+public:
+explicit MpvInstance(int32_t id) : playerId(id) {}
+~MpvInstance() { Shutdown(); }
+const int32_t playerId;
+std::atomic<bool> g_running{false};
+std::atomic<mpv_handle *> g_mpv{nullptr};
+std::thread g_eventThread;
 std::atomic<OHNativeWindow *> g_nativeWindow{nullptr};
 
 enum class CommandType {
@@ -167,6 +187,7 @@ bool QueueEvent(EventPayload *payload, int32_t generation = -1) {
         delete payload;
         return false;
     }
+    payload->playerId = playerId;
     payload->gen = generation >= 0 ? generation : g_activeGeneration.load();
     // Payload ownership transfers to the TSF callback on success.
     const napi_status status = napi_call_threadsafe_function(g_tsf, payload, napi_tsfn_nonblocking);
@@ -781,7 +802,7 @@ void CommandLoop() {
         MpvCommand command;
         {
             std::unique_lock<std::mutex> lock(g_commandMutex);
-            g_commandCv.wait(lock, [] {
+            g_commandCv.wait(lock, [this] {
                 return g_commandStopping || !g_commandQueue.empty();
             });
             if (g_commandStopping) {
@@ -823,7 +844,7 @@ struct AsyncCommandRequest {
     napi_async_work work = nullptr;
 };
 
-void RejectDeferred(napi_env env, napi_deferred deferred, int32_t error,
+static void RejectDeferred(napi_env env, napi_deferred deferred, int32_t error,
                     const char *detail) {
     napi_value message = nullptr;
     napi_create_string_utf8(env,
@@ -850,7 +871,7 @@ napi_value CreateRejectedPromise(napi_env env, int32_t error, const char *detail
     return promise;
 }
 
-void ExecuteAsyncCommand(napi_env env, void *data) {
+static void ExecuteAsyncCommand(napi_env env, void *data) {
     auto *request = static_cast<AsyncCommandRequest *>(data);
     if (request == nullptr) {
         return;
@@ -858,7 +879,7 @@ void ExecuteAsyncCommand(napi_env env, void *data) {
     request->error = request->completion->Wait(&request->detail);
 }
 
-void CompleteAsyncCommand(napi_env env, napi_status status, void *data) {
+static void CompleteAsyncCommand(napi_env env, napi_status status, void *data) {
     auto *request = static_cast<AsyncCommandRequest *>(data);
     if (request == nullptr) {
         return;
@@ -981,10 +1002,9 @@ bool ReadGeneration(napi_env env, napi_value value, int32_t *result,
 // async vo reconfig sequence (vo=null -> setGeometry -> ohos-surface-size
 // -> vo=gpu-next). Dart is the only writer: it drives this from the player
 // widget's pixel size, never from the video dimensions.
-napi_value SetGeometry(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr, nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value SetGeometry(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     int32_t width = 0;
     int32_t height = 0;
     int32_t generation = 0;
@@ -1002,10 +1022,9 @@ napi_value SetGeometry(napi_env env, napi_callback_info info) {
     return CreateCommandPromise(env, std::move(command));
 }
 
-napi_value ReconfigureSurface(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr, nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value ReconfigureSurface(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     int32_t width = 0;
     int32_t height = 0;
     int32_t generation = 0;
@@ -1023,10 +1042,9 @@ napi_value ReconfigureSurface(napi_env env, napi_callback_info info) {
     return CreateCommandPromise(env, std::move(command));
 }
 
-napi_value SwitchSurface(napi_env env, napi_callback_info info) {
-    size_t argc = 4;
-    napi_value args[4] = {nullptr, nullptr, nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value SwitchSurface(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     std::string surfaceId;
     int32_t generation = 0;
     int32_t width = 0;
@@ -1363,15 +1381,19 @@ void EventLoop() {
     }
 }
 
-napi_value JsString(napi_env env, const std::string &value) {
+static napi_value JsString(napi_env env, const std::string &value) {
     napi_value result = nullptr;
     napi_create_string_utf8(env, value.c_str(), value.size(), &result);
     return result;
 }
 
-void TsfCallback(napi_env env, napi_value jsCallback, void *context, void *data) {
+static void TsfCallback(napi_env env, napi_value jsCallback, void *context, void *data) {
     auto *payload = static_cast<EventPayload *>(data);
     if (payload == nullptr) {
+        return;
+    }
+    if (!env || !jsCallback) {
+        delete payload;
         return;
     }
     napi_value global = nullptr;
@@ -1386,6 +1408,11 @@ void TsfCallback(napi_env env, napi_value jsCallback, void *context, void *data)
     napi_create_int32(env, payload->gen, &genVal);
     napi_value codeVal = nullptr;
     napi_create_int32(env, payload->code, &codeVal);
+    napi_value id = nullptr;
+    napi_create_int32(env, payload->playerId, &id);
+    napi_set_named_property(env, event, "playerId", id);
+    napi_set_named_property(env, event, "level", JsString(env, payload->level));
+    napi_set_named_property(env, event, "category", JsString(env, payload->category));
     napi_set_named_property(env, event, "kind", kind);
     napi_set_named_property(env, event, "name", name);
     napi_set_named_property(env, event, "value", value);
@@ -1398,31 +1425,9 @@ void TsfCallback(napi_env env, napi_value jsCallback, void *context, void *data)
     delete payload;
 }
 
-napi_value SetEventCallback(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
-    if (argc < 1) {
-        return nullptr;
-    }
-    std::lock_guard<std::mutex> lock(g_callbackMutex);
-    if (g_callbackSet.load()) {
-        napi_release_threadsafe_function(g_tsf, napi_tsfn_abort);
-        g_callbackSet.store(false);
-        g_tsf = nullptr;
-    }
-    napi_value resource_name = nullptr;
-    napi_create_string_utf8(env, "mpvEvent", NAPI_AUTO_LENGTH, &resource_name);
-    napi_create_threadsafe_function(env, args[0], nullptr, resource_name, 0, 1, nullptr,
-                                    nullptr, nullptr, TsfCallback, &g_tsf);
-    g_callbackSet.store(true);
-    return nullptr;
-}
-
-napi_value Init(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr, nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value Init(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     if (argc < 1) {
         napi_value result = nullptr;
         napi_get_boolean(env, false, &result);
@@ -1555,9 +1560,9 @@ napi_value Init(napi_env env, napi_callback_info info) {
         std::lock_guard<std::mutex> lock(g_replyMutex);
         g_repliesClosed = false;
     }
-    g_commandThread = std::thread(CommandLoop);
+    g_commandThread = std::thread(&MpvInstance::CommandLoop, this);
     g_running.store(true);
-    g_eventThread = std::thread(EventLoop);
+    g_eventThread = std::thread(&MpvInstance::EventLoop, this);
     // The reference integration writes post-initialize properties through the
     // command/event path. Queue the initial surface size after both workers
     // are alive so its async reply cannot block startup or the UI thread.
@@ -1574,10 +1579,9 @@ napi_value Init(napi_env env, napi_callback_info info) {
     return result;
 }
 
-napi_value LoadFile(napi_env env, napi_callback_info info) {
-    size_t argc = 4;
-    napi_value args[4] = {nullptr, nullptr, nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value LoadFile(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     if (argc < 1 || g_mpv.load() == nullptr) {
         return nullptr;
     }
@@ -1610,10 +1614,9 @@ napi_value LoadFile(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-napi_value ActivateGeneration(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value args[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value ActivateGeneration(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     int32_t generation = 0;
     if (argc < 1 || !ReadGeneration(env, args[0], &generation)) {
         return nullptr;
@@ -1622,10 +1625,9 @@ napi_value ActivateGeneration(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-napi_value SetPropertyString(napi_env env, napi_callback_info info) {
-    size_t argc = 3;
-    napi_value args[3] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value SetPropertyString(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     if (argc < 2) {
         return CreateRejectedPromise(env, kInvalidArgument,
                                      "setPropertyString expects name and value");
@@ -1652,10 +1654,9 @@ napi_value SetPropertyString(napi_env env, napi_callback_info info) {
     return CreateCommandPromise(env, std::move(command));
 }
 
-napi_value GetPropertyString(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value args[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value GetPropertyString(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     if (argc < 1 || g_mpv.load() == nullptr) {
         return nullptr;
     }
@@ -1670,7 +1671,7 @@ napi_value GetPropertyString(napi_env env, napi_callback_info info) {
 
 // Probe the actual libmpv property table. An ArkTS feature flag cannot tell
 // whether the packaged MPV contains the stream recorder and its muxer.
-napi_value ProbeStreamRecord(napi_env env, napi_callback_info info) {
+napi_value ProbeStreamRecord(napi_env env, const Arguments &input) {
     napi_value result = nullptr;
     bool supported = false;
     mpv_handle *mpv = g_mpv.load();
@@ -1687,10 +1688,9 @@ napi_value ProbeStreamRecord(napi_env env, napi_callback_info info) {
     return result;
 }
 
-napi_value RunOwnedCommand(napi_env env, napi_callback_info info, CommandType type) {
-    size_t argc = 2;
-    napi_value args[2] = {nullptr, nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value RunOwnedCommand(napi_env env, const Arguments &input, CommandType type) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     char value[4096] = {0};
     size_t length = 0;
     int32_t generation = 0;
@@ -1710,18 +1710,17 @@ napi_value RunOwnedCommand(napi_env env, napi_callback_info info, CommandType ty
     return CreateCommandPromise(env, std::move(command));
 }
 
-napi_value SetStreamRecord(napi_env env, napi_callback_info info) {
-    return RunOwnedCommand(env, info, CommandType::SET_STREAM_RECORD);
+napi_value SetStreamRecord(napi_env env, const Arguments &input) {
+    return RunOwnedCommand(env, input, CommandType::SET_STREAM_RECORD);
 }
 
-napi_value CommandStringAsync(napi_env env, napi_callback_info info) {
-    return RunOwnedCommand(env, info, CommandType::COMMAND);
+napi_value CommandStringAsync(napi_env env, const Arguments &input) {
+    return RunOwnedCommand(env, input, CommandType::COMMAND);
 }
 
-napi_value GetStreamRecordError(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value arg = nullptr;
-    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+napi_value GetStreamRecordError(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    napi_value arg = input.data[1];
     int32_t generation = 0;
     int32_t error = 0;
     if (argc == 1 && ReadGeneration(env, arg, &generation) &&
@@ -1733,10 +1732,9 @@ napi_value GetStreamRecordError(napi_env env, napi_callback_info info) {
     return result;
 }
 
-napi_value ReleaseStreamRecord(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value arg = nullptr;
-    napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr);
+napi_value ReleaseStreamRecord(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    napi_value arg = input.data[1];
     int32_t generation = 0;
     if (argc == 1 && ReadGeneration(env, arg, &generation)) {
         g_recordingGeneration.compare_exchange_strong(generation, 0);
@@ -1744,10 +1742,9 @@ napi_value ReleaseStreamRecord(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-napi_value CommandString(napi_env env, napi_callback_info info) {
-    size_t argc = 1;
-    napi_value args[1] = {nullptr};
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+napi_value CommandString(napi_env env, const Arguments &input) {
+    const size_t argc = input.count - 1;
+    const auto *args = input.data + 1;
     if (argc < 1 || g_mpv.load() == nullptr) {
         return nullptr;
     }
@@ -1761,10 +1758,10 @@ napi_value CommandString(napi_env env, napi_callback_info info) {
     return nullptr;
 }
 
-napi_value Destroy(napi_env env, napi_callback_info info) {
+void Shutdown() {
     mpv_handle *mpv = g_mpv.load();
     if (mpv == nullptr) {
-        return nullptr;
+        return;
     }
     // Close reply registration and cancel existing waiters before joining
     // the command worker. Registration and closure share a mutex, so a
@@ -1805,26 +1802,10 @@ napi_value Destroy(napi_env env, napi_callback_info info) {
         std::lock_guard<std::mutex> lock(g_surfaceIdMutex);
         g_surfaceId.clear();
     }
-    {
-        std::lock_guard<std::mutex> lock(g_callbackMutex);
-        if (g_callbackSet.load() && g_tsf != nullptr) {
-            napi_release_threadsafe_function(g_tsf, napi_tsfn_abort);
-            g_tsf = nullptr;
-            g_callbackSet.store(false);
-        }
-    }
     LogMpv(LOG_INFO, "mpv destroyed");
-    return nullptr;
 }
 
-// Returns the native buffer geometry currently in effect (g_geoW/g_geoH).
-// The buffer is a plugin-wide singleton shared across Dart controllers, so
-// a freshly created controller must read this to learn the REAL surface
-// size instead of assuming the 1920x1080 default — otherwise a portrait
-// buffer left by the previous room makes the next landscape stream look
-// squashed (the Dart side skips the reconfig, believing the buffer already
-// matches).
-napi_value GetSurfaceSize(napi_env env, napi_callback_info info) {
+napi_value GetSurfaceSize(napi_env env, const Arguments &input) {
     napi_value result = nullptr;
     napi_create_object(env, &result);
     const int32_t w = g_geoW.load();
@@ -1838,24 +1819,114 @@ napi_value GetSurfaceSize(napi_env env, napi_callback_info info) {
     return result;
 }
 
+static napi_value SetEventCallback(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value args[3] = {nullptr};
+    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    if (argc < 1) {
+        return nullptr;
+    }
+    std::lock_guard<std::mutex> lock(g_callbackMutex);
+    if (g_callbackSet.load()) {
+        napi_release_threadsafe_function(g_tsf, napi_tsfn_abort);
+        g_callbackSet.store(false);
+        g_tsf = nullptr;
+    }
+    napi_value resource_name = nullptr;
+    napi_create_string_utf8(env, "mpvEvent", NAPI_AUTO_LENGTH, &resource_name);
+    napi_create_threadsafe_function(env, args[0], nullptr, resource_name, 0, 1, nullptr,
+                                    nullptr, nullptr, TsfCallback, &g_tsf);
+    g_callbackSet.store(true);
+    return nullptr;
+}
+
+};
+
+// Only the ArkTS thread accesses this registry. Workers operate on their
+// instance directly and never depend on the currently selected room.
+thread_local std::unordered_map<int32_t, std::unique_ptr<MpvInstance>> players;
+
+napi_value Init(napi_env env, napi_callback_info info) {
+    Arguments input;
+    if (!input.Read(env, info) || players.count(input.id)) {
+        napi_throw_error(env, nullptr, "Invalid or duplicate mpv player");
+        return nullptr;
+    }
+    auto instance = std::make_unique<MpvInstance>(input.id);
+    auto result = instance->Init(env, input);
+    if (instance->g_mpv.load()) players.emplace(input.id, std::move(instance));
+    return result;
+}
+
+template<napi_value (MpvInstance::*Method)(napi_env, const Arguments &)>
+napi_value Dispatch(napi_env env, napi_callback_info info) {
+    Arguments input;
+    if (input.Read(env, info)) {
+        auto it = players.find(input.id);
+        if (it != players.end()) return (it->second.get()->*Method)(env, input);
+    }
+    napi_throw_error(env, nullptr, "Unknown mpv player");
+    return nullptr;
+}
+
+struct ReleaseWork {
+    std::unique_ptr<MpvInstance> player;
+    napi_async_work work = nullptr;
+    napi_deferred deferred = nullptr;
+};
+
+void FinishRelease(napi_env env, napi_status, void *data) {
+    std::unique_ptr<ReleaseWork> release(static_cast<ReleaseWork *>(data));
+    release->player.reset();
+    if (release->work) napi_delete_async_work(env, release->work);
+    napi_value done = nullptr;
+    napi_get_undefined(env, &done);
+    napi_resolve_deferred(env, release->deferred, done);
+}
+
+napi_value Destroy(napi_env env, napi_callback_info info) {
+    Arguments input;
+    if (!input.Read(env, info)) return nullptr;
+    auto it = players.find(input.id);
+    if (it == players.end()) return nullptr;
+    auto *release = new ReleaseWork();
+    release->player = std::move(it->second);
+    players.erase(it);
+    napi_value promise = nullptr;
+    if (napi_create_promise(env, &release->deferred, &promise) != napi_ok) {
+        delete release;
+        return nullptr;
+    }
+    // Keep the Flutter texture registered until both workers and the VO stop.
+    auto execute = [](napi_env, void *data) {
+        static_cast<ReleaseWork *>(data)->player.reset();
+    };
+    if (napi_create_async_work(env, nullptr, MpvInstance::JsString(env, "mpvRelease"),
+                               execute, FinishRelease, release, &release->work) != napi_ok ||
+        napi_queue_async_work(env, release->work) != napi_ok) {
+        FinishRelease(env, napi_ok, release);
+    }
+    return promise;
+}
+
 napi_value InitModule(napi_env env, napi_value exports) {
     const napi_property_descriptor props[] = {
-        {"setEventCallback", nullptr, SetEventCallback, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setEventCallback", nullptr, MpvInstance::SetEventCallback, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"init", nullptr, Init, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"loadFile", nullptr, LoadFile, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"activateGeneration", nullptr, ActivateGeneration, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"setPropertyString", nullptr, SetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"getPropertyString", nullptr, GetPropertyString, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"probeStreamRecord", nullptr, ProbeStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"setStreamRecord", nullptr, SetStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"getStreamRecordError", nullptr, GetStreamRecordError, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"releaseStreamRecord", nullptr, ReleaseStreamRecord, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"commandStringAsync", nullptr, CommandStringAsync, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"commandString", nullptr, CommandString, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"setGeometry", nullptr, SetGeometry, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"reconfigureSurface", nullptr, ReconfigureSurface, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"switchSurface", nullptr, SwitchSurface, nullptr, nullptr, nullptr, napi_default, nullptr},
-        {"getSurfaceSize", nullptr, GetSurfaceSize, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"loadFile", nullptr, Dispatch<&MpvInstance::LoadFile>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"activateGeneration", nullptr, Dispatch<&MpvInstance::ActivateGeneration>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setPropertyString", nullptr, Dispatch<&MpvInstance::SetPropertyString>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getPropertyString", nullptr, Dispatch<&MpvInstance::GetPropertyString>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"probeStreamRecord", nullptr, Dispatch<&MpvInstance::ProbeStreamRecord>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setStreamRecord", nullptr, Dispatch<&MpvInstance::SetStreamRecord>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getStreamRecordError", nullptr, Dispatch<&MpvInstance::GetStreamRecordError>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"releaseStreamRecord", nullptr, Dispatch<&MpvInstance::ReleaseStreamRecord>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"commandStringAsync", nullptr, Dispatch<&MpvInstance::CommandStringAsync>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"commandString", nullptr, Dispatch<&MpvInstance::CommandString>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"setGeometry", nullptr, Dispatch<&MpvInstance::SetGeometry>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"reconfigureSurface", nullptr, Dispatch<&MpvInstance::ReconfigureSurface>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"switchSurface", nullptr, Dispatch<&MpvInstance::SwitchSurface>, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"getSurfaceSize", nullptr, Dispatch<&MpvInstance::GetSurfaceSize>, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"destroy", nullptr, Destroy, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(props) / sizeof(props[0]), props);

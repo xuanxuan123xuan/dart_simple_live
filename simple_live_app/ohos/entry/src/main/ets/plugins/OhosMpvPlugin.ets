@@ -103,7 +103,9 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
-    this.players.forEach((player: MpvSession) => this.release(player));
+    this.players.forEach((player: MpvSession) => {
+      this.release(player).catch((error: Error) => hilog.warn(0x3200, TAG, error.message));
+    });
     this.pipManager?.detach();
     this.pipManager = undefined;
     this.channel?.setMethodCallHandler(null);
@@ -131,21 +133,21 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler {
       return;
     }
     if (call.method === 'dispose') {
-      this.release(player);
-      result.success(null);
+      this.release(player).then(() => result.success(null))
+        .catch((error: Error) => result.error('mpv_release_failed', error.message, null));
       return;
     }
     player.handle(call, result);
   }
 
-  private release(player: MpvSession): void {
+  private async release(player: MpvSession): Promise<void> {
     this.players.delete(player.playerId);
     if (player === this.mainPlayer) {
       this.pipManager?.clearPlayer(player);
       this.mainPlayer = undefined;
     }
     try {
-      mpvNapi.destroy(player.playerId);
+      await mpvNapi.destroy(player.playerId);
     } finally {
       this.textureRegistry?.unregisterTexture(player.textureId);
     }

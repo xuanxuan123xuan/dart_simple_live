@@ -29,4 +29,4 @@ export const setGeometry: (playerId: number, width: number, height: number, gene
 export const reconfigureSurface: (playerId: number, width: number, height: number, generation: number) => Promise<void>;
 export const switchSurface: (playerId: number, surfaceId: string, generation: number, width?: number, height?: number) => Promise<void>;
 export const getSurfaceSize: (playerId: number) => { width: number; height: number };
-export const destroy: (playerId: number) => void;
+export const destroy: (playerId: number) => Promise<void>;
