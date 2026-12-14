@@ -19,6 +19,7 @@ const TAG = 'OhosMpvPlugin';
 const METHOD_CHANNEL = 'simple_live/ohos_mpv';
 const EVENT_CHANNEL = 'simple_live/ohos_mpv_events';
 interface MpvEvent {
+  playerId: number;
   kind: string;
   name: string;
   value: string;
@@ -43,6 +44,7 @@ class MpvStreamHandler implements StreamHandler {
       this.onEvent(event);
       if (this.sink !== null) {
         this.sink.success({
+          'playerId': event.playerId,
           'kind': event.kind,
           'name': event.name,
           'value': event.value,
@@ -62,28 +64,15 @@ class MpvStreamHandler implements StreamHandler {
   }
 }
 
-export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, PipPlaybackTarget {
+export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler {
   private context: common.UIAbilityContext;
   private pipManager?: OhosPipManager;
   private channel?: MethodChannel;
   private eventChannel?: EventChannel;
   private textureRegistry?: TextureRegistry;
-  private textureId: number = -1;
-  private cachedSurfaceId: string = '';
-  // Keep Flutter geometry separate from the PiP XComponent's buffer size.
-  // The native g_geoW/g_geoH describe whichever output is currently active.
-  private flutterSurfaceWidth: number = 1920;
-  private flutterSurfaceHeight: number = 1080;
-  private pipOutputActive: boolean = false;
-  // Surface hand-offs are asynchronous. Only the newest hand-off may change
-  // the output-state flag when its Promise settles.
-  private surfaceSwitchSeq: number = 0;
-  // Monotonic token handed to each Dart controller on create(); used by
-  // dispose() to ignore stale controllers whose room has already switched.
-  private createSeq: number = 0;
-  private recordingActive: boolean = false;
-  private recordingGeneration: number = 0;
-  private recordingPath: string = '';
+  private static nextId: number = 0;
+  private players: Map<number, MpvSession> = new Map();
+  private mainPlayer?: MpvSession;
 
   constructor(context: common.UIAbilityContext) {
     this.context = context;
@@ -99,8 +88,10 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     this.channel.setMethodCallHandler(this);
     this.eventChannel = new EventChannel(binding.getBinaryMessenger(), EVENT_CHANNEL);
     this.eventChannel.setStreamHandler(new MpvStreamHandler((event: MpvEvent) => {
-      if (event.gen === this.createSeq && event.kind === 'property' && event.name === 'pause') {
-        this.pipManager?.syncPlaybackState(this);
+      const main = this.mainPlayer;
+      if (main && event.playerId === main.playerId && event.gen === main.generation &&
+        event.kind === 'property' && event.name === 'pause') {
+        this.pipManager?.syncPlaybackState(main);
       }
     }));
     // Picture-in-picture manager now lives here (mpv is the only playback
@@ -112,14 +103,9 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
   }
 
   onDetachedFromEngine(binding: FlutterPluginBinding): void {
-    this.pipManager?.clearPlayer(this);
+    this.players.forEach((player: MpvSession) => this.release(player));
     this.pipManager?.detach();
     this.pipManager = undefined;
-    try {
-      mpvNapi.destroy();
-    } catch (error) {
-      hilog.warn(0x3200, TAG, 'mpv destroy during engine detach failed: ' + `${error}`);
-    }
     this.channel?.setMethodCallHandler(null);
     this.channel = undefined;
     this.eventChannel?.setStreamHandler(null);
@@ -127,20 +113,122 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
-    if (call.method !== 'create' &&
-      (call.argument('generation') as number) !== this.createSeq) {
+    if (call.method === 'create') {
+      this.create(call, result);
+      return;
+    }
+    const recording = call.method.startsWith('recording') ||
+      call.method === 'getRecordingCapabilities' || call.method === 'verifyRecordingTimeline';
+    // Existing recording clients identify the main player by its unique generation.
+    const id = call.argument('playerId') as number;
+    const player = recording && !id ? this.mainPlayer : this.players.get(id);
+    if (!player || (call.argument('generation') as number) !== player.generation) {
       result.error('stale_player', 'Playback session has been replaced.', null);
       return;
     }
+    if (recording && player !== this.mainPlayer) {
+      result.error('not_main_player', 'Recording requires the main player.', null);
+      return;
+    }
+    if (call.method === 'dispose') {
+      this.release(player);
+      result.success(null);
+      return;
+    }
+    player.handle(call, result);
+  }
+
+  private release(player: MpvSession): void {
+    this.players.delete(player.playerId);
+    if (player === this.mainPlayer) {
+      this.pipManager?.clearPlayer(player);
+      this.mainPlayer = undefined;
+    }
+    try {
+      mpvNapi.destroy(player.playerId);
+    } finally {
+      this.textureRegistry?.unregisterTexture(player.textureId);
+    }
+  }
+
+  private create(call: MethodCall, result: MethodResult): void {
+    const registry = this.textureRegistry;
+    if (!registry) {
+      result.error('no_registry', 'TextureRegistry unavailable', null);
+      return;
+    }
+    const role = call.argument('role') as string;
+    const main = role !== 'tile' && role !== 'preview';
+    const generation = ++OhosMpvPlugin.nextId;
+    // Keep the main Vulkan device during direct room replacements. Secondary
+    // surfaces must never inherit it or participate in system PiP.
+    let player = main ? this.mainPlayer : undefined;
+    if (!player) {
+      const textureId = registry.getTextureId();
+      const entry = registry.registerTexture(textureId);
+      const surfaceId = entry.getSurfaceId().toString();
+      const width = main ? 1920 : role === 'preview' ? 854 : 1280;
+      const height = main ? 1080 : role === 'preview' ? 480 : 720;
+      try {
+        if (!mpvNapi.init(generation, surfaceId, width, height)) {
+          throw new Error('libmpv 初始化失败。');
+        }
+      } catch (error) {
+        registry.unregisterTexture(textureId);
+        result.error('mpv_init_failed', String(error), null);
+        return;
+      }
+      player = new MpvSession(generation, textureId, surfaceId, width, height);
+      this.players.set(player.playerId, player);
+    }
+    player.generation = generation;
+    mpvNapi.activateGeneration(player.playerId, generation);
+    if (main) {
+      this.mainPlayer = player;
+      this.pipManager?.setActivePlayer(player);
+    }
+    result.success({
+      'playerId': player.playerId,
+      'textureId': player.textureId,
+      'surfaceId': player.cachedSurfaceId,
+      'generation': generation
+    });
+  }
+}
+
+class MpvSession implements PipPlaybackTarget {
+  readonly playerId: number;
+  generation: number = 0;
+  readonly textureId: number;
+  readonly cachedSurfaceId: string;
+  // Keep Flutter geometry separate from the PiP XComponent's buffer size.
+  // The native g_geoW/g_geoH describe whichever output is currently active.
+  private flutterSurfaceWidth: number = 1920;
+  private flutterSurfaceHeight: number = 1080;
+  private pipOutputActive: boolean = false;
+  // Surface hand-offs are asynchronous. Only the newest hand-off may change
+  // the output-state flag when its Promise settles.
+  private surfaceSwitchSeq: number = 0;
+  private recordingActive: boolean = false;
+  private recordingGeneration: number = 0;
+  private recordingPath: string = '';
+
+
+  constructor(playerId: number, textureId: number, surfaceId: string, width: number, height: number) {
+    this.playerId = playerId;
+    this.textureId = textureId;
+    this.cachedSurfaceId = surfaceId;
+    this.flutterSurfaceWidth = width;
+    this.flutterSurfaceHeight = height;
+  }
+
+  handle(call: MethodCall, result: MethodResult): void {
     switch (call.method) {
-      case 'create':
-        this.create(result);
-        break;
       case 'loadFile':
         this.loadFile(call, result);
         break;
       case 'setProperty':
-        mpvNapi.setPropertyString(
+        mpvNapi.setPropertyString(this.playerId,
           call.argument('name') as string,
           call.argument('value') as string,
           call.argument('generation') as number
@@ -179,7 +267,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
         }
         const recordingPath = call.argument('path') as string;
         const recordingGeneration = call.argument('generation') as number;
-        mpvNapi.setStreamRecord(recordingPath, recordingGeneration)
+        mpvNapi.setStreamRecord(this.playerId, recordingPath, recordingGeneration)
           .then(() => {
             this.recordingActive = true;
             this.recordingGeneration = recordingGeneration;
@@ -193,7 +281,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           result.success(null);
           break;
         }
-        mpvNapi.setStreamRecord('', call.argument('generation') as number)
+        mpvNapi.setStreamRecord(this.playerId, '', call.argument('generation') as number)
           .then(() => {
             this.recordingActive = false;
             this.recordingPath = '';
@@ -235,7 +323,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
           'reason': '当前设备不支持录制：鸿蒙 Native 录制组件未提供'});
         break;
       case 'getProperty':
-        result.success(mpvNapi.getPropertyString(call.argument('name') as string));
+        result.success(mpvNapi.getPropertyString(this.playerId, call.argument('name') as string));
         break;
       case 'setGeometry':
       case 'reconfigureSurface':
@@ -244,25 +332,10 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
       case 'getSurfaceSize':
         result.success(this.pipOutputActive
           ? { 'width': this.flutterSurfaceWidth, 'height': this.flutterSurfaceHeight }
-          : mpvNapi.getSurfaceSize());
+          : mpvNapi.getSurfaceSize(this.playerId));
         break;
       case 'command':
-        mpvNapi.commandString(call.argument('cmd') as string);
-        result.success(null);
-        break;
-      case 'dispose':
-        // Stop playback only when the caller owns the current generation;
-        // stale controllers (room already switched) must not kill the new
-        // stream. mpv and the output texture stay alive for the whole app
-        // session: room switches are loadfile-replace, and repeatedly
-        // recreating the Vulkan device degrades the Maleoon driver.
-        const generation = call.argument('generation') as number;
-        const matched = generation === this.createSeq;
-        hilog.info(0x3200, TAG, 'dispose gen=' + generation + ' seq=' + this.createSeq + ' stop=' + matched);
-        if (matched) {
-          this.pipManager?.clearPlayer(this);
-          mpvNapi.commandString('stop');
-        }
+        mpvNapi.commandString(this.playerId, call.argument('cmd') as string);
         result.success(null);
         break;
       default:
@@ -273,55 +346,11 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
 
   private probeStreamRecord(): boolean {
     try {
-      return mpvNapi.probeStreamRecord();
+      return mpvNapi.probeStreamRecord(this.playerId);
     } catch (error) {
       hilog.warn(0x3200, TAG, 'stream-record probe failed: ' + `${error}`);
       return false;
     }
-  }
-
-  private create(result: MethodResult): void {
-    const registry = this.textureRegistry;
-    if (registry === undefined) {
-      result.error('no_registry', 'TextureRegistry unavailable', null);
-      return;
-    }
-    if (this.textureId >= 0) {
-      this.createSeq++;
-      if (mpvNapi.activateGeneration !== undefined) {
-        mpvNapi.activateGeneration(this.createSeq);
-      }
-      this.pipManager?.setActivePlayer(this);
-      result.success({
-        'textureId': this.textureId,
-        'surfaceId': this.cachedSurfaceId,
-        'generation': this.createSeq
-      });
-      return;
-    }
-    const textureId: number = registry.getTextureId();
-    const entry = registry.registerTexture(textureId);
-    this.textureId = textureId;
-    this.cachedSurfaceId = entry.getSurfaceId().toString();
-    hilog.info(0x3200, TAG, 'create: before napi init');
-    const initialized = mpvNapi.init(this.cachedSurfaceId, 1920, 1080);
-    if (initialized === false) {
-      this.textureId = -1;
-      this.cachedSurfaceId = '';
-      result.error('mpv_init_failed', 'libmpv 初始化失败。', null);
-      return;
-    }
-    hilog.info(0x3200, TAG, 'create: after napi init');
-    this.createSeq++;
-    if (mpvNapi.activateGeneration !== undefined) {
-      mpvNapi.activateGeneration(this.createSeq);
-    }
-    this.pipManager?.setActivePlayer(this);
-    result.success({
-      'textureId': this.textureId,
-      'surfaceId': this.cachedSurfaceId,
-      'generation': this.createSeq
-    });
   }
 
   private loadFile(call: MethodCall, result: MethodResult): void {
@@ -341,7 +370,7 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
       }
       joined = parts.join(',');
     }
-    mpvNapi.loadFile(url, joined, call.argument('generation') as number);
+    mpvNapi.loadFile(this.playerId, url, joined, call.argument('generation') as number);
     result.success(null);
   }
 
@@ -361,22 +390,22 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
       result.success(null);
       return;
     }
-    mpvNapi.reconfigureSurface(width, height, this.createSeq)
+    mpvNapi.reconfigureSurface(this.playerId, width, height, this.generation)
       .then(() => result.success(null)).catch((error: Error) => {
         result.error('mpv_reconfigure_failed', `${error}`, null);
       });
   }
 
   play(): void {
-    mpvNapi.setPropertyString('pause', 'no', this.createSeq).catch(() => {});
+    mpvNapi.setPropertyString(this.playerId, 'pause', 'no', this.generation).catch(() => {});
   }
 
   pause(): void {
-    mpvNapi.setPropertyString('pause', 'yes', this.createSeq).catch(() => {});
+    mpvNapi.setPropertyString(this.playerId, 'pause', 'yes', this.generation).catch(() => {});
   }
 
   isPlaying(): boolean {
-    return mpvNapi.getPropertyString('pause') !== 'yes';
+    return mpvNapi.getPropertyString(this.playerId, 'pause') !== 'yes';
   }
 
   useOutputSurface(surfaceId: string, width?: number, height?: number): void {
@@ -427,13 +456,13 @@ export default class OhosMpvPlugin implements FlutterPlugin, MethodCallHandler, 
     this.pipOutputActive = pipStateOnStart;
     try {
       const operation: Promise<void> = normalizedWidth !== undefined && normalizedHeight !== undefined
-        ? mpvNapi.switchSurface(
+        ? mpvNapi.switchSurface(this.playerId,
           normalizedSurfaceId,
-          this.createSeq,
+          this.generation,
           normalizedWidth,
           normalizedHeight
         )
-        : mpvNapi.switchSurface(normalizedSurfaceId, this.createSeq);
+        : mpvNapi.switchSurface(this.playerId, normalizedSurfaceId, this.generation);
       operation.catch((error: Error) => {
         if (switchSeq === this.surfaceSwitchSeq) {
           this.pipOutputActive = pipStateOnFailure;

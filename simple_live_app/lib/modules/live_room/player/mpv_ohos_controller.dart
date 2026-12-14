@@ -80,9 +80,13 @@ MpvOhosVideoOrientation mpvOhosVideoOrientation(Size size) {
   return MpvOhosVideoOrientation.unknown;
 }
 
+enum MpvOhosRole { main, preview, tile }
+
 class MpvOhosVideoController extends VideoPlayerController {
   MpvOhosVideoController({
     required String url,
+    this.role = MpvOhosRole.main,
+    this.initialVolume = 1.0,
     Map<String, String> httpHeaders = const <String, String>{},
   }) : super.networkUrl(Uri.parse(url), httpHeaders: httpHeaders);
 
@@ -90,6 +94,12 @@ class MpvOhosVideoController extends VideoPlayerController {
   static const EventChannel _events =
       EventChannel('simple_live/ohos_mpv_events');
 
+  // EventChannel owns a single platform message handler. All instances must
+  // subscribe to the same broadcast stream, including during rapid switching.
+  static final Stream<dynamic> _sharedEvents = _events.receiveBroadcastStream();
+  final MpvOhosRole role;
+  final double initialVolume;
+  int _playerId = -1;
   int _mpvTextureId = -1;
   int _generation = -1;
   int _eventGenFilter = -1;
@@ -190,9 +200,11 @@ class MpvOhosVideoController extends VideoPlayerController {
     if (_mpvDisposed || _generation <= 0) {
       throw StateError('鸿蒙播放器尚未创建');
     }
+    if (role != MpvOhosRole.main) {
+      throw StateError('仅主直播间可录制');
+    }
     final existing = _recordingBridge;
-    if (existing != null &&
-        existing.state != OhosMpvRecordingState.released) {
+    if (existing != null && existing.state != OhosMpvRecordingState.released) {
       await existing.initialize();
       return existing;
     }
@@ -235,10 +247,11 @@ class MpvOhosVideoController extends VideoPlayerController {
   bool _containsYes(String v) => v == 'yes' || v == 'true';
 
   Future<void> mpvCreate() async {
-    final result = await _method.invokeMethod('create');
+    final result = await _method.invokeMethod('create', {'role': role.name});
     if (result is! Map) {
       throw StateError('鸿蒙播放器创建失败');
     }
+    _playerId = result['playerId'] as int? ?? -1;
     final id = result['textureId'];
     if (id is int) {
       _mpvTextureId = id;
@@ -249,32 +262,26 @@ class MpvOhosVideoController extends VideoPlayerController {
     }
     Log.d('[mpv-ctrl] create textureId=$_mpvTextureId gen=$_generation');
     if (_mpvDisposed) {
-      await _method.invokeMethod('dispose', {'generation': _generation});
+      await _method.invokeMethod(
+          'dispose', {'playerId': _playerId, 'generation': _generation});
       return;
     }
-    if (_mpvTextureId < 0 || _generation <= 0) {
+    if (_playerId <= 0 || _mpvTextureId < 0 || _generation <= 0) {
       throw StateError('鸿蒙播放器未能创建视频输出');
     }
     value = value.copyWith(isInitialized: _mpvTextureId >= 0);
     startEventListening();
-    // The native buffer is SHARED across controllers (mpv + texture are a
-    // plugin-wide singleton; create() only bumps the generation). A brand-new
-    // controller therefore must NOT assume the buffer is 1920x1080: if the
-    // previous room was portrait, the buffer is still 1080x1920 and blindly
-    // trusting the field default would make the next landscape stream look
-    // "squashed" (rendered into a portrait buffer the Dart side thinks is
-    // landscape, so _scheduleGeometryReconfig skips the reconfig). Re-sync
-    // _appliedSurfaceSize from the native buffer's real geometry instead.
+    // A replacement main controller can inherit a portrait output.
     await _syncAppliedSurfaceSize();
-    return;
+    if (role != MpvOhosRole.main && !_mpvDisposed) {
+      await setVolume(initialVolume);
+    }
   }
 
-  /// Re-reads the native buffer geometry into [_appliedSurfaceSize]. The
-  /// shared surface outlives any single controller, so this is the single
-  /// source of truth whenever a new controller is created.
   Future<void> _syncAppliedSurfaceSize() async {
     try {
       final result = await _method.invokeMethod('getSurfaceSize', {
+        'playerId': _playerId,
         'generation': _generation,
       });
       if (result is! Map) {
@@ -355,6 +362,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     await _method.invokeMethod('loadFile', {
       'url': url,
       'headers': headers,
+      'playerId': _playerId,
       'generation': _generation,
     });
   }
@@ -392,7 +400,13 @@ class MpvOhosVideoController extends VideoPlayerController {
     await _setProperty('cache-pause', 'no');
     await _setProperty('demuxer-lavf-o', lowLatency ? 'fflags=+nobuffer' : '');
     await _setProperty('demuxer-max-back-bytes', '100KiB');
-    await _setProperty('demuxer-max-bytes', '8MiB');
+    await _setProperty(
+        'demuxer-max-bytes',
+        switch (role) {
+          MpvOhosRole.main => '8MiB',
+          MpvOhosRole.tile => '4MiB',
+          MpvOhosRole.preview => '2MiB',
+        });
     await _setProperty('framedrop', 'vo');
     await _setProperty(
         'demuxer-lavf-analyzeduration', lowLatency ? '0.5' : '1.5');
@@ -409,7 +423,9 @@ class MpvOhosVideoController extends VideoPlayerController {
     final settings = AppSettingsController.instance;
     final advanced =
         MpvOptionsService.parseOptions(settings.mpvAdvancedOptions.value);
+    // Advanced options can override audio, output and recording ownership.
     for (final entry in advanced.entries) {
+      if (role != MpvOhosRole.main) break;
       try {
         await _setProperty(entry.key, entry.value);
       } on PlatformException {
@@ -479,6 +495,7 @@ class MpvOhosVideoController extends VideoPlayerController {
       await _method.invokeMethod('setProperty', {
         'name': name,
         'value': value,
+        'playerId': _playerId,
         'generation': _generation,
       });
     } on PlatformException {
@@ -491,6 +508,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     try {
       return await _method.invokeMethod('getProperty', {
         'name': name,
+        'playerId': _playerId,
         'generation': _generation,
       });
     } on PlatformException {
@@ -500,13 +518,16 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   void startEventListening() {
     _eventSub?.cancel();
-    _eventSub = _events.receiveBroadcastStream().listen((dynamic event) {
+    _eventSub = _sharedEvents.listen((dynamic event) {
+      if (_mpvDisposed ||
+          event is! Map ||
+          event['playerId'] != _playerId ||
+          event['gen'] != _generation) return;
       if (!_eventFanout.isClosed) {
         _eventFanout.add(event);
       }
       _handleEvent(event);
-    },
-        onError: (dynamic e) {
+    }, onError: (dynamic e) {
       // The channel dies with the player; dispose paths cancel this
       // subscription explicitly.
     });
@@ -568,6 +589,7 @@ class MpvOhosVideoController extends VideoPlayerController {
       await _method.invokeMethod('reconfigureSurface', {
         'width': target.width.toInt(),
         'height': target.height.toInt(),
+        'playerId': _playerId,
         'generation': _generation,
       });
       if (_mpvDisposed || epoch != _geometryEpoch) return;
@@ -746,7 +768,9 @@ class MpvOhosVideoController extends VideoPlayerController {
       final sampleOrientation = mpvOhosVideoOrientation(displaySize);
       if (sampleOrientation == MpvOhosVideoOrientation.unknown) return;
       final sourceDisplaySize = await _readSourceDisplaySize();
-      if (_mpvDisposed || !_fileLoaded || readRevision != _displayReadRevision) {
+      if (_mpvDisposed ||
+          !_fileLoaded ||
+          readRevision != _displayReadRevision) {
         return;
       }
       final sourceOrientation = sourceDisplaySize == null
@@ -787,9 +811,8 @@ class MpvOhosVideoController extends VideoPlayerController {
         _orientationCandidate = sampleOrientation;
         _orientationCandidateCount = sourceConfirmed ? 2 : 1;
       } else {
-        _orientationCandidateCount = sourceConfirmed
-            ? 2
-            : _orientationCandidateCount + 1;
+        _orientationCandidateCount =
+            sourceConfirmed ? 2 : _orientationCandidateCount + 1;
       }
       if (_orientationCandidateCount < 2) return;
       final orientationChanged = _orientation != sampleOrientation;
@@ -861,8 +884,7 @@ class MpvOhosVideoController extends VideoPlayerController {
     if (width <= 0 || height <= 0) {
       return null;
     }
-    final rotation =
-        (double.tryParse(sourceProperties[2] ?? '') ?? 0).round();
+    final rotation = (double.tryParse(sourceProperties[2] ?? '') ?? 0).round();
     final quarterTurn = ((rotation % 360) + 360) % 360;
     return quarterTurn == 90 || quarterTurn == 270
         ? Size(height.toDouble(), width.toDouble())
@@ -882,7 +904,9 @@ class MpvOhosVideoController extends VideoPlayerController {
   bool _displayAspectChanged(Size previous, Size next) {
     final previousAspect = previous.width / previous.height;
     final nextAspect = next.width / next.height;
-    if (!previousAspect.isFinite || !nextAspect.isFinite || previousAspect <= 0) {
+    if (!previousAspect.isFinite ||
+        !nextAspect.isFinite ||
+        previousAspect <= 0) {
       return false;
     }
     return (nextAspect - previousAspect).abs() / previousAspect >= 0.02;
@@ -1068,7 +1092,8 @@ class MpvOhosVideoController extends VideoPlayerController {
   Future<void> stopPlayback() async {
     if (_mpvDisposed) return;
     try {
-      await _method.invokeMethod('dispose', {'generation': _generation});
+      await _method.invokeMethod(
+          'dispose', {'playerId': _playerId, 'generation': _generation});
     } on PlatformException {
       // Player already gone.
     }
@@ -1081,6 +1106,7 @@ class MpvOhosVideoController extends VideoPlayerController {
 
   @override
   Future<void> dispose() async {
+    if (_mpvDisposed) return;
     Log.d('[mpv-ctrl] dispose gen=$_generation');
     _clearCache();
     _mpvDisposed = true;
@@ -1100,10 +1126,15 @@ class MpvOhosVideoController extends VideoPlayerController {
     _eventSub = null;
     final recordingBridge = _recordingBridge;
     _recordingBridge = null;
-    await recordingBridge?.release();
+    try {
+      await recordingBridge?.release();
+    } catch (error) {
+      Log.w('[mpv-ctrl] recording release failed: $error');
+    }
     await _eventFanout.close();
     try {
-      await _method.invokeMethod('dispose', {'generation': _generation});
+      await _method.invokeMethod(
+          'dispose', {'playerId': _playerId, 'generation': _generation});
     } on PlatformException {
       // Player may already be gone.
     }

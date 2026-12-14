@@ -34,11 +34,12 @@ void main() {
   Future<void> Function(MethodCall)? reconfigure;
 
   Future<void> emit(String kind, String name,
-      {String value = '', int generation = 7}) async {
+      {String value = '', int generation = 7, int playerId = 42}) async {
     final done = Completer<void>();
     messenger.handlePlatformMessage(
       events.name,
       codec.encodeSuccessEnvelope({
+        'playerId': playerId,
         'kind': kind,
         'name': name,
         'value': value,
@@ -58,7 +59,7 @@ void main() {
       calls.add(call);
       switch (call.method) {
         case 'create':
-          return {'textureId': 3, 'generation': 7};
+          return {'playerId': 42, 'textureId': 3, 'generation': 7};
         case 'getSurfaceSize':
           return {'width': 1920, 'height': 1080};
         case 'getProperty':
@@ -130,6 +131,40 @@ void main() {
     await emit('event', 'video-frame-presented');
     return controller;
   }
+
+  testWidgets('two instances share a channel but isolate events and disposal',
+      (tester) async {
+    final main = await open();
+    messenger.setMockMethodCallHandler(method, (call) async {
+      calls.add(call);
+      if (call.method == 'create') {
+        expect(call.arguments['role'], 'preview');
+        return {'playerId': 43, 'textureId': 4, 'generation': 8};
+      }
+      return null;
+    });
+    final preview = MpvOhosVideoController(
+      url: 'https://example.com/preview',
+      role: MpvOhosRole.preview,
+      initialVolume: 0,
+    );
+    await preview.mpvCreate();
+    await preview.mpvLoad(url: preview.dataSource);
+    expect(preview.value.volume, 0);
+    await emit('event', 'file-loaded', playerId: 43);
+    expect(main.fileLoaded, isFalse);
+    expect(preview.fileLoaded, isFalse);
+    await emit('event', 'file-loaded', playerId: 43, generation: 8);
+    expect(preview.fileLoaded, isTrue);
+    expect(main.fileLoaded, isFalse);
+    await expectLater(preview.initializeRecordingBridge(), throwsStateError);
+    await preview.dispose();
+    expect(calls.last.arguments['playerId'], 43);
+    await emit('event', 'file-loaded');
+    expect(main.fileLoaded, isTrue);
+    await main.dispose();
+    expect(calls.last.arguments['playerId'], 42);
+  });
 
   testWidgets('recording readiness follows only the active stream',
       (tester) async {
@@ -450,7 +485,7 @@ void main() {
     final controller = MpvOhosVideoController(url: 'https://example.com/live');
     final creation = controller.mpvCreate();
     await controller.dispose();
-    gate.complete({'textureId': 3, 'generation': 7});
+    gate.complete({'playerId': 42, 'textureId': 3, 'generation': 7});
     await creation;
     expect(calls.last.method, 'dispose');
     expect(calls.last.arguments['generation'], 7);

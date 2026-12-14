@@ -1,4 +1,5 @@
 export interface MpvEvent {
+  playerId: number;
   kind: string;
   name: string;
   value: string;
@@ -10,22 +11,22 @@ export interface MpvEvent {
 }
 
 export const setEventCallback: (callback: (event: MpvEvent) => void) => void;
-export const init: (surfaceId: string, width: number, height: number) => boolean;
+export const init: (playerId: number, surfaceId: string, width: number, height: number) => boolean;
 export const loadFile: {
-  (url: string, headers: string, generation: number): void;
-  (url: string, headers: string, generation: number, localPlayback: boolean): Promise<void>;
+  (playerId: number, url: string, headers: string, generation: number): void;
+  (playerId: number, url: string, headers: string, generation: number, localPlayback: boolean): Promise<void>;
 };
-export const activateGeneration: (generation: number) => void;
-export const setPropertyString: (name: string, value: string, generation?: number) => Promise<void>;
-export const getPropertyString: (name: string) => string;
-export const probeStreamRecord: () => boolean;
-export const setStreamRecord: (path: string, generation: number) => Promise<void>;
-export const getStreamRecordError: (generation: number) => number;
-export const releaseStreamRecord: (generation: number) => void;
-export const commandStringAsync: (command: string, generation: number) => Promise<void>;
-export const commandString: (cmd: string) => void;
-export const setGeometry: (width: number, height: number, generation?: number) => Promise<void>;
-export const reconfigureSurface: (width: number, height: number, generation: number) => Promise<void>;
-export const switchSurface: (surfaceId: string, generation: number, width?: number, height?: number) => Promise<void>;
-export const getSurfaceSize: () => { width: number; height: number };
-export const destroy: () => void;
+export const activateGeneration: (playerId: number, generation: number) => void;
+export const setPropertyString: (playerId: number, name: string, value: string, generation?: number) => Promise<void>;
+export const getPropertyString: (playerId: number, name: string) => string;
+export const probeStreamRecord: (playerId: number) => boolean;
+export const setStreamRecord: (playerId: number, path: string, generation: number) => Promise<void>;
+export const getStreamRecordError: (playerId: number, generation: number) => number;
+export const releaseStreamRecord: (playerId: number, generation: number) => void;
+export const commandStringAsync: (playerId: number, command: string, generation: number) => Promise<void>;
+export const commandString: (playerId: number, cmd: string) => void;
+export const setGeometry: (playerId: number, width: number, height: number, generation?: number) => Promise<void>;
+export const reconfigureSurface: (playerId: number, width: number, height: number, generation: number) => Promise<void>;
+export const switchSurface: (playerId: number, surfaceId: string, generation: number, width?: number, height?: number) => Promise<void>;
+export const getSurfaceSize: (playerId: number) => { width: number; height: number };
+export const destroy: (playerId: number) => void;
