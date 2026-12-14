@@ -543,7 +543,9 @@ class MpvOhosVideoController extends VideoPlayerController {
       if (_mpvDisposed ||
           event is! Map ||
           event['playerId'] != _playerId ||
-          event['gen'] != _generation) return;
+          event['gen'] != _generation) {
+        return;
+      }
       if (!_eventFanout.isClosed) {
         _eventFanout.add(event);
       }

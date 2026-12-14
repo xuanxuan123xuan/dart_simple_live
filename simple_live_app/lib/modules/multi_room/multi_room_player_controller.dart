@@ -179,6 +179,7 @@ class MultiRoomPlayerController extends GetxController {
     this.item, {
     this.onPlayerOpened,
     this.roomCount,
+    this.onPreviewFailure,
     double? initialVolume,
     bool? initialShowDanmaku,
     int? initialQualityIndex,
@@ -216,6 +217,7 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   final int Function()? roomCount;
+  final void Function()? onPreviewFailure;
   late final MultiRoomBackend player = PlatformUtils.isOhos
       ? OhosMpvBackend(
           preview: configuration.preferLowestQuality,
@@ -238,6 +240,7 @@ class MultiRoomPlayerController extends GetxController {
     if (_operationCancelled || _routeTransitionClosed) return;
     if (!configuration.enableAutomaticRecovery || paused.value) {
       errorText.value = error;
+      onPreviewFailure?.call();
       return;
     }
     unawaited(_handleStreamError(error));

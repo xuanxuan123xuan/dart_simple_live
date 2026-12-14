@@ -772,6 +772,13 @@ class LiveRoomController extends PlayerController
   bool _holdPreviewPromotingMain = false;
   bool _holdPreviewClosing = false;
   int _holdPreviewRevision = 0;
+  Completer<void>? _ohosPreviewCancelled;
+
+  int _nextHoldPreviewRevision() {
+    _ohosPreviewCancelled?.complete();
+    _ohosPreviewCancelled = null;
+    return ++_holdPreviewRevision;
+  }
 
   /// 聊天消息列表
   RxList<LiveMessage> messages = RxList<LiveMessage>();
@@ -1067,6 +1074,7 @@ class LiveRoomController extends PlayerController
 
   @override
   void attachOhosVideoController(VideoPlayerController controller) {
+    ohosResumePaused = false;
     final previous = ohosVideoController;
     if (previous is MpvOhosVideoController) previous.onFileLoadedChanged = null;
     super.attachOhosVideoController(controller);
@@ -6169,9 +6177,24 @@ class LiveRoomController extends PlayerController
     );
   }
 
+  final ohosMultiRoomActive = false.obs;
+  bool ohosResumePaused = false;
+
+  double get _previewMainVolume => Utils.isOhos
+      ? ohosVolume.value * 100
+      : player.state.volume.clamp(0, 100).toDouble();
+
+  bool get _recordingDuringPreview => Utils.isOhos &&
+      (ohosRecordingState.value == OhosRecordingState.starting ||
+       ohosRecordingState.value == OhosRecordingState.recording ||
+       ohosRecordingState.value == OhosRecordingState.stopping);
+
   void startFollowHoldPreview(FollowUser follow) {
-    if (Utils.isOhos) {
-      SmartDialog.showToast("鸿蒙版暂不支持长按预览");
+    if (Utils.isOhos &&
+        (ohosMultiRoomActive.value ||
+            isBackground ||
+            _holdPreviewPromotingMain ||
+            isPlayerClosing)) {
       return;
     }
     if (Platform.isIOS && !_holdPreviewEnabledOnIos) {
@@ -6191,10 +6214,10 @@ class LiveRoomController extends PlayerController
     if (target.key == "${site.id}_$roomId" || _roomDisposed) {
       return;
     }
-    final mainShouldPlay = player.state.playing || player.state.buffering;
+    final mainShouldPlay = _shouldResumeAfterInlineMultiRoom();
     _holdPreviewMainWasPlaying = mainShouldPlay;
 
-    final revision = ++_holdPreviewRevision;
+    final revision = _nextHoldPreviewRevision();
     _holdPreviewLingerTimer?.cancel();
     _holdPreviewLingerTimer = null;
     _holdPreviewLingerDeadline = null;
@@ -6243,7 +6266,7 @@ class LiveRoomController extends PlayerController
       return;
     }
     _holdPreviewClosing = true;
-    _holdPreviewRevision += 1;
+    _nextHoldPreviewRevision();
     _holdPreviewLingerTimer?.cancel();
     _holdPreviewLingerTimer = null;
     _holdPreviewLingerDeadline = null;
@@ -6362,14 +6385,21 @@ class LiveRoomController extends PlayerController
   }) async {
     if (!_isCurrentHoldPreview(revision, item.key)) return;
     final expectedMainMuted = mutedState.value;
-    final expectedMainVolume = player.state.volume.clamp(0, 100).toDouble();
+    final expectedMainVolume = _previewMainVolume;
     final tag = "live-room-hold-preview-${identityHashCode(this)}-$revision";
     var loadCancelled = false;
+    final cancellation = Utils.isOhos ? Completer<void>() : null;
+    _ohosPreviewCancelled = cancellation;
     final preview = Get.put(
       MultiRoomPlayerController(
         item,
         initialShowDanmaku: false,
         lightweightPreview: true,
+        onPreviewFailure: () {
+          if (_isCurrentHoldPreview(revision, item.key)) {
+            unawaited(closeFollowHoldPreview());
+          }
+        },
         externalCancellation: () =>
             loadCancelled || !_isCurrentHoldPreview(revision, item.key),
       ),
@@ -6379,24 +6409,22 @@ class LiveRoomController extends PlayerController
     _holdPreviewPlayerTag = tag;
     _markHoldPreviewOverlayNeedsBuild();
 
-    final loadTimeoutTimer = Timer(_holdPreviewLoadTimeout, () {
+    try {
+      await Future.any<void>([
+        preview.load(),
+        if (cancellation != null) cancellation.future,
+      ]).timeout(_holdPreviewLoadTimeout);
+    } on TimeoutException {
       loadCancelled = true;
       if (!_isCurrentHoldPreview(revision, item.key)) return;
       preview.errorText.value = "预览加载超时";
       _markHoldPreviewOverlayNeedsBuild();
-      if (_holdPreviewPhase == LiveRoomHoldPreviewPhase.loadingPrevious) {
-        _holdPreviewRevision += 1;
-        _holdPreviewPhase = LiveRoomHoldPreviewPhase.closed;
-        _holdPreviewItem = null;
-        _removeHoldPreviewOverlay();
+      if (Utils.isOhos ||
+          _holdPreviewPhase == LiveRoomHoldPreviewPhase.loadingPrevious) {
+        unawaited(closeFollowHoldPreview());
       }
-    });
-    try {
-      await preview.load();
-    } finally {
-      loadTimeoutTimer.cancel();
+      return;
     }
-    if (loadCancelled) return;
     if (!_isCurrentHoldPreview(revision, item.key) ||
         preview.errorText.value.isNotEmpty ||
         !preview.liveStatus.value) {
@@ -6411,10 +6439,12 @@ class LiveRoomController extends PlayerController
       }
       return;
     }
-    final advancing = await preview.waitUntilActuallyPlaying(
-      const Duration(seconds: 3),
-    );
-    if (!advancing || !_isCurrentHoldPreview(revision, item.key)) {
+    final advancing = await Future.any<bool>([
+      preview.waitUntilActuallyPlaying(const Duration(seconds: 3)),
+      if (cancellation != null) cancellation.future.then((_) => false),
+    ]);
+    if (!advancing || !_isCurrentHoldPreview(revision, item.key) ||
+        preview.errorText.value.isNotEmpty) {
       if (_isCurrentHoldPreview(revision, item.key)) {
         preview.errorText.value = "预览起播超时";
         _markHoldPreviewOverlayNeedsBuild();
@@ -6436,7 +6466,7 @@ class LiveRoomController extends PlayerController
         mainShouldPlay: mainShouldPlay,
       );
     }
-    if (allowAudio &&
+    if (allowAudio && !_recordingDuringPreview &&
         AppSettingsController.instance.liveRoomHoldPreviewAudio.value &&
         _isCurrentHoldPreview(revision, item.key)) {
       await _giveAudioToHoldPreviewLocked(
@@ -6462,6 +6492,7 @@ class LiveRoomController extends PlayerController
     required bool expectedMainMuted,
     required double expectedMainVolume,
   }) async {
+    if (Utils.isOhos) return;
     // A muted Player.open may still take iOS' shared audio session. Reapply
     // the main room's exact session state, then verify both timelines once
     // more because that audio-session activation can interrupt the preview.
@@ -6558,7 +6589,7 @@ class LiveRoomController extends PlayerController
       return;
     }
     _holdPreviewAudioSnapshot = _HoldPreviewAudioSnapshot(
-      volume: player.state.volume.clamp(0, 100).toDouble(),
+      volume: _previewMainVolume,
       muted: mutedState.value,
     );
     _holdPreviewOwnsAudio = true;
@@ -6614,7 +6645,7 @@ class LiveRoomController extends PlayerController
     _holdPreviewPlayerTag = null;
     if (preview == null) return;
     final expectedMainMuted = mutedState.value;
-    final expectedMainVolume = player.state.volume.clamp(0, 100).toDouble();
+    final expectedMainVolume = _previewMainVolume;
     await WidgetsBinding.instance.endOfFrame;
     try {
       await preview.disposePreviewPlayer();
@@ -6624,7 +6655,7 @@ class LiveRoomController extends PlayerController
         await Get.delete<MultiRoomPlayerController>(tag: tag, force: true);
       }
     }
-    if (!_roomDisposed && !isPlayerClosing) {
+    if (!Utils.isOhos && !_roomDisposed && !isPlayerClosing) {
       await setSessionPlayerVolume(
         expectedMainMuted ? 0 : expectedMainVolume,
       );
@@ -6668,7 +6699,7 @@ class LiveRoomController extends PlayerController
         _holdPreviewItem == null) {
       return;
     }
-    final revision = ++_holdPreviewRevision;
+    final revision = _nextHoldPreviewRevision();
     final target = _holdPreviewItem!;
     final previous = MultiRoomItem(
       site: site,
@@ -6689,11 +6720,13 @@ class LiveRoomController extends PlayerController
             !_isCurrentHoldPreview(revision, target.key)) {
           return;
         }
-        await targetPreview.playerMutationsIdle;
+        if (!Utils.isOhos) await targetPreview.playerMutationsIdle;
         if (!_isCurrentHoldPreview(revision, target.key)) return;
         bool switched;
         _holdPreviewPromotingMain = true;
         try {
+          // Restore audio ownership before the main surface is replaced.
+          if (Utils.isOhos) await _restoreHoldPreviewMainAudioLocked();
           await resetRoom(
             target.site,
             target.roomId,
@@ -6778,6 +6811,25 @@ class LiveRoomController extends PlayerController
         !_roomDisposed &&
         revision == _holdPreviewRevision &&
         "${site.id}_$roomId" == target.key;
+    if (Utils.isOhos) {
+      final deadline = DateTime.now().add(const Duration(seconds: 12));
+      MpvOhosVideoController? observed;
+      while (stillCurrent() && !isBackground && !loadError.value &&
+          DateTime.now().isBefore(deadline)) {
+        final current = ohosVideoController;
+        if (current is MpvOhosVideoController && current.visualReady &&
+            current.value.isPlaying && liveStatus.value) {
+          if (!identical(observed, current)) {
+            observed = current;
+            baseline = current.value.position;
+          } else if ((current.value.position - baseline!).inMilliseconds.abs() >= 20) {
+            return true;
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      return false;
+    }
     try {
       subscription = player.stream.position.listen(
         (position) {
@@ -7051,10 +7103,23 @@ class LiveRoomController extends PlayerController
 
     // 等待右侧选择面板退场，避免遮罩与路由动画叠在一起。
     await Future.delayed(const Duration(milliseconds: 220));
+    if (_roomDisposed || isPlayerClosing || ohosMultiRoomActive.value) return;
+    if (Utils.isOhos) {
+      await closeFollowHoldPreview();
+      await stopOhosRecording(reason: '进入多开');
+      if (_roomDisposed || isPlayerClosing || ohosMultiRoomActive.value) return;
+    }
     final shouldResumeSingleRoom = _shouldResumeAfterInlineMultiRoom();
     final positionBeforeMultiRoom = _lastKnownPlayerPosition;
     try {
-      if (shouldResumeSingleRoom) {
+      if (Utils.isOhos) {
+        final main = ohosVideoController;
+        ohosResumePaused = main != null && !shouldResumeSingleRoom;
+        ohosMultiRoomActive.value = true;
+        if (main is MpvOhosVideoController) await main.stopPlayback();
+        await WidgetsBinding.instance.endOfFrame;
+        if (_roomDisposed || isPlayerClosing) return;
+      } else if (shouldResumeSingleRoom) {
         await _pauseForInlineMultiRoom();
       }
       final result = await AppNavigator.toMultiRoom(
@@ -7064,11 +7129,14 @@ class LiveRoomController extends PlayerController
       if (result is MultiRoomOpenSingleResult &&
           !_roomDisposed &&
           !isPlayerClosing) {
+        ohosResumePaused = false;
         await resetRoom(result.room.site, result.room.roomId);
       }
     } finally {
       if (!_roomDisposed && !isPlayerClosing) {
-        if (shouldResumeSingleRoom) {
+        if (Utils.isOhos) {
+          ohosMultiRoomActive.value = false;
+        } else if (shouldResumeSingleRoom) {
           await _resumeAfterInlineMultiRoom(positionBeforeMultiRoom);
         }
         if (fullScreenState.value) {

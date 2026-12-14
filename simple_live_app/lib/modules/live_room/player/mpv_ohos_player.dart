@@ -39,6 +39,7 @@ class MpvOhosPlayer extends StatefulWidget {
     this.fit = BoxFit.contain,
     this.forcedAspectRatio,
     required this.initialVolume,
+    this.initiallyPaused = false,
     required this.sessionGeneration,
     required this.requestedPlaybackProfile,
     this.diagnosticQuality,
@@ -59,6 +60,7 @@ class MpvOhosPlayer extends StatefulWidget {
   final BoxFit fit;
   final double? forcedAspectRatio;
   final double initialVolume;
+  final bool initiallyPaused;
   final int sessionGeneration;
   final String requestedPlaybackProfile;
   /// Present for Kuaishou so quality labels can be checked against the
@@ -179,6 +181,7 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
       setState(() {});
     }
 
+    final initiallyPaused = widget.initiallyPaused;
     final controller = MpvOhosVideoController(
       url: widget.url,
       httpHeaders: widget.headers ?? const <String, String>{},
@@ -200,12 +203,17 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
       if (!_isCurrent(generation, controller)) {
         return;
       }
+      await controller.setVolume(widget.initialVolume.clamp(0.0, 1.0));
+      if (initiallyPaused) await controller.pause();
       await controller.mpvLoad(
         url: widget.url,
         headers: widget.headers ?? const <String, String>{},
       );
-      await controller.setVolume(widget.initialVolume.clamp(0.0, 1.0));
-      await controller.play();
+      if (initiallyPaused) {
+        await controller.pause();
+      } else {
+        await controller.play();
+      }
       if (!_isCurrent(generation, controller)) {
         return;
       }
@@ -217,7 +225,7 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
       if (!_isCurrent(generation, controller)) {
         return;
       }
-      _startFirstFrameTimeout(generation, controller);
+      if (!initiallyPaused) _startFirstFrameTimeout(generation, controller);
       _handleValueChanged(controller);
     } catch (e) {
       if (!_isCurrent(generation, controller)) {

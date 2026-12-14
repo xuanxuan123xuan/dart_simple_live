@@ -759,6 +759,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       builder: (context) => ColoredBox(
         color: Colors.black,
         child: Obx(() {
+          if (controller.ohosMultiRoomActive.value) return const SizedBox.expand();
           final revision = controller.ohosPlayerRevision.value;
           controller.ohosScaleRevision.value;
           final fullScreen = controller.fullScreenState.value;
@@ -859,6 +860,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                         controller.updateOhosPlaybackProfileDecision,
                     onCompleted: controller.mediaEnd,
                     initialVolume: controller.ohosVolume.value,
+                    initiallyPaused: controller.ohosResumePaused,
                     fit: fit,
                     forcedAspectRatio: forcedAspectRatio,
                   ),
@@ -1021,6 +1023,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ),
           ),
           AppStyle.hGap12,
+          if (PlatformUtils.supportsInlineMultiRoomOf(context))
+            IconButton(
+              tooltip: "添加直播间并进入多开",
+              onPressed: controller.showAddToMultiRoomPanel,
+              icon: const Icon(Remix.play_list_add_line, color: Colors.white),
+            ),
           IconButton(
             tooltip: "快捷入口",
             onPressed: () => showQuickAccess(controller),
