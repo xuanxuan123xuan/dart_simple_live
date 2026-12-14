@@ -16,14 +16,23 @@ export 'recording_models.dart';
 
 class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   static const _timelineTimeout = Duration(seconds: 12);
-  RecordingService(
-      {RecordingBackend? backend, RecordingBackend? captureBackend})
-      : _backend = backend ?? const OhosRecordingBackend(),
+  RecordingService({
+    RecordingBackend? backend,
+    RecordingBackend? captureBackend,
+    bool Function()? directoryWatchingSupported,
+    Stream<FileSystemEvent> Function(String path)? directoryWatcher,
+  })  : _directoryWatchingSupported = directoryWatchingSupported ??
+            (() => Platform.operatingSystem != 'ohos'),
+        _directoryWatcher = directoryWatcher ??
+            ((path) => Directory(path).watch(recursive: true)),
+        _backend = backend ?? const OhosRecordingBackend(),
         _captureBackend =
             captureBackend ?? (backend ?? const OhosRecordingBackend());
   static final RecordingService instance = RecordingService();
   final RecordingBackend _backend;
   final RecordingBackend _captureBackend;
+  final bool Function() _directoryWatchingSupported;
+  final Stream<FileSystemEvent> Function(String path) _directoryWatcher;
   final List<RecordingSession> _sessions = [];
   final List<String> _queue = [];
   final Set<String> _cancelled = {};
@@ -217,12 +226,19 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
 
   void _watchDirectory(String root) {
     unawaited(_directoryWatch?.cancel());
-    _directoryWatch = Directory(root).watch(recursive: true).listen((_) {
-      _scheduleDirectoryRefresh();
-    }, onError: (Object error, StackTrace stack) {
+    _directoryWatch = null;
+    if (!_directoryWatchingSupported()) return;
+    try {
+      _directoryWatch = _directoryWatcher(root).listen((_) {
+        _scheduleDirectoryRefresh();
+      }, onError: (Object error, StackTrace stack) {
+        RecordingDiagnostics.instance.write('service.directory.watchFailed',
+            data: {'directory': root}, error: error, stackTrace: stack);
+      });
+    } on Object catch (error, stack) {
       RecordingDiagnostics.instance.write('service.directory.watchFailed',
           data: {'directory': root}, error: error, stackTrace: stack);
-    });
+    }
   }
 
   void _scheduleDirectoryRefresh() {

@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
+import 'package:simple_live_app/services/recording/ohos_recording_directory.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 
 const _recordingModeKey = 'RecordingMode';
@@ -113,6 +114,7 @@ Future<void> rememberRecordingDirectory(Directory directory) async {
 }
 
 Future<Directory?> resolveOrChooseRecordingDirectory() async {
+  if (Utils.isOhos) return getOhosRecordingDirectory();
   if (_isDesktop &&
       LocalStorageService.instance
           .getValue<String>(_recordingDirectoryKey, '')
@@ -125,6 +127,13 @@ Future<Directory?> resolveOrChooseRecordingDirectory() async {
 
 /// Resolves the configured folder for session discovery and recording setup.
 Future<Directory> resolveRecordingDirectory({bool create = false}) async {
+  if (Utils.isOhos) {
+    final directory = await getOhosRecordingDirectory();
+    if (create && !await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return directory;
+  }
   String? configured;
   if (_isDesktop) {
     final value = LocalStorageService.instance

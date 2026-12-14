@@ -60,6 +60,48 @@ class _Backend implements RecordingBackend {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('initializes recordings when directory watching is unsupported',
+      () async {
+    final root = await Directory.systemTemp
+        .createTemp('simple-live-recording-');
+    var watcherCalls = 0;
+    final service = RecordingService(
+      directoryWatchingSupported: () => false,
+      directoryWatcher: (_) {
+        watcherCalls++;
+        throw StateError('Directory watching should have been skipped');
+      },
+    );
+    addTearDown(() async {
+      await service.shutdown();
+      await root.delete(recursive: true);
+    });
+
+    await service.initialize(root.path);
+
+    expect(service.directoryPath, root.path);
+    expect(watcherCalls, 0);
+  });
+
+  test('initializes recordings when the directory watcher throws', () async {
+    final root = await Directory.systemTemp
+        .createTemp('simple-live-recording-');
+    final service = RecordingService(
+      directoryWatchingSupported: () => true,
+      directoryWatcher: (_) => throw FileSystemException(
+        'File system watching is not supported on this platform',
+      ),
+    );
+    addTearDown(() async {
+      await service.shutdown();
+      await root.delete(recursive: true);
+    });
+
+    await service.initialize(root.path);
+
+    expect(service.directoryPath, root.path);
+  });
+
   test('service persists a session and serializes file actions', () async {
     _Source.stopCalls = 0;
     _Source.releaseCalls = 0;
