@@ -41,9 +41,9 @@ class _OhosRecordingSheet extends StatelessWidget {
               ),
               subtitle: Text(
                 busy
-                    ? '请等待播放器 source 完成切换'
+                    ? '请稍候'
                     : active
-                    ? '关闭录制后由播放器 Native source 完成收尾'
+                    ? '停止后可在录制文件中查看'
                     : capabilityStatus ??
                         unavailable ??
                         '按当前播放器线路录制，离开直播间时自动保存',
@@ -57,7 +57,7 @@ class _OhosRecordingSheet extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.video_library_outlined),
               title: const Text('录制文件'),
-              subtitle: const Text('查看实际 RecordingService session'),
+              subtitle: const Text('查看、另存或分享录制的视频'),
               onTap: () {
                 Get.back();
                 Get.toNamed(RoutePath.kRecordings);

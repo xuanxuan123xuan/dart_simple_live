@@ -41,6 +41,7 @@ String recordingModeDescription(RecordingMode mode) => switch (mode) {
     };
 
 Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
+  if (Utils.isOhos) return RecordingMode.videoOnly;
   final storage = LocalStorageService.instance;
   final saved = storage.getValue<String>(_recordingModeKey, 'videoOnly');
   var selected = RecordingMode.values.firstWhere(

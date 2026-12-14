@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/services/recording/recording_backend.dart';
@@ -15,6 +17,7 @@ class _Source implements RecordingSource, RecordingSourceLifetime {
   Future<void> stop() async {
     stopCalls++;
   }
+
   @override
   Future<Duration> mediaPosition() async => const Duration(seconds: 1);
   @override
@@ -26,6 +29,25 @@ class _Source implements RecordingSource, RecordingSourceLifetime {
   @override
   Future<void> release() async {
     releaseCalls++;
+  }
+}
+
+class _MkvSource extends _Source {
+  const _MkvSource();
+
+  @override
+  Future<RecordingTimeline?> timeline() async => null;
+
+  @override
+  Future<void> start(String path) async {
+    final ticks = ByteData(8)..setFloat64(0, 32500);
+    await File(path).writeAsBytes([
+      0x1a, 0x45, 0xdf, 0xa3, 0x80, // EBML
+      0x18, 0x53, 0x80, 0x67, 0xff, // Segment of unknown size
+      0x15, 0x49, 0xa9, 0x66, 0x92, // Info
+      0x44, 0x89, 0x88, ...ticks.buffer.asUint8List(),
+      0x2a, 0xd7, 0xb1, 0x83, 0x1e, 0x84, 0x80, // 2 ms per tick
+    ]);
   }
 }
 
@@ -45,25 +67,79 @@ class _Backend implements RecordingBackend {
       {Duration? duration, Duration start = Duration.zero}) async {
     await File(input).copy(output);
   }
+
   @override
   Future<void> transcode(String input, String output) => remux(input, output);
   @override
-  Future<void> burn(RecordingSession session, String output,
-      bool Function() cancelled,
+  Future<void> burn(
+      RecordingSession session, String output, bool Function() cancelled,
       {void Function(double progress)? onProgress}) async {
     await remux(session.rawPath, output);
     onProgress?.call(1);
   }
+
   @override
   Future<void> cancel() async {}
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('OHOS saves MKV duration, repairs legacy times and releases readers',
+      () async {
+    final root =
+        await Directory.systemTemp.createTemp('simple-live-recording-');
+    final service = RecordingService(directoryWatchingSupported: () => false);
+    addTearDown(() async {
+      await service.shutdown();
+      await root.delete(recursive: true);
+    });
+    await service.initialize(root.path);
+    await service.start(const RecordingStartRequest(
+      roomId: 'room',
+      roomTitle: '测试房间',
+      platform: 'test',
+      mode: RecordingMode.videoOnly,
+      source: _MkvSource(),
+    ));
+    final session = service.activeSession!;
+    await service.stop();
+    expect(session.status, RecordingStatus.complete);
+    expect(session.durationMs, 65000);
+    expect(session.outputPath, session.rawPath);
+    expect(await File('${session.directory}/frames.jsonl').exists(), isFalse);
+    final manifest = File('${session.directory}/session.json');
+    final saved = jsonDecode(await manifest.readAsString()) as Map;
+    expect(saved['durationMs'], 65000);
+    saved['durationMs'] = 1;
+    await manifest.writeAsString(jsonEncode(saved));
+    await service.scan();
+    expect(service.sessions.single.durationMs, 65000);
+    await service.withSessionFiles(session.id, (_) async {
+      await expectLater(service.deleteSession(session.id), throwsStateError);
+      await expectLater(service.exportSession(session.id), throwsStateError);
+    });
+    await service.deleteSession(session.id);
+    expect(service.sessions, isEmpty);
+    expect(await Directory(session.directory).exists(), isFalse);
+  });
+
+  test('incomplete MKV uses the last raw write instead of the scan time',
+      () async {
+    final root =
+        await Directory.systemTemp.createTemp('simple-live-recording-');
+    addTearDown(() => root.delete(recursive: true));
+    final file = await File('${root.path}/raw.mkv').writeAsBytes([0x18, 0x53]);
+    final start = DateTime.utc(2026, 1, 1);
+    await file.setLastModified(start.add(const Duration(seconds: 42)));
+    final media =
+        await const OhosRecordingBackend().probe(file.path, startedAt: start);
+    expect(media.duration, const Duration(seconds: 42));
+  });
+
   test('initializes recordings when directory watching is unsupported',
       () async {
-    final root = await Directory.systemTemp
-        .createTemp('simple-live-recording-');
+    final root =
+        await Directory.systemTemp.createTemp('simple-live-recording-');
     var watcherCalls = 0;
     final service = RecordingService(
       directoryWatchingSupported: () => false,
@@ -84,8 +160,8 @@ void main() {
   });
 
   test('initializes recordings when the directory watcher throws', () async {
-    final root = await Directory.systemTemp
-        .createTemp('simple-live-recording-');
+    final root =
+        await Directory.systemTemp.createTemp('simple-live-recording-');
     final service = RecordingService(
       directoryWatchingSupported: () => true,
       directoryWatcher: (_) => throw FileSystemException(
@@ -105,7 +181,8 @@ void main() {
   test('service persists a session and serializes file actions', () async {
     _Source.stopCalls = 0;
     _Source.releaseCalls = 0;
-    final root = await Directory.systemTemp.createTemp('simple-live-recording-');
+    final root =
+        await Directory.systemTemp.createTemp('simple-live-recording-');
     final service = RecordingService(backend: const _Backend());
     addTearDown(() async {
       await service.shutdown();

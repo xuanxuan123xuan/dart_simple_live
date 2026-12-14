@@ -282,6 +282,17 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _refreshFileState(RecordingSession session) async {
+    // Older OHOS manifests stored a one-millisecond placeholder.
+    if (_backend is OhosRecordingBackend && session.durationMs <= 1) {
+      try {
+        final info = await _probeRaw(_backend, session);
+        if (info.valid) session.durationMs = info.duration.inMilliseconds;
+      } on FileSystemException {
+        // A missing or unreadable raw file must not hide other recordings.
+      } on StateError {
+        // Empty captures have no duration.
+      }
+    }
     final output = session.outputPath == null || session.outputPath!.isEmpty
         ? null
         : File(session.outputPath!);
@@ -367,7 +378,9 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
 
     try {
       stage(phase);
-      await Directory(p.join(session.directory, 'sprites'))
+      await Directory(session.mode == RecordingMode.videoOnly
+              ? session.directory
+              : p.join(session.directory, 'sprites'))
           .create(recursive: true);
       stage('saveInitialManifest');
       await _save(session);
@@ -384,10 +397,12 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       _spriteIds.clear();
       _materialError = null;
       _materialWrites = Future.value();
-      _frames = File(p.join(session.directory, 'frames.jsonl')).openWrite();
-      unawaited(_frames!.done.then<void>((_) {}, onError: (Object error) {
-        _materialError = error;
-      }));
+      if (session.mode != RecordingMode.videoOnly) {
+        _frames = File(p.join(session.directory, 'frames.jsonl')).openWrite();
+        unawaited(_frames!.done.then<void>((_) {}, onError: (Object error) {
+          _materialError = error;
+        }));
+      }
       _sessions.insert(0, session);
       stage('ready');
       await _save(session);
@@ -570,11 +585,17 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (identical(_source, source)) _source = null;
   }
 
-  Future<RecordingMediaInfo> _probeValid(String path) async {
+  Future<RecordingMediaInfo> _probeRaw(
+          RecordingBackend backend, RecordingSession session) =>
+      backend is OhosRecordingBackend
+          ? backend.probe(session.rawPath, startedAt: session.createdAt)
+          : backend.probe(session.rawPath);
+
+  Future<RecordingMediaInfo> _probeValid(RecordingSession session) async {
     Object? lastError;
     for (var attempt = 0; attempt < 8; attempt++) {
       try {
-        final info = await _captureBackend.probe(path);
+        final info = await _probeRaw(_captureBackend, session);
         if (info.valid) return info;
         lastError = StateError('Invalid recording media');
       } on Object catch (error) {
@@ -602,6 +623,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         session.phase = RecordingLifecycleState.stopping;
       }
     }
+
     stage('stopping');
     try {
       await _save(session);
@@ -629,7 +651,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
       await _source!.stop();
       stage('sourceStopped');
       probeAttempted = true;
-      info = await _probeValid(session.rawPath);
+      info = await _probeValid(session);
       stage('probed');
       if (beforeStopError != null) throw beforeStopError;
       RecordingTimeline? timeline;
@@ -663,7 +685,15 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         session.fileState = RecordingFileState.raw;
       }
       session.stopReason = reason;
-      session.status = RecordingStatus.ready;
+      // MPV has already finalized the playable MKV. No second export is needed.
+      if (_backend is OhosRecordingBackend &&
+          session.mode == RecordingMode.videoOnly) {
+        session.status = RecordingStatus.complete;
+        session.fileState = RecordingFileState.playable;
+        session.exportProgress = 1;
+      } else {
+        session.status = RecordingStatus.ready;
+      }
       session.failure = null;
       session.phase = RecordingLifecycleState.idle;
     } on Object catch (error) {
@@ -683,7 +713,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         session.outputPath = raw.path;
       } else if (!probeAttempted) {
         try {
-          info = await _probeValid(raw.path);
+          info = await _probeValid(session);
           session.outputPath = info.valid ? raw.path : null;
         } on Object {
           session.outputPath = null;
@@ -768,7 +798,8 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
             ? RecordingErrorCode.unsupported
             : fallback,
         message: error.message ?? error.toString(),
-        nativeCode: error.details is num ? (error.details as num).toInt() : null,
+        nativeCode:
+            error.details is num ? (error.details as num).toInt() : null,
         nativeErrorCode: error.code,
         cause: error.toString(),
         occurredAt: DateTime.now(),
@@ -838,9 +869,10 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
     if (_shuttingDown) throw StateError('Recording service is shut down');
     if (_scanningRoot) throw StateError('Recording directory scan is busy');
     _cancelled.remove(id);
-    session.exportBurnDanmaku = burnDanmaku ||
-        session.exportBurnDanmaku ||
-        session.mode == RecordingMode.burnDanmaku;
+    session.exportBurnDanmaku = _backend is! OhosRecordingBackend &&
+        (burnDanmaku ||
+            session.exportBurnDanmaku ||
+            session.mode == RecordingMode.burnDanmaku);
     session.exportProgress = 0;
     session.status = RecordingStatus.queued;
     session.fileState = RecordingFileState.exporting;
@@ -882,7 +914,7 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
         final temporary = p.join(session.directory, 'export.partial.mp4');
         try {
           _ensureExportCanContinue(session, foregroundGeneration);
-          final info = await _backend.probe(session.rawPath);
+          final info = await _probeRaw(_backend, session);
           _ensureExportCanContinue(session, foregroundGeneration);
           if (!info.valid) throw StateError('Invalid media');
           session.durationMs = info.duration.inMilliseconds;
@@ -939,7 +971,9 @@ class RecordingService extends ChangeNotifier with WidgetsBindingObserver {
             session.status = RecordingStatus.complete;
             session.fileState = RecordingFileState.exported;
             session.exportProgress = 1;
-            session.error = 'MP4无法无损封装，已保留原始MKV（含录制缓存尾部）';
+            session.error = _backend is OhosRecordingBackend
+                ? null
+                : 'MP4无法无损封装，已保留原始MKV（含录制缓存尾部）';
             developer.log('stage=exported mode=raw',
                 name: 'simple_live.recording');
           } else {

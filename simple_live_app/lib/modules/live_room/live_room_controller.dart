@@ -1024,7 +1024,7 @@ class LiveRoomController extends PlayerController
         recordingError != null) {
       return '录制失败：${recordingError.message}';
     }
-    return '可尝试录制原始 MKV，录制结果以停止后的文件检查为准';
+    return '仅录制直播画面和声音，离开直播间时自动保存';
   }
 
   bool _canStartRecording() =>

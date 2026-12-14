@@ -59,7 +59,7 @@ class _RecordingsPageState extends State<RecordingsPage> {
     if (!_busy.add(session.id)) return;
     if (mounted) setState(() {});
     try {
-      await _service.withSessionFiles(session.id, (_) => action());
+      await action();
     } catch (error) {
       SmartDialog.showToast('$failure：$error');
     } finally {
@@ -68,13 +68,23 @@ class _RecordingsPageState extends State<RecordingsPage> {
     }
   }
 
+  // Only readers need a lease. Delete and export acquire their own protection.
+  Future<void> _read(RecordingSession session,
+          Future<void> Function(String path) action, String failure) =>
+      _run(
+          session,
+          () => _service.withSessionFiles(
+              session.id, (current) async => action(await _output(current))),
+          failure);
+
   Future<void> _delete(RecordingSession session) async {
     final confirmed = await Utils.showDialogSafe<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除录制'),
-        content: Text(session.roomTitle.isEmpty ? '确认删除这份录制吗？' :
-            '确认删除“${session.roomTitle}”吗？'),
+        content: Text(session.roomTitle.isEmpty
+            ? '确认删除这份录制吗？'
+            : '确认删除“${session.roomTitle}”吗？'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -105,20 +115,19 @@ class _RecordingsPageState extends State<RecordingsPage> {
         '导出失败',
       );
 
-  Future<void> _share(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
+  Future<void> _share(RecordingSession session) => _read(session, (path) async {
         await OhosDocumentService.shareFile(path, title: p.basename(path));
       }, '分享失败');
 
-  Future<void> _saveAs(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
+  Future<void> _saveAs(RecordingSession session) =>
+      _read(session, (path) async {
         if (!Utils.isOhos) throw UnsupportedError('仅鸿蒙文件导出可用');
         final saved = await OhosDocumentService.saveFile(File(path));
         if (saved) SmartDialog.showToast('录制已导出');
       }, '导出失败');
 
-  Future<void> _play(RecordingSession session) => _run(session, () async {
-        final path = await _output(session);
+  Future<void> _play(RecordingSession session) => _read(session, (path) async {
+        if (!mounted) return;
         final lifetime = RecordingPlaybackLifetime();
         try {
           await Navigator.of(context).push<void>(MaterialPageRoute(
@@ -141,10 +150,12 @@ class _RecordingsPageState extends State<RecordingsPage> {
         actions: [
           IconButton(
             tooltip: '刷新',
-            onPressed: _loading ? null : () => setState(() {
-                  _loading = true;
-                  unawaited(_load());
-                }),
+            onPressed: _loading
+                ? null
+                : () => setState(() {
+                      _loading = true;
+                      unawaited(_load());
+                    }),
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -161,8 +172,9 @@ class _RecordingsPageState extends State<RecordingsPage> {
           final sessions = _service.sessions;
           if (sessions.isEmpty) {
             return Center(
-              child: Text(_directory == null ? '暂无录制文件' :
-                  '暂无录制文件\n${_directory!.path}', textAlign: TextAlign.center),
+              child: Text(
+                  _directory == null ? '暂无录制文件' : '暂无录制文件\n${_directory!.path}',
+                  textAlign: TextAlign.center),
             );
           }
           return ListView.separated(
@@ -171,9 +183,11 @@ class _RecordingsPageState extends State<RecordingsPage> {
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (context, index) {
               final session = sessions[index];
-              final busy = _busy.contains(session.id) ||
-                  _service.isScanningDirectory;
+              final busy =
+                  _busy.contains(session.id) || _service.isScanningDirectory;
               return RecordingSessionTile(
+                key: ValueKey(session.id),
+                videoOnly: Utils.isOhos,
                 session: session,
                 operationBusy: busy,
                 onDelete: () => _delete(session),
@@ -182,7 +196,8 @@ class _RecordingsPageState extends State<RecordingsPage> {
                 onShare: () => _share(session),
                 onSaveAs: () => _saveAs(session),
                 onPlay: () => _play(session),
-                onCompose: () => _run(session,
+                onCompose: () => _run(
+                    session,
                     () => _service.exportSession(session.id, burnDanmaku: true),
                     '合成失败'),
                 onShareMaterials: () => SmartDialog.showToast('鸿蒙暂不支持弹幕素材打包'),
