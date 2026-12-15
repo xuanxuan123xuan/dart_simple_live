@@ -95,7 +95,7 @@ class KuaishouAccountFallbackSession {
   final String kww;
 }
 
-/// 用户进入快手直播间时，所有可用账号尝试结束后仍存在明确限流。
+/// 快手明确限流或正在冷却。公开页面受限时，账号列表均为空。
 ///
 /// 只携带账号槽位名和冷却时间，不包含 Cookie、UID、DID 或播放地址。
 class KuaishouRateLimitError extends CoreError {
@@ -1708,7 +1708,12 @@ class KuaishouSite extends LiveSite
 
   @override
   Future<LiveRoomDetail> getRoomDetail({required String roomId}) {
-    return _getRoomDetailWithinBudget(roomId).timeout(
+    return _getRoomDetailWithinBudget(roomId).onError<KuaishouCooldownError>(
+      (error, stack) {
+        if (coordinator.inCooldown) throw _publicRateLimitError();
+        Error.throwWithStackTrace(error, stack);
+      },
+    ).timeout(
       const Duration(seconds: 12),
       onTimeout: () => throw CoreError(
         '快手直播间加载超时，请重试',
@@ -1716,6 +1721,12 @@ class KuaishouSite extends LiveSite
       ),
     );
   }
+
+  KuaishouRateLimitError _publicRateLimitError() => KuaishouRateLimitError(
+        attemptedSessionKeys: const [],
+        rateLimitedSessionKeys: const [],
+        cooldownUntil: coordinator.cooldownUntil,
+      );
 
   Future<LiveRoomDetail> _getRoomDetailWithinBudget(String roomId) async {
     final source = KuaishouRequestTrace.current;
@@ -1739,6 +1750,9 @@ class KuaishouSite extends LiveSite
           source: source,
           danmakuTransport: firstTransport,
         );
+      } on KuaishouRateLimitError {
+        // 公开页明确限流时结束本次进房，不再追加账号请求。
+        rethrow;
       } on KuaishouCooldownError {
         rethrow;
       } on KuaishouRequestCanceledError {
@@ -2211,7 +2225,8 @@ class KuaishouSite extends LiveSite
     switch (source) {
       case KuaishouRequestSource.userEnter:
       case KuaishouRequestSource.manual:
-        return KuaishouRequestPriority.userEnter;
+      // 直接调用 getRoomDetail 的客户端没有来源标记，也需要能在冷却后恢复。
+      case KuaishouRequestSource.unknown:
       case KuaishouRequestSource.multiRoom:
         return KuaishouRequestPriority.userEnter;
       case KuaishouRequestSource.playbackRecovery:
@@ -2219,7 +2234,6 @@ class KuaishouSite extends LiveSite
       case KuaishouRequestSource.danmakuCredential:
         return KuaishouRequestPriority.danmakuCredential;
       case KuaishouRequestSource.roomStatusPolling:
-      case KuaishouRequestSource.unknown:
         return KuaishouRequestPriority.roomStatus;
       case KuaishouRequestSource.followStatus:
         return KuaishouRequestPriority.followRefresh;
@@ -2468,12 +2482,12 @@ class KuaishouSite extends LiveSite
         task: request,
       );
       _ensureCurrentSession(transport, sessionEpoch);
-      _throwIfExplicitRateLimit(resultText);
+      _checkRoomRateLimit(resultText, roomId);
       // A verification page can still contain a syntactically valid
       // __INITIAL_STATE__. Check the semantic error payload before parsing it
       // as an empty/offline room, otherwise the caller cannot offer an
       // in-app slider flow.
-      if (looksLikeChallengePage(resultText)) {
+      if (looksLikeChallengePage(resultText, roomId: roomId)) {
         throw const _KuaishouChallengePageException();
       }
       if (authenticated && looksLikeCredentialInvalidPage(resultText)) {
@@ -2532,11 +2546,9 @@ class KuaishouSite extends LiveSite
         'status=$statusCode kind=$errorKind '
         'ms=${stopwatch.elapsedMilliseconds}',
       );
-      // Mirrors the failover rule in _getRoomDetailWithinBudget: follow refresh
-      // owns account failover at the app batch level and throws straight out of
-      // core, so a throttle there is terminal for this attempt. Other sources
-      // still retry on the backup account, so they must not pause the host yet.
+      // 弹幕凭证解析和关注刷新都不会在本次操作内切换账号。
       final canFailoverAccount = source != KuaishouRequestSource.followStatus &&
+          source != KuaishouRequestSource.danmakuCredential &&
           _hasUntriedFallbackAccount(transport);
       _classifyAndMaybeCooldown(
         statusCode,
@@ -2571,38 +2583,39 @@ class KuaishouSite extends LiveSite
     }
   }
 
-  static bool looksLikeChallengePage(String html) {
+  // 只检查目标直播间的错误字段，避免主播标题、房间号等触发全站冷却。
+  static Map? _roomError(String html, String roomId) {
     final initialState = RegExp(
       r"window\.__INITIAL_STATE__\s*=\s*(.*?);",
       multiLine: false,
     ).firstMatch(html)?.group(1);
     if (initialState != null) {
       try {
-        final decoded = jsonDecode(initialState.replaceAll('undefined', 'null'));
+        final decoded =
+            jsonDecode(initialState.replaceAll('undefined', 'null'));
         final liveroom = decoded is Map ? decoded['liveroom'] : null;
         final playList = liveroom is Map ? liveroom['playList'] : null;
-        final errorType = playList is List && playList.isNotEmpty &&
-                playList.first is Map
-            ? (playList.first as Map)['errorType']
-            : null;
-        if (errorType is Map) {
-          final type = errorType['type'];
-          final text = '${errorType['title'] ?? ''} '
-              '${errorType['content'] ?? ''}';
-          if (type == 400002 ||
-              text.contains('滑块验证') ||
-              text.contains('安全验证') ||
-              text.toLowerCase().contains('captcha')) {
-            return true;
-          }
+        if (playList is List) {
+          final room = selectLiveRoomFromPlayList(playList, roomId);
+          final error = room?['errorType'];
+          if (error is Map) return error;
         }
-      } catch (_) {
-        // Fall through to the plain-text markers below.
+      } on FormatException {
+        return null;
       }
-      // Normal room pages may include captcha-related JavaScript bundles. Once
-      // structured state is present without a verification error, those strings
-      // are not evidence of a challenge.
-      return false;
+    }
+    return null;
+  }
+
+  static bool looksLikeChallengePage(String html, {String roomId = ''}) {
+    if (html.contains('window.__INITIAL_STATE__')) {
+      final error = _roomError(html, roomId);
+      if (error == null) return false;
+      final text = '${error['title'] ?? ''} ${error['content'] ?? ''}';
+      return error['type']?.toString() == '400002' ||
+          text.contains('滑块验证') ||
+          text.contains('安全验证') ||
+          text.toLowerCase().contains('captcha');
     }
     final lower = html.toLowerCase();
     return lower.contains('captcha') ||
@@ -2624,6 +2637,34 @@ class KuaishouSite extends LiveSite
         html.contains('请求过快') ||
         html.contains('请求频繁') ||
         html.contains('访问过于频繁');
+  }
+
+  static bool _hasRateLimitError(Map error) {
+    for (final key in const ['type', 'code', 'result', 'error_code']) {
+      final code = error[key]?.toString();
+      if (code == '400010' || code == '429') return true;
+    }
+    return const [
+      'title',
+      'content',
+      'message',
+      'msg',
+      'error_msg',
+      'errorMsg'
+    ].any(
+        (key) => looksLikeExplicitRateLimitText(error[key]?.toString() ?? ''));
+  }
+
+  static void _checkRoomRateLimit(String html, String roomId) {
+    if (html.contains('window.__INITIAL_STATE__')) {
+      if (!html.contains('"errorType"')) return;
+      final error = _roomError(html, roomId);
+      if (error == null || !_hasRateLimitError(error)) return;
+    } else if (!looksLikeExplicitRateLimitText(html)) {
+      return;
+    }
+    throw CoreError('快手访问过于频繁，请稍后重试',
+        statusCode: 429, kind: CoreErrorKind.http);
   }
 
   void _throwIfExplicitRateLimit(dynamic response) {
@@ -3043,9 +3084,7 @@ class KuaishouSite extends LiveSite
   }) =>
       getAnonymousLiveStatusState(roomId: roomId);
 
-  /// Anonymous public-page status path. Follow refresh only uses this when no
-  /// authenticated account is available or authenticated parsing has a normal
-  /// non-rate-limit failure.
+  /// 关注刷新只读公开状态。限流时保留未知状态，不改变账号健康状态。
   Future<LiveStatusState> getAnonymousLiveStatusState({
     required String roomId,
   }) {
@@ -3115,21 +3154,33 @@ class KuaishouSite extends LiveSite
           priority: _priorityForSource(source),
           key: 'http:anonymous_public_detail:$roomId',
           logLabel: _maskRoomId(roomId),
-          // Anonymous requests carry no account, so a user opening a room may
-          // still probe during cooldown. Background follow refresh must not:
-          // exempting it would let the whole follow list keep hitting the host
-          // during the pause and defeat the cooldown entirely.
-          allowDuringCooldown: source != KuaishouRequestSource.followStatus,
-          task: () => _anonymousDio.get<String>(
-            url,
-            options: Options(
-              headers: _headers,
-              responseType: ResponseType.plain,
-            ),
-          ),
+          task: () async {
+            // 在队列释放前识别限流，避免先放行下一间房或误判恢复成功。
+            try {
+              final response = await _anonymousDio.get<String>(
+                url,
+                options: Options(
+                  headers: _headers,
+                  responseType: ResponseType.plain,
+                ),
+              );
+              if (response.statusCode != 429) {
+                _checkRoomRateLimit(response.data ?? '', roomId);
+                return response;
+              }
+            } on DioException catch (error) {
+              if (error.response?.statusCode != 429) rethrow;
+            } on CoreError catch (error) {
+              if (error.statusCode != 429) rethrow;
+            }
+            coordinator.beginCooldown(
+              KuaishouCooldownEvidenceTracker.rateLimitCooldownDuration,
+            );
+            throw _publicRateLimitError();
+          },
         );
         final html = response.data ?? '';
-        if (looksLikeChallengePage(html)) {
+        if (looksLikeChallengePage(html, roomId: roomId)) {
           throw const _KuaishouChallengePageException();
         }
         final detail = await _parseRoomDetail(
@@ -3305,7 +3356,7 @@ class KuaishouSite extends LiveSite
         task: request,
       );
       final responseStatus = response.statusCode ?? 0;
-      _throwIfExplicitRateLimit(response.data ?? '');
+      _checkRoomRateLimit(response.data ?? '', roomId);
       if (responseStatus == 401 ||
           responseStatus == 403 ||
           responseStatus == 429) {
@@ -3319,7 +3370,7 @@ class KuaishouSite extends LiveSite
       if (looksLikeCredentialInvalidPage(response.data ?? '')) {
         throw const _KuaishouCredentialInvalidException();
       }
-      if (looksLikeChallengePage(response.data ?? '')) {
+      if (looksLikeChallengePage(response.data ?? '', roomId: roomId)) {
         // A 200 challenge page is not a successful handshake. Route it
         // through the catch below so the real response contributes exactly
         // one endpoint-scoped rejection observation.
@@ -3387,6 +3438,7 @@ class KuaishouSite extends LiveSite
         isChallengePage: isChallengePage,
         isCredentialInvalid: isCredentialInvalid,
         canFailoverAccount: source != KuaishouRequestSource.followStatus &&
+            source != KuaishouRequestSource.danmakuCredential &&
             _hasUntriedFallbackAccount(transport),
       );
       if (isCredentialInvalid ||
@@ -3468,8 +3520,12 @@ class KuaishouSite extends LiveSite
         timeout: const Duration(seconds: 5),
       );
       _ensureCurrentSession(transport, sessionEpoch);
-      _recordEndpointSuccess('websocket_info', transport, sessionEpoch);
-      final data = result["data"];
+      final data = result is Map ? result['data'] : null;
+      if ((result is Map && _hasRateLimitError(result)) ||
+          (data is Map && _hasRateLimitError(data))) {
+        throw CoreError('快手弹幕请求过快，请稍后重试',
+            statusCode: 429, kind: CoreErrorKind.http);
+      }
       if (data is! Map) {
         CoreLog.i(
           '[ks-danmaku] websocket_info empty room=${_maskRoomId(roomId)} '
@@ -3479,7 +3535,10 @@ class KuaishouSite extends LiveSite
       }
       final urls = _extractWebsocketUrls(<dynamic>[data]);
       final token = _extractDanmakuToken(<dynamic>[data]);
-      if (token.isEmpty || urls.isEmpty) {
+      // 单独的 result=2 没有明确限流语义，按凭证缺失处理。
+      if (token.isNotEmpty && urls.isNotEmpty) {
+        _recordEndpointSuccess('websocket_info', transport, sessionEpoch);
+      } else {
         final keys = data.keys.map((key) => key.toString()).take(20).join(',');
         final responseText = jsonEncode(data);
         CoreLog.i(

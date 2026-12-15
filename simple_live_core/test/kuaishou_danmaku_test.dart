@@ -488,6 +488,41 @@ void main() {
     expect(activeTimers, isEmpty, reason: '预算耗尽后不应再安排重试定时器');
   });
 
+  test('a 429 that starts cooldown preserves the last credential retry',
+      () async {
+    var cooling = false;
+    var calls = 0;
+    final timers = <_FakeTimer>[];
+    final messages = <String>[];
+    final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
+      maxCredentialRetryAttempts: 1,
+      credentialCooldownCheck: () => cooling,
+      credentialRetryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    )..onClose = messages.add;
+    addTearDown(danmaku.stop);
+    await danmaku.start(_missingCredentials(resolver: () async {
+      if (++calls == 1) {
+        cooling = true;
+        throw CoreError('请求过快', statusCode: 429);
+      }
+      return null;
+    }));
+    expect(messages.single, contains('冷却'));
+    timers.single.fire();
+    await _flushAsync();
+    expect(calls, 1);
+    cooling = false;
+    timers.last.fire();
+    await _flushAsync();
+    expect(calls, 2);
+    expect(messages.last, contains('停止自动重试'));
+  });
+
   test('cooldown idle time does not consume the retry duration budget',
       () async {
     final timers = <_FakeTimer>[];

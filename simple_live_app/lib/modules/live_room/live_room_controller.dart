@@ -1046,7 +1046,9 @@ class LiveRoomController extends PlayerController
     if (remaining > 0) {
       return '请求冷却中，剩余 ${formatKuaishouRecoveryCountdown(remaining)}';
     }
-    if (error is KuaishouRateLimitError &&
+    final limit = error;
+    if (limit is KuaishouRateLimitError &&
+        limit.rateLimitedSessionKeys.isNotEmpty &&
         !kuaishouDeviceRecoveryAvailable.value) {
       return '今天已重建过设备会话，请稍后再试或重新登录';
     }
@@ -3208,6 +3210,12 @@ class LiveRoomController extends PlayerController
   // 页面刷新与重载逻辑
 
   void refreshRoom() {
+    // 其他房间或弹幕接口也可能触发冷却。先检查，再清空正在播放的房间。
+    final provider = site.liveSite;
+    if (provider is KuaishouSite && provider.coordinator.inCooldown) {
+      SmartDialog.showToast('快手请求冷却中，请稍后刷新');
+      return;
+    }
     if (kuaishouRefreshBlocked) {
       SmartDialog.showToast(
         '请求冷却中，请等待 ${formatKuaishouRecoveryCountdown(kuaishouRecoveryRemainingSeconds.value)}',
@@ -3284,8 +3292,10 @@ class LiveRoomController extends PlayerController
 
   void _configureKuaishouDeviceRecovery(Object caughtError) {
     _cancelKuaishouDeviceRecoveryTimer(clearState: true);
-    if (caughtError is! KuaishouRateLimitError ||
+    if (caughtError is! KuaishouRateLimitError) return;
+    if (caughtError.rateLimitedSessionKeys.isEmpty ||
         !Get.isRegistered<KuaishouAccountService>()) {
+      _startKuaishouDeviceRecoveryCountdown(caughtError.cooldownUntil);
       return;
     }
     final account = KuaishouAccountService.instance;

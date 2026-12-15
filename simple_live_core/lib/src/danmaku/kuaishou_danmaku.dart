@@ -227,7 +227,7 @@ class KuaishouDanmaku extends LiveDanmaku {
     }
     // S5-T3：协调器冷却期间暂停凭证请求（不发起任何敏感请求），仅保留
     // 本地轮询定时器，冷却结束后自动恢复；冷却等待不消耗重试预算——
-    // 将时长起点推进到当前时刻，使冷却空转时间不计入 60s 时长上限。
+    // 将时长起点推进到当前时刻，使冷却空转时间不计入时长上限。
     if (credentialCooldownCheck?.call() ?? false) {
       _credentialRetryStartedAt = _credentialNow();
       _armCredentialRetryTimer(generation);
@@ -255,6 +255,15 @@ class KuaishouDanmaku extends LiveDanmaku {
       _credentialRetryStartedAt = _credentialNow();
       _armCredentialRetryTimer(generation);
       return;
+    } on CoreError catch (error) {
+      if (generation != _startGeneration) return;
+      if (error.statusCode == 429 &&
+          (credentialCooldownCheck?.call() ?? false)) {
+        _credentialRetryStartedAt = _credentialNow();
+        _armCredentialRetryTimer(generation);
+        return;
+      }
+      CoreLog.error(error);
     } catch (e) {
       CoreLog.error(e);
     }
@@ -289,7 +298,9 @@ class KuaishouDanmaku extends LiveDanmaku {
     }
     if (!_credentialRetryNotified) {
       _credentialRetryNotified = true;
-      onClose?.call("快手弹幕凭证尚未就绪，正在自动重试");
+      onClose?.call((credentialCooldownCheck?.call() ?? false)
+          ? "快手请求过快，冷却结束后将自动重试弹幕连接"
+          : "快手弹幕凭证尚未就绪，正在自动重试");
     }
     final factor = _credentialRetryAttempts.clamp(
       1,

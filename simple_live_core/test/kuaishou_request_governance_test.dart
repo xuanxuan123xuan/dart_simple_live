@@ -107,7 +107,7 @@ void main() {
     });
   });
 
-  test('legacy follow-status entry point uses the configured Cookie', () async {
+  test('public status does not send the configured account Cookie', () async {
     String? seenCookie;
     final dio = Dio()
       ..interceptors.add(InterceptorsWrapper(
@@ -121,7 +121,7 @@ void main() {
         },
       ));
     final site = KuaishouSite(
-      authenticatedDioFactory: () => dio,
+      anonymousDio: dio,
       coordinator: _coordinator(),
     )..activateAccountSession(
         sessionKey: 'primary',
@@ -132,7 +132,7 @@ void main() {
     final state = await site.getAnonymousLiveStatusState(roomId: 'room');
 
     expect(state, LiveStatusState.offline);
-    expect(seenCookie, contains('account-secret'));
+    expect(seenCookie, isNull);
   });
 }
 
