@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
@@ -11,11 +12,12 @@ import 'package:simple_live_core/simple_live_core.dart';
 void main() {
   tearDown(Get.reset);
 
-  Future<void> show(WidgetTester tester, _RankController controller) async {
+  Future<void> show(WidgetTester tester, _RankController controller,
+      {double width = 272}) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: SizedBox(
-          width: 272,
+          width: width,
           height: 480,
           child: LiveContributionRankPanel(controller: controller),
         ),
@@ -23,6 +25,51 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('rank badges size to their text and wrap inside narrow rows',
+      (tester) async {
+    final controller = _RankController(Constant.kHuya);
+    controller.contributionRanks.assignAll([
+      LiveContributionRankItem(
+        rank: 4,
+        userName: '用户4',
+        avatar: '',
+        scoreText: '100',
+        userLevelText: 'Lv.30',
+        fansName: 'SU神',
+        fansLevel: 26,
+      ),
+    ]);
+
+    Rect badge(String label) {
+      final text = find.text(label);
+      final background = find
+          .ancestor(
+            of: text,
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      final box = tester.getRect(background);
+      final bounds = tester.getRect(text);
+      expect(box.right - bounds.right, closeTo(8, 0.01));
+      expect(box.bottom - bounds.bottom, closeTo(4, 0.01));
+      expect(tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
+          isFalse);
+      return box;
+    }
+
+    await show(tester, controller, width: 360);
+    final level = badge('Lv.30');
+    final fans = badge('SU神 Lv.26');
+    expect(fans.width, greaterThan(level.width));
+    expect(fans.height, level.height);
+
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await show(tester, controller);
+    expect(badge('SU神 Lv.26').height, greaterThan(badge('Lv.30').height));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Huya keeps the interaction filter and a plain VIP list',
       (tester) async {

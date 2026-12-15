@@ -574,7 +574,7 @@ class _RankPanelState extends State<_RankPanel> {
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: AppStyle.radius32,
+        borderRadius: AppStyle.radius12,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
@@ -585,8 +585,7 @@ class _RankPanelState extends State<_RankPanel> {
           Flexible(
             child: Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
