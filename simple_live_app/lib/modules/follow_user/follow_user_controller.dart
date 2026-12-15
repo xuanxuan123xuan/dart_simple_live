@@ -8,6 +8,8 @@ import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
+import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/sites.dart';
@@ -25,6 +27,29 @@ import 'package:simple_live_app/services/follow_service.dart';
 enum FollowGroupMode {
   liveStatus,
   platform,
+}
+
+/// Returns the canonical form of a user-defined follow tag name.
+///
+/// Keeping this rule in one place makes the add and rename paths behave the
+/// same way. A null result means the input is empty after trimming or exceeds
+/// the storage/UI limit.
+String? normalizeFollowUserTagName(String value) {
+  final normalized = value.trim();
+  if (normalized.isEmpty || normalized.length > 8) {
+    return null;
+  }
+  return normalized;
+}
+
+bool hasDuplicateFollowUserTagName(
+  String normalizedName,
+  Iterable<FollowUserTag> tags, {
+  String? ignoreId,
+}) {
+  return tags.any(
+    (item) => item.id != ignoreId && item.tag.trim() == normalizedName,
+  );
 }
 
 class FollowGroupOption {
@@ -481,14 +506,19 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (!result) {
       return;
     }
-    // 取消关注同时删除标签内的 userId
-    if (item.tag != "全部") {
-      var tag = tagList.firstWhere((tag) => tag.tag == item.tag);
-      tag.userId.remove(item.id);
-      updateTag(tag);
+    if (item.siteId == Constant.kXiaohongshu) {
+      await FollowService.instance.removeXiaohongshuFollow(
+        roomId: item.roomId,
+        hostId: item.xiaohongshuHostId,
+      );
+    } else {
+      for (final tag in tagList) {
+        if (tag.userId.remove(item.id)) updateTag(tag);
+      }
+      await DBService.instance.deleteFollow(item.id);
     }
-    await DBService.instance.followBox.delete(item.id);
-    refreshData();
+    await refreshData(forceStatus: false);
+    await OhosFollowWidgetService.syncSnapshot(FollowService.instance.followList);
   }
 
   void updateItem(FollowUser item) {
@@ -622,10 +652,22 @@ class FollowUserController extends BasePageController<FollowUser> {
     Log.i('删除tag${tag.tag}');
   }
 
-  void addTag(String tag) async {
+  bool addTag(String tag) {
+    final normalizedTag = normalizeFollowUserTagName(tag);
+    if (normalizedTag == null) {
+      SmartDialog.showToast(
+        tag.trim().isEmpty ? "标签名不能为空" : "标签名不能超过8个字符",
+      );
+      return false;
+    }
+    if (hasDuplicateFollowUserTagName(normalizedTag, tagList)) {
+      SmartDialog.showToast("标签名重复，添加失败");
+      return false;
+    }
     FollowService.instance
-        .addFollowUserTag(tag)
+        .addFollowUserTag(normalizedTag)
         .then((value) => updateTagList());
+    return true;
   }
 
   void updateTag(FollowUserTag followUserTag) {
@@ -635,28 +677,40 @@ class FollowUserController extends BasePageController<FollowUser> {
     FollowService.instance.updateFollowUserTag(followUserTag);
   }
 
-  void updateTagName(FollowUserTag followUserTag, String newTagName) {
+  bool updateTagName(FollowUserTag followUserTag, String newTagName) {
+    final normalizedTagName = normalizeFollowUserTagName(newTagName);
+    if (normalizedTagName == null) {
+      SmartDialog.showToast(
+        newTagName.trim().isEmpty ? "标签名不能为空" : "标签名不能超过8个字符",
+      );
+      return false;
+    }
     // 未操作
-    if (followUserTag.tag == newTagName) {
-      return;
+    if (followUserTag.tag == normalizedTagName) {
+      return true;
     }
     // 避免重名
-    if (tagList.any((item) => item.tag == newTagName)) {
+    if (hasDuplicateFollowUserTagName(
+      normalizedTagName,
+      tagList,
+      ignoreId: followUserTag.id,
+    )) {
       SmartDialog.showToast("标签名重复，修改失败");
-      return;
+      return false;
     }
-    final FollowUserTag newTag = followUserTag.copyWith(tag: newTagName);
+    final FollowUserTag newTag = followUserTag.copyWith(tag: normalizedTagName);
     updateTag(newTag);
     // update item's tag when update tagName
     for (var i in newTag.userId) {
       var follow = DBService.instance.followBox.get(i);
       if (follow != null) {
-        follow.tag = newTagName;
+        follow.tag = normalizedTagName;
         updateItem(follow);
       }
     }
     SmartDialog.showToast("标签名修改成功");
     updateTagList();
+    return true;
   }
 
   // 调整标签顺序
