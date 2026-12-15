@@ -250,12 +250,19 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  List<Widget> _buildDesktopOverlayButtons(BuildContext context) {
+  List<Widget> _buildDesktopOverlayButtons(
+    BuildContext context, {
+    required bool hasLandscapeActionPanel,
+  }) {
     return [
       Obx(() {
         if (!controller.showControlsState.value) {
           return const SizedBox.shrink();
         }
+        final collapsed = controller.desktopSidePanelCollapsed.value;
+        final buildMoreButton = hasLandscapeActionPanel && !collapsed
+            ? _buildGlassAppBarButton
+            : _buildDesktopOverlayIconButton;
         return Stack(
           children: [
             Positioned(
@@ -270,16 +277,15 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ),
             Positioned(
               right: 12,
-              top: controller.desktopSidePanelCollapsed.value ? 56 : 12,
-              child: _buildDesktopOverlayIconButton(
+              top: collapsed ? 56 : 12,
+              child: buildMoreButton(
                 context: context,
                 tooltip: "更多",
                 icon: Icons.more_horiz,
                 onPressed: showMore,
               ),
             ),
-            if (Platform.isWindows &&
-                controller.desktopSidePanelCollapsed.value)
+            if (Platform.isWindows && collapsed)
               Positioned(
                 right: 12,
                 top: 12,
@@ -290,7 +296,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   onPressed: () => _handleBack(context),
                 ),
               ),
-            if (_isDesktop && controller.desktopSidePanelCollapsed.value)
+            if (collapsed)
               Positioned(
                 right: 12,
                 top: 0,
@@ -462,7 +468,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 child: Stack(
                   children: [
                     body,
-                    ..._buildDesktopOverlayButtons(context),
+                    ..._buildDesktopOverlayButtons(
+                      context,
+                      hasLandscapeActionPanel: hasLandscapeActionPanel,
+                    ),
                   ],
                 ),
               ),
