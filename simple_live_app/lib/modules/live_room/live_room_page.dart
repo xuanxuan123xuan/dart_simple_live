@@ -19,6 +19,7 @@ import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/mpv_ohos_player.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_sheet.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
@@ -1550,7 +1551,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           case "chat":
             keys.add(key);
             tabs.add(const Tab(text: "聊天"));
-            pages.add(buildChatList());
+            pages.add(LiveRoomScrollFade(child: buildChatList()));
             break;
           case "super_chat":
             if (!hasSuperChatTab) return;
@@ -1566,7 +1567,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
               ),
             );
-            pages.add(buildSuperChats());
+            pages.add(LiveRoomScrollFade(child: buildSuperChats()));
             break;
           case "follow":
             keys.add(key);
@@ -1581,7 +1582,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             keys.add(key);
             tabs.add(
               Tab(
-                text: controller.site.id == Constant.kDouyu ? "亲密榜" : "贡献榜",
+                text: controller.contributionRankTitle,
               ),
             );
             pages.add(
@@ -1604,12 +1605,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
               ),
             );
-            pages.add(buildLiveEventFlow());
+            pages.add(LiveRoomScrollFade(child: buildLiveEventFlow()));
             break;
           case "settings":
             keys.add(key);
             tabs.add(const Tab(text: "设置"));
-            pages.add(buildSettings());
+            pages.add(LiveRoomScrollFade(child: buildSettings()));
             break;
         }
       }
@@ -1620,7 +1621,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       if (tabs.isEmpty) {
         keys.add("chat");
         tabs.add(const Tab(text: "聊天"));
-        pages.add(buildChatList());
+        pages.add(LiveRoomScrollFade(child: buildChatList()));
       }
       String tabLabel(String key) {
         switch (key) {
@@ -1635,7 +1636,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           case "follow":
             return "关注";
           case "contribution_rank":
-            return controller.site.id == Constant.kDouyu ? "亲密榜" : "贡献榜";
+            return controller.contributionRankTitle;
           case "event_flow":
             return controller.liveEventFlows.isNotEmpty
                 ? "动态(${controller.liveEventFlows.length})"
@@ -1823,19 +1824,17 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               ),
             ),
           ),
-          Visibility(
-            visible: controller.disableAutoScroll.value,
-            child: Positioned(
-              right: 12,
-              bottom: 12,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  controller.forceChatScrollToBottom();
-                },
-                icon: const Icon(Icons.expand_more),
-                label: const Text("最新"),
-              ),
-            ),
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: Obx(() => controller.disableAutoScroll.value
+                ? _buildGlassActionButton(
+                    context,
+                    label: "最新",
+                    icon: Icons.expand_more,
+                    onPressed: controller.forceChatScrollToBottom,
+                  )
+                : const SizedBox.shrink()),
           ),
         ],
       ),

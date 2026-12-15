@@ -3,6 +3,66 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter.dart';
 
 void main() {
+  testWidgets('follow pages support swipes, taps, refresh and hold inside room tabs',
+      (tester) async {
+    final selected = ValueNotifier(0);
+    addTearDown(selected.dispose);
+    var refreshed = -1;
+    var held = -1;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: DefaultTabController(
+          length: 2,
+          child: TabBarView(children: [
+            ValueListenableBuilder<int>(
+              valueListenable: selected,
+              builder: (_, index, child) => LiveRoomFollowPages(
+                selectedIndex: index,
+                onChanged: (page) => selected.value = page,
+                listBuilder: (_, page) => RefreshIndicator(
+                  onRefresh: () async {
+                    refreshed = page;
+                  },
+                  child: ListView.builder(
+                    key: PageStorageKey(page),
+                    primary: false,
+                    itemExtent: 60,
+                    itemCount: 40,
+                    itemBuilder: (_, row) => GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onLongPress: () => held = page,
+                      child: Text('$page-$row'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Text('外层页面'),
+          ]),
+        ),
+      ),
+    ));
+    await tester.drag(find.byType(ListView), const Offset(0, -310));
+    await tester.pumpAndSettle();
+    final previousY = tester.getTopLeft(find.text('0-8')).dy;
+    await tester.drag(find.byType(ListView), const Offset(-600, 0));
+    await tester.pumpAndSettle();
+    expect(selected.value, 1);
+    expect(find.text('外层页面'), findsNothing);
+    await tester.longPress(find.text('1-0'));
+    expect(held, 1);
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(refreshed, 1);
+    await tester.tap(find.text('未开播'));
+    await tester.pumpAndSettle();
+    expect(find.text('2-0'), findsOneWidget);
+    selected.value = 0;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('0-8')).dy, closeTo(previousY, 1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('follow filter keeps a rounded, shadow-free sliding indicator', (
     tester,
   ) async {

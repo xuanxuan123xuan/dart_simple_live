@@ -6,10 +6,12 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
-class LiveContributionRankPanel extends StatefulWidget {
+class LiveContributionRankPanel extends StatelessWidget {
   final LiveRoomController controller;
 
   const LiveContributionRankPanel({
@@ -18,40 +20,119 @@ class LiveContributionRankPanel extends StatefulWidget {
   });
 
   @override
-  State<LiveContributionRankPanel> createState() =>
-      _LiveContributionRankPanelState();
+  Widget build(BuildContext context) => Obx(() => _RankPanel(
+        key: ValueKey((controller.site.id, controller.roomId)),
+        controller: controller,
+      ));
 }
 
-class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
-  String _filter = "all";
+enum _RankView { main, fans, high }
+
+enum _RankFilter {
+  all("全部"),
+  top10("前十"),
+  high("高互动");
+
+  const _RankFilter(this.label);
+  final String label;
+}
+
+class _RankPanel extends StatefulWidget {
+  const _RankPanel({super.key, required this.controller});
+
+  final LiveRoomController controller;
+
+  @override
+  State<_RankPanel> createState() => _RankPanelState();
+}
+
+class _RankPanelState extends State<_RankPanel> {
+  _RankView _selectedView = _RankView.main;
+  _RankFilter _selectedFilter = _RankFilter.all;
 
   LiveRoomController get controller => widget.controller;
+  bool get _isHuya => controller.site.id == Constant.kHuya;
+  bool get _isDouyu => controller.site.id == Constant.kDouyu;
+  HuyaRankType get _huyaType => controller.huyaRankType.value;
+  bool get _isVipList => _isHuya && _huyaType == HuyaRankType.vip;
+
+  bool get _scoresUnavailable =>
+      controller.contributionRanks.isNotEmpty &&
+      controller.contributionRanks.every((item) => item.scoreText.isEmpty);
+
+  bool get _showHighFilter =>
+      _isHuya && _huyaType == HuyaRankType.interaction && !_scoresUnavailable;
+
+  _RankFilter get _filter =>
+      _selectedFilter == _RankFilter.high && !_showHighFilter
+          ? _RankFilter.all
+          : _selectedFilter;
+
+  bool _hasBadge(LiveContributionRankItem item) =>
+      (item.fansName ?? "").trim().isNotEmpty ||
+      (item.fansIcon ?? "").trim().isNotEmpty ||
+      (item.fansLevel ?? 0) > 0;
+
+  // 其他平台只提供一份榜单，分页沿用原有筛选，不改变平台名次。
+  Map<_RankView, RankTab> _rankTabs(List<LiveContributionRankItem> items) => {
+        _RankView.main: (
+          label: _isDouyu ? "亲密" : "贡献",
+          icon: Icons.emoji_events_outlined,
+          activeIcon: Icons.emoji_events,
+        ),
+        if (items.any(_hasBadge))
+          _RankView.fans: (
+            label: "粉丝牌",
+            icon: Icons.people_outline,
+            activeIcon: Icons.people
+          ),
+        if (items.isNotEmpty && !_scoresUnavailable)
+          _RankView.high: (
+            label: _isDouyu ? "高亲密" : "高贡献",
+            icon: Icons.star_border,
+            activeIcon: Icons.star
+          ),
+      };
 
   @override
   Widget build(BuildContext context) {
     return Obx(() {
       final items = controller.contributionRanks.toList();
-      final filteredItems = _applyFilter(items);
+      final tabs = _isHuya ? null : _rankTabs(items);
+      // Drop invalid selections permanently, even if later refreshes restore
+      // the missing scores or badges.
+      if (tabs != null && !tabs.containsKey(_selectedView)) {
+        _selectedView = _RankView.main;
+        _selectedFilter = _RankFilter.all;
+      }
+      if (!_showHighFilter && _selectedFilter == _RankFilter.high) {
+        _selectedFilter = _RankFilter.all;
+      }
+      final view = _selectedView;
+      final ranked = switch (view) {
+        _RankView.main => items,
+        _RankView.fans => items.where(_hasBadge).toList(),
+        _RankView.high => _highScores(items),
+      };
+      final filteredItems = switch (_filter) {
+        _RankFilter.top10 => ranked.take(10).toList(),
+        _RankFilter.high => _highScores(ranked),
+        _RankFilter.all => ranked,
+      };
+      // 粉丝牌等筛选可能跳过前几名，保留实际名次和对应的奖牌。
+      final podium = _isVipList
+          ? <LiveContributionRankItem>[]
+          : filteredItems.take(3).takeWhile((item) => item.rank <= 3).toList();
       final loading = controller.contributionRankLoading.value;
       final error = controller.contributionRankError.value;
 
-      return RefreshIndicator(
+      final refreshable = RefreshIndicator(
         onRefresh: () => controller.fetchContributionRank(forceRefresh: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: AppStyle.edgeInsetsA12,
           children: [
-            _buildHero(
-              context,
-              visibleCount: filteredItems.length,
-              totalCount: items.length,
-              loading: loading,
-            ),
-            AppStyle.vGap12,
-            if (items.isNotEmpty) ...[
-              _buildFilterBar(context),
-              AppStyle.vGap12,
-            ],
+            _buildSummary(context, ranked.length, loading),
             if (error != null && items.isNotEmpty) ...[
               _buildInlineError(context, error),
               AppStyle.vGap12,
@@ -61,164 +142,86 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
               _buildError(context, error),
             if (!loading && error == null && items.isEmpty)
               _buildEmpty(context, "当前没有可显示的$_panelTitle"),
-            if (!loading &&
-                error == null &&
-                items.isNotEmpty &&
-                filteredItems.isEmpty)
-              _buildEmpty(context, "当前筛选条件下没有符合要求的用户"),
-            if (filteredItems.isNotEmpty) ...[
-              _buildTopThree(context, filteredItems),
-              if (filteredItems.length > 3) AppStyle.vGap12,
-              ...filteredItems.skip(3).map(
-                    (item) => Padding(
-                      padding: AppStyle.edgeInsetsB8,
-                      child: _buildRankTile(context, item),
-                    ),
-                  ),
+            if (podium.isNotEmpty) ...[
+              _buildTopThree(context, podium),
+              if (filteredItems.length > podium.length) AppStyle.vGap12,
             ],
+            for (final item in filteredItems.skip(podium.length))
+              Padding(
+                padding: AppStyle.edgeInsetsB8,
+                child: _buildRankTile(context, item),
+              ),
           ],
         ),
+      );
+      final list = LiveRoomScrollFade(child: refreshable);
+      if (tabs != null) {
+        if (tabs.length == 1) return list;
+        return LiveRankSwitcher(
+          tabs: tabs,
+          selected: view,
+          onSelected: (value) => setState(() {
+            _selectedView = value;
+            _selectedFilter = _RankFilter.all;
+          }),
+          child: list,
+        );
+      }
+      return LiveRankSwitcher(
+        tabs: huyaRankTabs,
+        selected: _huyaType,
+        onSelected: (type) {
+          setState(() => _selectedFilter = _RankFilter.all);
+          controller.selectHuyaRank(type);
+        },
+        child: list,
       );
     });
   }
 
-  Widget _buildHero(
-    BuildContext context, {
-    required int visibleCount,
-    required int totalCount,
-    required bool loading,
-  }) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final detail = controller.detail.value;
+  Widget _buildSummary(BuildContext context, int total, bool loading) {
     final updatedAt = controller.contributionRankUpdatedAt.value;
-
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            colorScheme.primaryContainer,
-            colorScheme.surfaceContainerHighest,
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            total > 0 ? "$_scoreLabel · $total 人" : _scoreLabel,
+            style: Theme.of(context).textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
-        borderRadius: AppStyle.radius24,
-      ),
-      padding: AppStyle.edgeInsetsA16,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(160),
-                  borderRadius: AppStyle.radius12,
-                ),
-                padding: AppStyle.edgeInsetsA8,
-                child: Image.asset(controller.site.logo),
-              ),
-              AppStyle.hGap12,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _panelTitle,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    AppStyle.vGap4,
-                    Text(
-                      detail?.title ?? detail?.userName ?? controller.roomId,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: "刷新榜单",
-                onPressed: loading
-                    ? null
-                    : () =>
-                        controller.fetchContributionRank(forceRefresh: true),
-                icon: loading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Remix.refresh_line),
-              ),
+        if (total > 0)
+          PopupMenuButton<_RankFilter>(
+            tooltip: "筛选榜单",
+            initialValue: _filter,
+            onSelected: (value) => setState(() => _selectedFilter = value),
+            itemBuilder: (_) => [
+              for (final option in _RankFilter.values)
+                if (option != _RankFilter.high || _showHighFilter)
+                  PopupMenuItem(value: option, child: Text(option.label)),
             ],
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _buildInfoChip(
-                context,
-                icon: Remix.medal_line,
-                label: totalCount > 0
-                    ? "显示 $visibleCount / $totalCount 位"
-                    : "下拉可刷新",
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Text(_filter.label,
+                      style: Theme.of(context).textTheme.labelMedium),
+                  const Icon(Remix.arrow_down_s_line, size: 16),
+                ],
               ),
-              _buildInfoChip(
-                context,
-                icon: Remix.bar_chart_grouped_line,
-                label: _scoreLabel,
-              ),
-              _buildInfoChip(
-                context,
-                icon: Remix.filter_3_line,
-                label: _filterLabel,
-              ),
-              if (updatedAt != null)
-                _buildInfoChip(
-                  context,
-                  icon: Remix.time_line,
-                  label: "${Utils.parseTime(updatedAt)} 更新",
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFilterBar(BuildContext context) {
-    const options = [
-      ("all", "全部"),
-      ("top10", "前十"),
-      ("fans", "粉丝牌"),
-      ("high", "高贡献"),
-    ];
-
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: options
-          .map(
-            (item) => ChoiceChip(
-              selected: _filter == item.$1,
-              label: Text(item.$2),
-              onSelected: (_) {
-                if (_filter == item.$1) {
-                  return;
-                }
-                setState(() {
-                  _filter = item.$1;
-                });
-              },
             ),
-          )
-          .toList(),
+          ),
+        IconButton(
+          tooltip: updatedAt == null || _isHuya
+              ? "刷新榜单"
+              : "刷新榜单（${Utils.parseTime(updatedAt)} 更新）",
+          onPressed: loading
+              ? null
+              : () => controller.fetchContributionRank(forceRefresh: true),
+          icon: const Icon(Remix.refresh_line, size: 18),
+        ),
+      ],
     );
   }
 
@@ -325,15 +328,10 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     BuildContext context,
     List<LiveContributionRankItem> items,
   ) {
-    final topItems = items.take(3).toList();
-    if (topItems.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
     final displayOrder = <LiveContributionRankItem>[
-      if (topItems.length > 1) topItems[1],
-      topItems.first,
-      if (topItems.length > 2) topItems[2],
+      if (items.length > 1) items[1],
+      items.first,
+      if (items.length > 2) items[2],
     ];
     final heights = <int, double>{1: 176, 2: 152, 3: 140};
 
@@ -370,7 +368,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
         onTap: () => controller.showUserActions(item.userName),
         onLongPress: () => controller.copyUserName(item.userName),
         child: Container(
-          height: height,
+          constraints: BoxConstraints(minHeight: height),
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: colors,
@@ -386,7 +384,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
               ),
             ],
           ),
-          padding: AppStyle.edgeInsetsA12,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
@@ -404,6 +402,8 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
               AppStyle.vGap8,
               Text(
                 "#${item.rank}",
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       color: Colors.white,
                       fontWeight: FontWeight.w700,
@@ -421,14 +421,14 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
                     ),
               ),
               AppStyle.vGap4,
-              Text(
-                _formatMetric(item.scoreText),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Colors.white.withAlpha(220),
-                    ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _formatMetric(item.scoreText),
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Colors.white.withAlpha(220),
+                      ),
+                ),
               ),
             ],
           ),
@@ -441,153 +441,140 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: AppStyle.radius12,
-        onTap: () => controller.showUserActions(item.userName),
-        onLongPress: () => controller.copyUserName(item.userName),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Theme.of(context).cardColor,
-            borderRadius: AppStyle.radius12,
-            border: Border.all(color: Colors.grey.withAlpha(24)),
-          ),
-          padding: AppStyle.edgeInsetsA12,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest,
-                  borderRadius: AppStyle.radius12,
-                ),
-                child: Text(
-                  item.rank.toString(),
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-              ),
-              AppStyle.hGap12,
-              NetImage(
-                item.avatar,
-                width: 44,
-                height: 44,
-                borderRadius: 22,
-              ),
-              AppStyle.hGap12,
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.userName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    AppStyle.vGap8,
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        if ((item.userLevelIcon ?? "").isNotEmpty)
-                          ClipRRect(
-                            borderRadius: AppStyle.radius8,
-                            child: NetImage(
-                              item.userLevelIcon!,
-                              width: 32,
-                              height: 16,
-                              fit: BoxFit.contain,
-                            ),
-                          )
-                        else if ((item.userLevelText ?? "").isNotEmpty)
-                          _buildTag(
-                            context,
-                            label: item.userLevelText!,
-                            icon: Remix.vip_crown_2_line,
-                          ),
-                        if ((item.fansIcon ?? "").isNotEmpty)
-                          ClipRRect(
-                            borderRadius: AppStyle.radius8,
-                            child: NetImage(
-                              item.fansIcon!,
-                              width: 32,
-                              height: 16,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        if ((item.fansName ?? "").isNotEmpty ||
-                            (item.fansLevel ?? 0) > 0)
-                          _buildTag(
-                            context,
-                            label: [
-                              if ((item.fansName ?? "").isNotEmpty)
-                                item.fansName!,
-                              if ((item.fansLevel ?? 0) > 0)
-                                "Lv.${item.fansLevel}",
-                            ].join(" "),
-                            icon: Remix.heart_3_line,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              AppStyle.hGap12,
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(
-                    _formatMetric(item.scoreText),
+        color: Theme.of(context).cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppStyle.radius12,
+          side: BorderSide(color: Colors.grey.withAlpha(24)),
+        ),
+        child: InkWell(
+          borderRadius: AppStyle.radius12,
+          onTap: () => controller.showUserActions(item.userName),
+          onLongPress: () => controller.copyUserName(item.userName),
+          child: Padding(
+            padding: AppStyle.edgeInsetsA12,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: AppStyle.radius12,
+                  ),
+                  child: Text(
+                    item.rank.toString(),
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
                   ),
-                  if ((item.scoreDetail ?? "").isNotEmpty) ...[
-                    AppStyle.vGap4,
-                    Text(
-                      item.scoreDetail!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
+                ),
+                AppStyle.hGap12,
+                NetImage(
+                  item.avatar,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
+                ),
+                AppStyle.hGap12,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.userName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall,
+                            ),
                           ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
+                          if (!_isVipList) ...[
+                            AppStyle.hGap8,
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  _formatMetric(item.scoreText),
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      AppStyle.vGap8,
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if ((item.userLevelIcon ?? "").isNotEmpty)
+                            ClipRRect(
+                              borderRadius: AppStyle.radius8,
+                              child: NetImage(
+                                item.userLevelIcon!,
+                                width: 32,
+                                height: 16,
+                                fit: BoxFit.contain,
+                              ),
+                            )
+                          else if ((item.userLevelText ?? "").isNotEmpty)
+                            _buildTag(
+                              context,
+                              label: item.userLevelText!,
+                              icon: Remix.vip_crown_2_line,
+                            ),
+                          if ((item.fansIcon ?? "").isNotEmpty)
+                            ClipRRect(
+                              borderRadius: AppStyle.radius8,
+                              child: NetImage(
+                                item.fansIcon!,
+                                width: 32,
+                                height: 16,
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          if ((item.fansName ?? "").isNotEmpty ||
+                              (item.fansLevel ?? 0) > 0)
+                            _buildTag(
+                              context,
+                              label: [
+                                if ((item.fansName ?? "").isNotEmpty)
+                                  item.fansName!,
+                                if ((item.fansLevel ?? 0) > 0)
+                                  "Lv.${item.fansLevel}",
+                              ].join(" "),
+                              icon: Remix.heart_3_line,
+                            ),
+                          if (!_isVipList &&
+                              (item.scoreDetail ?? "").isNotEmpty)
+                            Text(
+                              item.scoreDetail!,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInfoChip(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withAlpha(144),
-        borderRadius: AppStyle.radius32,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 14),
-          AppStyle.hGap4,
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-    );
+        ));
   }
 
   Widget _buildTag(
@@ -598,7 +585,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: AppStyle.radius32,
+        borderRadius: AppStyle.radius12,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: Row(
@@ -606,9 +593,12 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
         children: [
           Icon(icon, size: 12),
           AppStyle.hGap4,
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall,
+          Flexible(
+            child: Text(
+              label,
+              softWrap: true,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
         ],
       ),
@@ -629,41 +619,24 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     }
   }
 
-  List<LiveContributionRankItem> _applyFilter(
+  List<LiveContributionRankItem> _highScores(
     List<LiveContributionRankItem> items,
   ) {
-    switch (_filter) {
-      case "top10":
-        return items.take(10).toList();
-      case "fans":
-        return items
-            .where(
-              (item) =>
-                  (item.fansName ?? "").trim().isNotEmpty ||
-                  (item.fansIcon ?? "").trim().isNotEmpty ||
-                  (item.fansLevel ?? 0) > 0,
-            )
-            .toList();
-      case "high":
-        final parsedScores = items
-            .map((item) => _parseScoreValue(item.scoreText))
-            .whereType<double>()
-            .toList()
-          ..sort((a, b) => b.compareTo(a));
-        if (parsedScores.isEmpty) {
-          return items.take(10).toList();
-        }
-        final index = ((parsedScores.length * 0.3).ceil() - 1)
-            .clamp(0, parsedScores.length - 1);
-        final threshold = parsedScores[index];
-        return items.where((item) {
-          final score = _parseScoreValue(item.scoreText);
-          return score != null && score >= threshold;
-        }).toList();
-      case "all":
-      default:
-        return items;
+    final parsedScores = items
+        .map((item) => _parseScoreValue(item.scoreText))
+        .whereType<double>()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
+    if (parsedScores.isEmpty) {
+      return items.take(10).toList();
     }
+    final index = ((parsedScores.length * 0.3).ceil() - 1)
+        .clamp(0, parsedScores.length - 1);
+    final threshold = parsedScores[index];
+    return items.where((item) {
+      final score = _parseScoreValue(item.scoreText);
+      return score != null && score >= threshold;
+    }).toList();
   }
 
   double? _parseScoreValue(String text) {
@@ -691,35 +664,34 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     return value;
   }
 
-  String get _panelTitle {
-    if (controller.site.id == Constant.kDouyu) {
-      return "直播间亲密榜";
-    }
-    return "直播间贡献榜";
-  }
+  String get _panelTitle => _isHuya
+      ? "直播间${huyaRankTabs[_huyaType]!.label}榜"
+      : _isDouyu
+          ? "直播间亲密榜"
+          : "直播间贡献榜";
 
   String get _scoreLabel {
-    if (controller.site.id == Constant.kDouyu) {
+    if (_isHuya) {
+      return switch (_huyaType) {
+        HuyaRankType.interaction =>
+          _scoresUnavailable ? "虎牙暂未提供互动值" : "近 7 天互动值",
+        HuyaRankType.fans => "近 7 天亲密度增长",
+        HuyaRankType.superFans => "超粉亲密度",
+        HuyaRankType.guardian => "陪伴天数",
+        HuyaRankType.vip => "贵宾名单",
+      };
+    }
+    if (_scoresUnavailable) {
+      return _isDouyu ? "暂未提供亲密度" : "暂未提供贡献值";
+    }
+    if (_isDouyu) {
       return "亲密度";
     }
     return "贡献值";
   }
 
-  String get _filterLabel {
-    switch (_filter) {
-      case "top10":
-        return "前十";
-      case "fans":
-        return "粉丝牌";
-      case "high":
-        return "高贡献";
-      case "all":
-      default:
-        return "全部";
-    }
-  }
-
   String _formatMetric(String value) {
+    if (value.isEmpty) return "—";
     final numeric = int.tryParse(value);
     if (numeric != null) {
       return NumberFormat.decimalPattern().format(numeric);

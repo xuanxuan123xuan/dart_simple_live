@@ -1,5 +1,76 @@
 import 'package:flutter/material.dart';
 
+/// One controller per panel. The room tab and the fullscreen sheet can both
+/// be mounted, but only share the selected filter.
+class LiveRoomFollowPages extends StatefulWidget {
+  const LiveRoomFollowPages({
+    super.key,
+    required this.selectedIndex,
+    required this.onChanged,
+    required this.listBuilder,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onChanged;
+  final IndexedWidgetBuilder listBuilder;
+
+  @override
+  State<LiveRoomFollowPages> createState() => _LiveRoomFollowPagesState();
+}
+
+class _LiveRoomFollowPagesState extends State<LiveRoomFollowPages>
+    with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(
+    length: LiveRoomFollowFilter.labels.length,
+    initialIndex: widget.selectedIndex,
+    animationDuration: const Duration(milliseconds: 220),
+    vsync: this,
+  )..addListener(_selectionChanged);
+
+  void _selectionChanged() {
+    if (_tabs.index != widget.selectedIndex) widget.onChanged(_tabs.index);
+  }
+
+  @override
+  void didUpdateWidget(LiveRoomFollowPages oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex &&
+        widget.selectedIndex != _tabs.index) {
+      _tabs.animateTo(widget.selectedIndex);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: LiveRoomFollowFilter(
+            selectedIndex: widget.selectedIndex,
+            onChanged: _tabs.animateTo,
+          ),
+        ),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: [
+              for (var i = 0; i < _tabs.length; i++)
+                widget.listBuilder(context, i),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class LiveRoomFollowFilter extends StatelessWidget {
   const LiveRoomFollowFilter({
     super.key,
