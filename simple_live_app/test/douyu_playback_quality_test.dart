@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_backend.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
@@ -16,22 +16,28 @@ class _Settings extends AppSettingsController {
   void onInit() {}
 }
 
-class _Streams implements PlayerStream {
+class _Player extends Fake implements MultiRoomBackend {
   @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+  Stream<Duration> get positions => const Stream.empty();
+  @override
+  String? get source => opened.lastOrNull;
+  @override
+  bool get playing => opened.isNotEmpty;
+  @override
+  bool get buffering => false;
+  @override
+  Duration get position => Duration.zero;
+  @override
+  Future<String?> property(String name) async => null;
+  @override
+  Future<void> writeSpeed(double speed) async {}
 
-class _Player implements Player {
-  @override
-  final _Streams stream = _Streams();
-  @override
-  PlatformPlayer? platform;
   final opened = <String>[];
   int stops = 0;
 
   @override
-  Future<void> open(Playable playable, {bool play = true}) async {
-    opened.add((playable as Media).uri);
+  Future<void> open(String url, Map<String, String>? headers, {required bool play}) async {
+    opened.add(url);
   }
 
   @override

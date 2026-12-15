@@ -16,7 +16,7 @@ class SiteTabs {
 abstract class SiteTabsController extends GetxController
     with GetTickerProviderStateMixin {
   SiteTabsController() {
-    final sites = Sites.visibleSites;
+    final sites = Sites.supportSites;
     _tabs = SiteTabs(
       sites,
       TabController(length: sites.length, vsync: this),
@@ -30,7 +30,7 @@ abstract class SiteTabsController extends GetxController
   SiteTabs get tabs => _tabs.value;
   TabController get tabController => tabs.controller;
 
-  /// Reuse each platform's cached lists when it moves or becomes visible again.
+  /// Reuse each platform's cached lists when it moves.
   void ensureSiteController(Site site);
 
   @override
@@ -40,14 +40,14 @@ abstract class SiteTabsController extends GetxController
     }
     final settings = AppSettingsController.instance;
     _settingsWorker = everAll(
-      [settings.siteSort, settings.hiddenSiteIds],
+      [settings.siteSort],
       (_) => _syncSites(),
     );
     super.onInit();
   }
 
   void _syncSites() {
-    final sites = Sites.visibleSites;
+    final sites = Sites.supportSites;
     final previous = tabs;
     if (listEquals(
       sites.map((site) => site.id).toList(),
