@@ -325,6 +325,16 @@ void main() {
         expect(bili.cookie == _localBili, isTrue);
 
         for (final incoming in [
+          _accountMessage({
+            'credentials': {'cookie': 'acf_auth=mock-other; acf_uid=3000'},
+          }, event: 'douyuAccountReceived'),
+          _accountMessage({
+            'credentials': {'cookie': 'web_session=mock-wrong'},
+          }, type: 'xiaohongshu'),
+          _accountMessage({
+            'accountType': 'xiaohongshu',
+            'credentials': {'cookie': '  '},
+          }),
           _accountMessage({'cookie': '  '}),
           _accountMessage({'cookie': 'SESSDATA=mock-rejected'}),
           _accountMessage({'cookie': 12}, event: 'douyinAccountReceived'),
@@ -338,6 +348,7 @@ void main() {
         }
         expect(bili.cookie == _localBili, isTrue);
         expect(douyin.cookie == _localDouyin, isTrue);
+        expect(xhs.cookie == 'web_session=mock-room-xhs', isTrue);
         await _waitUntil(
           () => douyu.cookie == 'acf_auth=mock-room-douyu; acf_uid=2000',
         );

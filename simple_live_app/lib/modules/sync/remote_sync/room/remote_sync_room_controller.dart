@@ -370,9 +370,16 @@ class RemoteSyncRoomController extends BaseController {
     try {
       final type = payload.accountType;
       final body = jsonDecode(payload.content);
-      final credentials = !SyncAccountType.legacy.contains(type) && body is Map
-          ? body['credentials']
-          : body;
+      if (!SyncAccountType.legacy.contains(type) &&
+          (body is! Map ||
+              SyncAccountType.parse(body['accountType']) != type ||
+              SyncAccountType.readCookie(body['credentials']) == null)) {
+        SmartDialog.showToast("账号数据无效，已跳过");
+        return;
+      }
+      final credentials = SyncAccountType.legacy.contains(type)
+          ? body
+          : body['credentials'];
       final imported = await ProfileBackupService.instance.importAccount(
         type,
         credentials,
