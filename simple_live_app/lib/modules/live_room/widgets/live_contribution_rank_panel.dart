@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/widgets/huya_rank_switcher.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -32,13 +33,6 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
   bool get _isHuya => controller.site.id == Constant.kHuya;
   HuyaRankType get _huyaType => controller.huyaRankType.value;
   bool get _isVipList => _isHuya && _huyaType == HuyaRankType.vip;
-  static const _huyaLabels = {
-    HuyaRankType.interaction: "互动",
-    HuyaRankType.fans: "粉丝",
-    HuyaRankType.superFans: "超粉",
-    HuyaRankType.guardian: "守护",
-    HuyaRankType.vip: "贵宾",
-  };
 
   bool get _scoresUnavailable =>
       (_isHuya || controller.site.id == Constant.kDouyin) &&
@@ -59,36 +53,23 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
       final loading = controller.contributionRankLoading.value;
       final error = controller.contributionRankError.value;
 
-      return RefreshIndicator(
+      final list = RefreshIndicator(
         onRefresh: () => controller.fetchContributionRank(forceRefresh: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: AppStyle.edgeInsetsA12,
           children: [
-            if (_isHuya) ...[
-              SegmentedButton<HuyaRankType>(
-                showSelectedIcon: false,
-                style: SegmentedButton.styleFrom(padding: EdgeInsets.zero),
-                segments: [
-                  for (final tab in _huyaLabels.entries)
-                    ButtonSegment(value: tab.key, label: Text(tab.value)),
-                ],
-                selected: {_huyaType},
-                onSelectionChanged: (selection) {
-                  setState(() => _selectedFilter = "all");
-                  controller.selectHuyaRank(selection.single);
-                },
+            if (_isHuya)
+              _buildHuyaSummary(context, items.length, loading)
+            else
+              _buildHero(
+                context,
+                visibleCount: filteredItems.length,
+                totalCount: items.length,
+                loading: loading,
               ),
-              AppStyle.vGap12,
-            ],
-            _buildHero(
-              context,
-              visibleCount: filteredItems.length,
-              totalCount: items.length,
-              loading: loading,
-            ),
-            AppStyle.vGap12,
-            if (items.isNotEmpty) ...[
+            if (!_isHuya) AppStyle.vGap12,
+            if (!_isHuya && items.isNotEmpty) ...[
               _buildFilterBar(context),
               AppStyle.vGap12,
             ],
@@ -119,7 +100,59 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
           ],
         ),
       );
+      if (!_isHuya) return list;
+      return HuyaRankSwitcher(
+        selected: _huyaType,
+        onSelected: (type) {
+          setState(() => _selectedFilter = "all");
+          controller.selectHuyaRank(type);
+        },
+        child: list,
+      );
     });
+  }
+
+  Widget _buildHuyaSummary(BuildContext context, int total, bool loading) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            total > 0 ? "$_scoreLabel · $total 人" : _scoreLabel,
+            style: Theme.of(context).textTheme.bodySmall,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (total > 0)
+          PopupMenuButton<String>(
+            tooltip: "筛选榜单",
+            initialValue: _filter,
+            onSelected: (value) => setState(() => _selectedFilter = value),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: "all", child: Text("全部")),
+              const PopupMenuItem(value: "top10", child: Text("前十")),
+              if (_showHighFilter)
+                const PopupMenuItem(value: "high", child: Text("高互动")),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Text(_filterLabel, style: Theme.of(context).textTheme.labelMedium),
+                  const Icon(Remix.arrow_down_s_line, size: 16),
+                ],
+              ),
+            ),
+          ),
+        IconButton(
+          tooltip: "刷新榜单",
+          onPressed: loading
+              ? null
+              : () => controller.fetchContributionRank(forceRefresh: true),
+          icon: const Icon(Remix.refresh_line, size: 18),
+        ),
+      ],
+    );
   }
 
   Widget _buildHero(
@@ -733,7 +766,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
   }
 
   String get _panelTitle => _isHuya
-      ? "直播间${_huyaLabels[_huyaType]}榜"
+      ? "直播间${huyaRankLabels[_huyaType]}榜"
       : "直播间${controller.contributionRankTitle}";
 
   String get _scoreLabel {
