@@ -1,3 +1,4 @@
+import 'local_category_icon.dart';
 import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_easyrefresh/easy_refresh.dart';
@@ -76,18 +77,19 @@ class CategoryListView extends StatelessWidget {
                       var item = controller.list[i];
                       return Column(
                         children: [
-                          Container(
-                            padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
-                            color: Colors.transparent,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              item.name,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
+                          if (controller.site.id != Constant.kXiaohongshu)
+                            Container(
+                              padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
+                              color: Colors.transparent,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
-                          ),
                           Obx(
                             () => GridView.count(
                               shrinkWrap: true,
@@ -136,7 +138,7 @@ class CategoryListView extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          pic.isNotEmpty
+          pic.isNotEmpty && !usesLocalCategoryIcon(controller.site.id)
               ? NetImage(
                   pic,
                   width: 40,
@@ -160,8 +162,8 @@ class CategoryListView extends StatelessWidget {
     BuildContext context,
     LiveSubCategory item,
   ) {
-    final icon = controller.site.id == Constant.kDouyin
-        ? _douyinCategoryIcon(item.name)
+    final icon = usesLocalCategoryIcon(controller.site.id)
+        ? localCategoryIcon(item.name)
         : Icons.dashboard_customize_rounded;
     final color = Theme.of(context).colorScheme.primary;
     return Container(
@@ -180,55 +182,6 @@ class CategoryListView extends StatelessWidget {
         color: color,
       ),
     );
-  }
-
-  IconData _douyinCategoryIcon(String name) {
-    if (name.contains("游戏") || name.contains("电竞") || name.contains("手游")) {
-      return Icons.sports_esports_rounded;
-    }
-    if (name.contains("唱") || name.contains("音乐") || name.contains("电台")) {
-      return Icons.music_note_rounded;
-    }
-    if (name.contains("舞") || name.contains("颜值") || name.contains("才艺")) {
-      return Icons.auto_awesome_rounded;
-    }
-    if (name.contains("聊天") || name.contains("交友") || name.contains("情感")) {
-      return Icons.forum_rounded;
-    }
-    if (name.contains("美食") || name.contains("吃")) {
-      return Icons.restaurant_rounded;
-    }
-    if (name.contains("户外") || name.contains("旅行") || name.contains("生活")) {
-      return Icons.park_rounded;
-    }
-    if (name.contains("体育") || name.contains("健身")) {
-      return Icons.sports_basketball_rounded;
-    }
-    if (name.contains("汽车") || name.contains("车")) {
-      return Icons.directions_car_rounded;
-    }
-    if (name.contains("知识") || name.contains("教育") || name.contains("课堂")) {
-      return Icons.school_rounded;
-    }
-    if (name.contains("二次元") || name.contains("动漫")) {
-      return Icons.face_retouching_natural_rounded;
-    }
-    if (name.contains("财经") || name.contains("股票")) {
-      return Icons.trending_up_rounded;
-    }
-    if (name.contains("科技") || name.contains("数码")) {
-      return Icons.memory_rounded;
-    }
-    if (name.contains("影视") || name.contains("电影") || name.contains("综艺")) {
-      return Icons.movie_rounded;
-    }
-    if (name.contains("购物") || name.contains("电商")) {
-      return Icons.shopping_bag_rounded;
-    }
-    if (name.contains("宠物")) {
-      return Icons.pets_rounded;
-    }
-    return Icons.grid_view_rounded;
   }
 
   Widget buildShowMore(AppLiveCategory item) {

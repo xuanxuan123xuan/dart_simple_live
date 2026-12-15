@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
-import 'package:simple_live_app/app/constant.dart';
+import '../local_category_icon.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
@@ -115,7 +115,9 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
           context,
           name: child.name,
           pic: child.pic,
-          icon: _categoryIcon(child.name),
+          icon: usesLocalCategoryIcon(controller.site.id)
+              ? localCategoryIcon(child.name)
+              : Icons.dashboard_customize_rounded,
           onTap: () {
             AppNavigator.toCategoryDetail(
               site: controller.site,
@@ -152,7 +154,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          image.isNotEmpty
+          image.isNotEmpty && !usesLocalCategoryIcon(controller.site.id)
               ? NetImage(
                   image,
                   width: 40,
@@ -184,31 +186,5 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       ),
       child: Icon(icon, size: 22, color: color),
     );
-  }
-
-  /// 抖音子分区无官方图片，按名称给出语义图标兜底。
-  IconData _categoryIcon(String name) {
-    if (controller.site.id != Constant.kDouyin) {
-      return Icons.dashboard_customize_rounded;
-    }
-    if (name.contains("射击") || name.contains("枪")) {
-      return Icons.my_location_rounded;
-    }
-    if (name.contains("MOBA") || name.contains("对战")) {
-      return Icons.sports_martial_arts_rounded;
-    }
-    if (name.contains("游戏") || name.contains("电竞")) {
-      return Icons.sports_esports_rounded;
-    }
-    if (name.contains("音乐") || name.contains("唱")) {
-      return Icons.music_note_rounded;
-    }
-    if (name.contains("舞")) {
-      return Icons.auto_awesome_rounded;
-    }
-    if (name.contains("聊天") || name.contains("交友")) {
-      return Icons.forum_rounded;
-    }
-    return Icons.grid_view_rounded;
   }
 }
