@@ -1736,12 +1736,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               child: Positioned(
                 right: 12,
                 bottom: 12,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    controller.forceChatScrollToBottom();
-                  },
-                  icon: const Icon(Icons.expand_more),
-                  label: const Text("最新"),
+                child: _buildGlassActionButton(
+                  context,
+                  label: "最新",
+                  icon: Icons.expand_more,
+                  onPressed: controller.forceChatScrollToBottom,
                 ),
               ),
             ),
