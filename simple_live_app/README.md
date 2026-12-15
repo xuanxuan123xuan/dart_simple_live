@@ -2,7 +2,7 @@
 
 Simple Live 的 Flutter 客户端，支持 Android、iOS、Windows、macOS、Linux，以及本分支维护的 HarmonyOS NEXT 端口。
 
-当前应用版本：`1.13.0+11300`。本分支使用 Flutter 3.22.x，依赖版本已经按该工具链固定。
+当前开发版为 `26.4.X`，具体版本和 Flutter 最低要求见 [pubspec.yaml](pubspec.yaml)。全平台发布 workflow 使用 Flutter 3.44.7。
 
 ## 目录
 
