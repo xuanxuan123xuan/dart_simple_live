@@ -23,10 +23,50 @@ class _FixtureCategoryController extends CategoryListController {
   Future<void> refreshData() async {}
 }
 
+class _CategoryBridge implements XiaohongshuDiscoveryRequestBridge {
+  int calls = 0;
+
+  @override
+  Future<dynamic> requestDiscovery({
+    required String path,
+    Map<String, dynamic> query = const {},
+  }) async {
+    calls++;
+    return {
+      'data': {
+        'categories': [
+          {'id': 12, 'desc': calls == 1 ? '游戏' : '美食'},
+        ],
+      },
+    };
+  }
+}
+
 void main() {
   setUpAll(_loadChineseFont);
   setUp(() => Get.testMode = true);
   tearDown(Get.reset);
+
+  test('reopening uses cached categories and a manual refresh bypasses them',
+      () async {
+    final bridge = _CategoryBridge();
+    final provider = XiaohongshuSite()..discoveryRequestBridge = bridge;
+    final site = Site(
+      id: Constant.kXiaohongshu,
+      logo: '',
+      name: '小红书',
+      liveSite: provider,
+    );
+    await provider.getCategores();
+    final controller = CategoryListController(site);
+    addTearDown(controller.onClose);
+    await controller.refreshData();
+    expect(controller.list.single.children.single.name, '游戏');
+    expect(bridge.calls, 1);
+    await controller.refreshData();
+    expect(controller.list.single.children.single.name, '美食');
+    expect(bridge.calls, 2);
+  });
 
   testWidgets('search notice describes link entry without link-only wording',
       (tester) async {
@@ -125,6 +165,9 @@ void _registerCategoryViewportTest(Size size, String screenshotName) {
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('才艺颜值'), findsOneWidget);
     expect(find.text('运动户外'), findsOneWidget);
+    expect(find.byIcon(Icons.sports_esports_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.palette_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.sports_basketball_rounded), findsOneWidget);
     expect(find.byType(XiaohongshuLinkOnlyNotice), findsNothing);
     expect(tester.takeException(), isNull);
     await _captureScreenshot(tester, screenshotName);
@@ -152,8 +195,9 @@ Future<void> _captureScreenshot(WidgetTester tester, String name) async {
 }
 
 Future<void> _loadChineseFont() async {
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? r'C:\src\flutter';
   final icons = File(
-      r'C:\src\flutter\bin\cache\artifacts\material_fonts\materialicons-regular.otf');
+      '$flutterRoot/bin/cache/artifacts/material_fonts/materialicons-regular.otf');
   if (icons.existsSync()) {
     await (FontLoader('MaterialIcons')
           ..addFont(

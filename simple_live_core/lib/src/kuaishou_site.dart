@@ -16,6 +16,7 @@ import 'package:simple_live_core/src/danmaku/kuaishou_danmaku.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
 import 'package:simple_live_core/src/interface/live_room_category_resolver.dart';
 import 'package:simple_live_core/src/interface/live_site.dart';
+import 'package:simple_live_core/src/interface/refreshable_categories.dart';
 import 'package:simple_live_core/src/model/live_anchor_item.dart';
 import 'package:simple_live_core/src/model/live_category.dart';
 import 'package:simple_live_core/src/model/live_category_result.dart';
@@ -124,10 +125,7 @@ typedef KuaishouAccountFallbackAvailabilityProvider = bool Function(
   String attemptedSessionKey,
 );
 
-abstract class KuaishouCategorySnapshotStore {
-  Future<Map<String, dynamic>?> read();
-  Future<void> write(Map<String, dynamic> snapshot);
-}
+typedef KuaishouCategorySnapshotStore = CategorySnapshotStore;
 
 /// 以 async-local 方式携带当前快手请求来源，供站点内部日志聚合使用。
 /// 不改动 LiveSite 接口签名即可让调用方标记来源；未标记时回退 unknown。
@@ -161,7 +159,8 @@ class KuaishouRequestTrace {
   }
 }
 
-class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
+class KuaishouSite extends LiveSite
+    implements LiveRoomCategoryResolver, RefreshableCategories {
   static const int _liveSearchPageSize = 20;
   static const String userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -252,6 +251,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
   final StreamController<List<LiveCategory>> _categoryUpdates =
       StreamController<List<LiveCategory>>.broadcast();
   Future<List<LiveCategory>>? _categoryRefreshInFlight;
+  @override
   Stream<List<LiveCategory>> get categoryUpdates => _categoryUpdates.stream;
 
   void cancelScope(String scopeId) {
@@ -915,6 +915,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     return refreshCategories();
   }
 
+  @override
   Future<List<LiveCategory>> refreshCategories() async {
     final pending = _categoryRefreshInFlight;
     if (pending != null) return pending;

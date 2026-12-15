@@ -8,6 +8,7 @@ import 'package:network_info_plus/network_info_plus.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
@@ -40,6 +41,8 @@ class SyncService extends GetxService {
   HttpServer? server;
   late final XiaohongshuDiscoveryLanRelay _xiaohongshuDiscoveryRelay =
       XiaohongshuDiscoveryLanRelay(
+    categorySource:
+        Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite,
     requestDiscovery: ({required String path, Map<String, dynamic> query = const {}}) {
       if (!Get.isRegistered<XiaohongshuWebSessionService>()) {
         throw StateError('小红书发现会话不可用');

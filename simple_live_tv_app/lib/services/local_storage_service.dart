@@ -191,6 +191,8 @@ class LocalStorageService extends GetxService {
   /// 开启多线程更新关注
   static const String kUpdateFollowThreadCount = "UpdateFollowThreadCount";
   static const String kKuaishouCategorySnapshot = "KuaishouCategorySnapshotV1";
+  static const String kXiaohongshuCategorySnapshot =
+      "XiaohongshuCategorySnapshotV1";
   static const String kFollowPageSize = "FollowPageSize";
   static const String kFollowDisplayStyle = "FollowDisplayStyle";
   static const String kFollowOnlyLive = "FollowOnlyLive";

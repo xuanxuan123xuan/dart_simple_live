@@ -136,6 +136,10 @@ void main() {
     expect(find.text('游戏'), findsOneWidget);
     expect(find.text('生活分享'), findsOneWidget);
     expect(find.text('科技财经'), findsOneWidget);
+    expect(find.text('刷新'), findsOneWidget);
+    expect(find.byIcon(Icons.sports_esports_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.palette_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.sports_basketball_rounded), findsOneWidget);
     expect(find.byType(TvXiaohongshuLinkNotice), findsNothing);
     expect(tester.takeException(), isNull);
     await _captureScreenshot(tester, 'xiaohongshu_category_tv');
@@ -233,8 +237,9 @@ Future<void> _captureScreenshot(WidgetTester tester, String name) async {
 }
 
 Future<void> _loadChineseFont() async {
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? r'C:\src\flutter';
   final icons = File(
-      r'C:\src\flutter\bin\cache\artifacts\material_fonts\materialicons-regular.otf');
+      '$flutterRoot/bin/cache/artifacts/material_fonts/materialicons-regular.otf');
   if (icons.existsSync()) {
     await (FontLoader('MaterialIcons')
           ..addFont(

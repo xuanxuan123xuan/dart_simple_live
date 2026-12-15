@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:simple_live_core/simple_live_core.dart'
+    show XiaohongshuCategoryIcon;
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/highlight_widget.dart';
 import 'package:simple_live_tv_app/widgets/net_image.dart';
@@ -60,15 +62,15 @@ class CategoryPage extends GetView<CategoryController> {
                   ),
                 ),
               ),
-              //  AppStyle.hGap24,
-              // HighlightButton(
-              //   focusNode: AppFocusNode(),
-              //   iconData: Icons.refresh,
-              //   text: "刷新",
-              //   onTap: () {
-              //     controller.refreshData();
-              //   },
-              // ),
+              AppStyle.hGap24,
+              Obx(() => controller.siteId.value == Constant.kXiaohongshu
+                  ? HighlightButton(
+                      focusNode: AppFocusNode(),
+                      iconData: Icons.refresh,
+                      text: "刷新",
+                      onTap: controller.refreshData,
+                    )
+                  : const SizedBox.shrink()),
               AppStyle.hGap48,
             ],
           ),
@@ -170,7 +172,38 @@ class CategoryPage extends GetView<CategoryController> {
     );
   }
 
+  IconData _xiaohongshuIcon(String name) =>
+      switch (XiaohongshuCategoryIcon.forName(name)) {
+        XiaohongshuCategoryIcon.grid => Icons.grid_view_rounded,
+        XiaohongshuCategoryIcon.game => Icons.sports_esports_rounded,
+        XiaohongshuCategoryIcon.music => Icons.music_note_rounded,
+        XiaohongshuCategoryIcon.talent => Icons.auto_awesome_rounded,
+        XiaohongshuCategoryIcon.chat => Icons.forum_rounded,
+        XiaohongshuCategoryIcon.food => Icons.restaurant_rounded,
+        XiaohongshuCategoryIcon.life => Icons.park_rounded,
+        XiaohongshuCategoryIcon.craft => Icons.palette_rounded,
+        XiaohongshuCategoryIcon.sports => Icons.sports_basketball_rounded,
+        XiaohongshuCategoryIcon.car => Icons.directions_car_rounded,
+        XiaohongshuCategoryIcon.education => Icons.school_rounded,
+        XiaohongshuCategoryIcon.anime => Icons.face_retouching_natural_rounded,
+        XiaohongshuCategoryIcon.finance => Icons.trending_up_rounded,
+        XiaohongshuCategoryIcon.tech => Icons.memory_rounded,
+        XiaohongshuCategoryIcon.film => Icons.movie_rounded,
+        XiaohongshuCategoryIcon.shopping => Icons.shopping_bag_rounded,
+        XiaohongshuCategoryIcon.pets => Icons.pets_rounded,
+      };
+
   Widget buildSubCategory(LiveSubCategoryExt item) {
+    final fallback = item.site.id == Constant.kXiaohongshu
+        ? SizedBox.square(
+            dimension: 64.w,
+            child: Icon(_xiaohongshuIcon(item.name),
+                size: 48.w,
+                color: item.focusNode.isFoucsed.value
+                    ? Colors.black
+                    : Colors.white),
+          )
+        : null;
     return HighlightWidget(
       focusNode: item.focusNode,
       onTap: () {
@@ -188,12 +221,14 @@ class CategoryPage extends GetView<CategoryController> {
                   height: 64.w,
                   borderRadius: 16.w,
                   cacheWidth: 100,
+                  errorWidget: fallback,
                 )
-              : Image.asset(
-                  "assets/images/${item.site.id}.png",
-                  width: 64.w,
-                  height: 64.w,
-                ),
+              : fallback ??
+                  Image.asset(
+                    "assets/images/${item.site.id}.png",
+                    width: 64.w,
+                    height: 64.w,
+                  ),
           AppStyle.vGap12,
           Text(
             item.name,

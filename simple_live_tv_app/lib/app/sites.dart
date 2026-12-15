@@ -38,7 +38,9 @@ class Sites {
       logo: "assets/images/kuaishou.png",
       name: "快手直播",
       liveSite: KuaishouSite(
-        categorySnapshotStore: _KuaishouCategorySnapshotStore(),
+        categorySnapshotStore: const _CategorySnapshotStore(
+          LocalStorageService.kKuaishouCategorySnapshot,
+        ),
       ),
       index: 4,
     ),
@@ -46,21 +48,35 @@ class Sites {
       id: Constant.kXiaohongshu,
       logo: "assets/images/xiaohongshu.png",
       name: "小红书直播",
-      liveSite: XiaohongshuSite(),
+      liveSite: XiaohongshuSite(
+        categorySnapshotStore: const _CategorySnapshotStore(
+          LocalStorageService.kXiaohongshuCategorySnapshot,
+        ),
+      ),
       index: 5,
     ),
   };
+
+  static void rememberCategoryImages(Site source, List<LiveCategory> items) {
+    final target = allSites[Constant.kXiaohongshu]?.liveSite;
+    if (source.id != Constant.kXiaohongshu && target is XiaohongshuSite) {
+      target.rememberCategoryImages(source.id, items);
+    }
+  }
 
   static List<Site> get supportSites {
     return allSites.values.toList();
   }
 }
 
-class _KuaishouCategorySnapshotStore implements KuaishouCategorySnapshotStore {
+class _CategorySnapshotStore implements CategorySnapshotStore {
+  const _CategorySnapshotStore(this.key);
+  final String key;
+
   @override
   Future<Map<String, dynamic>?> read() async {
     final value = LocalStorageService.instance.getValue<dynamic>(
-      LocalStorageService.kKuaishouCategorySnapshot,
+      key,
       null,
     );
     return value is Map ? Map<String, dynamic>.from(value) : null;
@@ -69,7 +85,7 @@ class _KuaishouCategorySnapshotStore implements KuaishouCategorySnapshotStore {
   @override
   Future<void> write(Map<String, dynamic> snapshot) async {
     await LocalStorageService.instance.setValue(
-      LocalStorageService.kKuaishouCategorySnapshot,
+      key,
       snapshot,
     );
   }

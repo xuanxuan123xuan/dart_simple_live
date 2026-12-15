@@ -274,6 +274,11 @@ enum HomeRoute: Hashable {
 }
 
 private struct CategoryListView: View {
+    private struct LoadID: Equatable {
+        let retry: Int
+        let connection: UUID?
+    }
+
     @EnvironmentObject private var core: NativeCoreClient
     @FocusState private var focused: String?
     @State private var lastFocused: String?
@@ -300,17 +305,28 @@ private struct CategoryListView: View {
             }
         }
         .navigationTitle(category?.name ?? "直播类目")
-        .task(id: retry) {
-            guard category == nil, catalog == nil else { return }
+        .task(id: LoadID(retry: retry, connection: provider == "xiaohongshu" ? core.xiaohongshuPhone?.id : nil)) {
+            guard category == nil else { return }
+            if provider != "xiaohongshu", catalog != nil { return }
             error = nil
             do {
                 var seen = Set<String>()
-                let result = try await core.service(provider).categories()
+                let result: [CategoryDescriptor]
+                if provider == "xiaohongshu" {
+                    result = try core.loadXiaohongshuCategories()
+                } else {
+                    result = try await core.service(provider).categories()
+                }
                 try Task.checkCancellation()
                 catalog = result.filter { seen.insert($0.id).inserted }
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled { catalog = nil; self.error = error.localizedDescription }
             }
+        }
+        .onChange(of: core.xiaohongshuCategories) { _, categories in
+            guard provider == "xiaohongshu", category == nil else { return }
+            var seen = Set<String>()
+            catalog = categories?.filter { seen.insert($0.id).inserted }
         }
     }
 
@@ -328,7 +344,9 @@ private struct CategoryListView: View {
                     }
                     ForEach(categories) { item in
                         let branch = !item.children.isEmpty || !item.canBrowseRooms
-                        categoryLink(item.name, id: item.id, icon: branch ? "folder" : "tv",
+                        categoryLink(item.name, id: item.id,
+                                     icon: provider == "xiaohongshu" ? XiaohongshuCategoryIcon.symbol(for: item.name) : (branch ? "folder" : "tv"),
+                                     pictureURL: provider == "xiaohongshu" ? item.pictureURL : nil,
                                      route: branch ? .categoryChildren(provider, item) : .categoryRooms(provider, item))
                     }
                 }
@@ -341,10 +359,26 @@ private struct CategoryListView: View {
         }
     }
 
-    private func categoryLink(_ title: String, id: String, icon: String, route: HomeRoute) -> some View {
+    private func categoryLink(_ title: String, id: String, icon: String, pictureURL: URL? = nil, route: HomeRoute) -> some View {
         NavigationLink(value: route) {
             HomePill(quiet: false) {
-                Label(title, systemImage: icon).lineLimit(1).frame(maxWidth: .infinity, minHeight: 64)
+                Label {
+                    Text(title)
+                } icon: {
+                    if let pictureURL {
+                        AsyncImage(url: pictureURL) { phase in
+                            if let image = phase.image {
+                                image.resizable().scaledToFill().frame(width: 48, height: 48).clipped()
+                            } else {
+                                Image(systemName: icon)
+                            }
+                        }
+                    } else {
+                        Image(systemName: icon)
+                    }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 64)
             }
         }
         .buttonStyle(HomeButtonStyle())

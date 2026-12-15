@@ -10,6 +10,33 @@ const _sessionId = '11111111-1111-4111-8111-111111111111';
 
 void main() {
   group('XiaohongshuDiscoveryLanRelay', () {
+    test(
+        'serves the app snapshot with its pictures and remaining TTL only after pairing',
+        () async {
+      var now = DateTime.utc(2026);
+      final bridge = _CategoryBridge();
+      final site = XiaohongshuSite(now: () => now)
+        ..discoveryRequestBridge = bridge;
+      await site.getCategores();
+      now = now.add(const Duration(hours: 5));
+      final relay = _createRelay(categorySource: site)
+        ..start()
+        ..setPageVisible(true)
+        ..setForeground(true);
+      final rejected = await _send(
+          relay.categoriesRequest, XiaohongshuDiscoveryLanRelay.categoriesPath,
+          code: '654321');
+      expect(rejected.statusCode, 401);
+      final response = await _send(
+          relay.categoriesRequest, XiaohongshuDiscoveryLanRelay.categoriesPath);
+      final body = await _decode(response);
+      expect(body['maxAgeSeconds'], 7 * 3600);
+      expect(body['categories'], [
+        {'id': '12', 'name': '游戏', 'pic': startsWith('https://i0.hdslb.com/')},
+      ]);
+      expect(bridge.calls, 1);
+    });
+
     test('requires the current six-digit pairing code and disables caching',
         () async {
       final relay = _createRelay();
@@ -250,7 +277,27 @@ void main() {
   });
 }
 
+class _CategoryBridge implements XiaohongshuDiscoveryRequestBridge {
+  int calls = 0;
+
+  @override
+  Future<dynamic> requestDiscovery({
+    required String path,
+    Map<String, dynamic> query = const {},
+  }) async {
+    calls++;
+    return {
+      'data': {
+        'categories': [
+          {'id': 12, 'desc': '游戏'}
+        ]
+      },
+    };
+  }
+}
+
 XiaohongshuDiscoveryLanRelay _createRelay({
+  XiaohongshuSite? categorySource,
   List<dynamic> categories = const [
     {'id': '123', 'desc': '游戏'},
   ],
@@ -261,6 +308,7 @@ XiaohongshuDiscoveryLanRelay _createRelay({
   String Function()? pairingCodeGenerator,
 }) =>
     XiaohongshuDiscoveryLanRelay(
+      categorySource: categorySource,
       requestDiscovery: (
           {required String path, Map<String, dynamic> query = const {}}) async {
         if (onRequest != null) await onRequest(path, query);

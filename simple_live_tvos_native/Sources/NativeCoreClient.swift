@@ -20,6 +20,7 @@ final class NativeCoreClient: ObservableObject {
 
     @Published private(set) var accountStatuses: [AccountSlot: AccountStatus] = [:]
     @Published private(set) var xiaohongshuPhone: PhoneConnection?
+    @Published private(set) var xiaohongshuCategories: [CategoryDescriptor]?
 
     private let bilibili: BilibiliService
     private let huya = HuyaService()
@@ -27,6 +28,8 @@ final class NativeCoreClient: ObservableObject {
     private let douyin: DouyinService
     private let kuaishou: KuaishouService
     private var xiaohongshu: XiaohongshuService
+    private var xiaohongshuCategoryCache: XiaohongshuCategoryCache?
+    private var phoneAttempt = UUID()
     private let accountStore: any AccountSessionStore
     private let requestCredentials: AccountRequestCredentials
     private let validateForTesting: ((AccountSlot, AccountCredential) async throws -> AccountCredential)?
@@ -115,16 +118,38 @@ final class NativeCoreClient: ObservableObject {
     }
 
     func connectXiaohongshuPhone(address: String, code: String) async throws {
+        let attempt = UUID()
+        phoneAttempt = attempt
         let phone = try XiaohongshuPhoneDiscovery(address: address, code: code)
-        _ = try await phone.categories()
+        let snapshot = try await phone.categorySnapshot()
         try Task.checkCancellation()
+        guard phoneAttempt == attempt else { throw CancellationError() }
+        xiaohongshuCategoryCache?.cancel()
+        let connection = PhoneConnection(address: phone.address)
+        xiaohongshuCategoryCache = XiaohongshuCategoryCache(snapshot: snapshot) { try await phone.categorySnapshot() }
         xiaohongshu = XiaohongshuService(accounts: requestCredentials, phone: phone)
-        xiaohongshuPhone = PhoneConnection(address: phone.address)
+        xiaohongshuPhone = connection
+        xiaohongshuCategories = snapshot.categories
     }
 
     func disconnectXiaohongshuPhone() {
+        phoneAttempt = UUID()
+        xiaohongshuCategoryCache?.cancel()
+        xiaohongshuCategoryCache = nil
+        xiaohongshuCategories = nil
         xiaohongshu = XiaohongshuService(accounts: requestCredentials)
         xiaohongshuPhone = nil
+    }
+
+    func loadXiaohongshuCategories() throws -> [CategoryDescriptor] {
+        guard let cache = xiaohongshuCategoryCache, let connection = xiaohongshuPhone else {
+            throw XiaohongshuPhoneError.disconnected
+        }
+        cache.refreshIfNeeded { [weak self] categories in
+            guard let self, self.xiaohongshuPhone?.id == connection.id else { return }
+            self.xiaohongshuCategories = categories
+        }
+        return cache.snapshot.categories
     }
 
     func resolveRoomInput(_ input: String, provider: String) async throws -> RoomDescriptor {

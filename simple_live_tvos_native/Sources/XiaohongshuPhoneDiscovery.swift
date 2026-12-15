@@ -1,5 +1,21 @@
 import Foundation
 
+enum XiaohongshuCategoryIcon {
+    static func symbol(for name: String) -> String {
+        if name.contains("全部") { return "square.grid.2x2" }
+        if name.contains("游戏") { return "gamecontroller" }
+        if name.contains("才艺") || name.contains("颜值") { return "sparkles" }
+        if name.contains("生活") { return "leaf" }
+        if name.contains("手工") || name.contains("兴趣") { return "paintpalette" }
+        if name.contains("科技") || name.contains("财经") { return "chart.line.uptrend.xyaxis" }
+        if name.contains("运动") || name.contains("户外") { return "figure.run" }
+        if name.contains("音乐") { return "music.note" }
+        if name.contains("美食") { return "fork.knife" }
+        if name.contains("萌宠") || name.contains("宠物") { return "pawprint" }
+        return "square.grid.2x2"
+    }
+}
+
 enum XiaohongshuPhoneError: LocalizedError {
     case invalidAddress
     case invalidCode
@@ -17,6 +33,48 @@ enum XiaohongshuPhoneError: LocalizedError {
         case .expiredList: "列表分页已失效，请刷新列表。"
         case .upstreamUnavailable: "共享设备暂时无法读取小红书列表，请稍后重试。"
         }
+    }
+}
+
+@MainActor
+final class XiaohongshuCategoryCache {
+    private(set) var snapshot: XiaohongshuPhoneDiscovery.CategorySnapshot
+    private let fetch: () async throws -> XiaohongshuPhoneDiscovery.CategorySnapshot
+    private let now: () -> Date
+    private var refresh: Task<Void, Never>?
+    private var active = true
+
+    init(snapshot: XiaohongshuPhoneDiscovery.CategorySnapshot,
+         now: @escaping () -> Date = Date.init,
+         fetch: @escaping () async throws -> XiaohongshuPhoneDiscovery.CategorySnapshot) {
+        self.snapshot = snapshot
+        self.now = now
+        self.fetch = fetch
+    }
+
+    @discardableResult
+    func refreshIfNeeded(onUpdate: @escaping ([CategoryDescriptor]) -> Void) -> Task<Void, Never>? {
+        guard active, now() >= snapshot.expiresAt else { return nil }
+        if let refresh { return refresh }
+        refresh = Task { [weak self] in
+            guard let self, self.active, !Task.isCancelled else { return }
+            defer { self.refresh = nil }
+            do {
+                let result = try await self.fetch()
+                guard self.active, !Task.isCancelled, !result.categories.isEmpty else { return }
+                self.snapshot = result
+                onUpdate(result.categories)
+            } catch {
+                // Keep the last successful snapshot and retry on the next visit.
+            }
+        }
+        return refresh
+    }
+
+    func cancel() {
+        active = false
+        refresh?.cancel()
+        refresh = nil
     }
 }
 
@@ -62,13 +120,32 @@ struct XiaohongshuPhoneDiscovery: Sendable {
         self.network = network ?? Self.network
     }
 
+    struct CategorySnapshot {
+        let categories: [CategoryDescriptor]
+        let expiresAt: Date
+    }
+
     func categories() async throws -> [CategoryDescriptor] {
+        try await categorySnapshot().categories
+    }
+
+    func categorySnapshot() async throws -> CategorySnapshot {
         let payload: CategoryResponse = try await fetch("categories")
-        return payload.categories.compactMap { category in
+        let categories = payload.categories.compactMap { category -> CategoryDescriptor? in
             guard category.id != "0", Self.isNumeric(category.id, length: 1...32),
                   !category.name.isEmpty else { return nil }
-            return CategoryDescriptor(categoryId: category.id, name: category.name, parentId: "xiaohongshu")
+            return CategoryDescriptor(categoryId: category.id, name: category.name, parentId: "xiaohongshu",
+                                      pictureURL: Self.pictureURL(category.pic))
         }
+        let maxAge = categories.isEmpty ? 0 : min(43200, max(0, payload.maxAgeSeconds ?? 43200))
+        return CategorySnapshot(categories: categories, expiresAt: Date().addingTimeInterval(TimeInterval(maxAge)))
+    }
+
+    static func pictureURL(_ value: String?) -> URL? {
+        guard let value, let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https", let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else { return nil }
+        return components.url
     }
 
     func rooms(category: String, page: Int, browseSession: UUID) async throws -> RoomPage {
@@ -149,8 +226,25 @@ struct XiaohongshuPhoneDiscovery: Sendable {
         struct Category: Decodable {
             let id: String
             let name: String
+            let pic: String?
+
+            enum CodingKeys: String, CodingKey { case id, name, pic }
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                id = try container.decode(String.self, forKey: .id)
+                name = try container.decode(String.self, forKey: .name)
+                pic = try? container.decode(String.self, forKey: .pic)
+            }
         }
         let categories: [Category]
+        let maxAgeSeconds: Int?
+
+        enum CodingKeys: String, CodingKey { case categories, maxAgeSeconds }
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            categories = try container.decode([Category].self, forKey: .categories)
+            maxAgeSeconds = try? container.decode(Int.self, forKey: .maxAgeSeconds)
+        }
     }
 
     private struct RoomResponse: Decodable {

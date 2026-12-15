@@ -17,6 +17,7 @@ class XiaohongshuDiscoveryLanRelay {
   XiaohongshuDiscoveryLanRelay({
     required XiaohongshuRelayRequest requestDiscovery,
     required bool Function() isAvailable,
+    this.categorySource,
     DateTime Function()? now,
     this.sessionLifetime = const Duration(minutes: 10),
     this.maxSessions = 8,
@@ -39,6 +40,7 @@ class XiaohongshuDiscoveryLanRelay {
   static final RegExp _pairingCodePattern = RegExp(r'^[0-9]{6}$');
 
   final XiaohongshuRelayRequest _requestDiscovery;
+  final XiaohongshuSite? categorySource;
   final bool Function() _isAvailable;
   final Random _random = Random.secure();
   final DateTime Function() _now;
@@ -113,7 +115,9 @@ class XiaohongshuDiscoveryLanRelay {
     }
 
     try {
-      final categories = await _categoriesClient.getCategories();
+      final snapshot = await categorySource?.categoriesForRelay();
+      final categories =
+          snapshot?.categories ?? await _categoriesClient.getCategories();
       if (!_canServe(generation)) return _unavailable();
       final flattened = <Map<String, String>>[];
       void addChildren(Iterable<LiveSubCategory> children) {
@@ -121,7 +125,11 @@ class XiaohongshuDiscoveryLanRelay {
           if (_digitsPattern.hasMatch(child.id) &&
               child.id.length <= 32 &&
               child.name.trim().isNotEmpty) {
-            flattened.add({'id': child.id, 'name': child.name});
+            flattened.add({
+              'id': child.id,
+              'name': child.name,
+              if (child.pic != null) 'pic': child.pic!,
+            });
           }
           addChildren(child.children);
         }
@@ -130,7 +138,10 @@ class XiaohongshuDiscoveryLanRelay {
       for (final category in categories) {
         addChildren(category.children);
       }
-      return _json(200, {'categories': flattened});
+      return _json(200, {
+        'categories': flattened,
+        if (snapshot != null) 'maxAgeSeconds': snapshot.maxAgeSeconds,
+      });
     } catch (_) {
       return _canServe(generation)
           ? _upstreamUnavailable('小红书直播分类暂不可用，请稍后重试')

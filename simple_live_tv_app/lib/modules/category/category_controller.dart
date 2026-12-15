@@ -12,22 +12,25 @@ class CategoryController extends BasePageController<AppLiveCategory> {
   var site = Sites.allSites[Constant.kBiliBili]!;
   int _siteSwitchGeneration = 0;
   bool _hasLoadedOnce = false;
-  StreamSubscription<List<LiveCategory>>? _kuaishouUpdates;
+  StreamSubscription<List<LiveCategory>>? _categoryUpdates;
 
   @override
   void onInit() {
-    _listenToKuaishouUpdates();
+    _listenToCategoryUpdates();
     refreshData();
     super.onInit();
   }
 
-  void _listenToKuaishouUpdates() {
-    _kuaishouUpdates?.cancel();
+  void _listenToCategoryUpdates() {
+    _categoryUpdates?.cancel();
     final subscribedSite = site;
     final liveSite = subscribedSite.liveSite;
-    if (liveSite is! KuaishouSite) return;
-    _kuaishouUpdates = liveSite.categoryUpdates.listen((categories) {
+    if (liveSite is! RefreshableCategories) return;
+    _categoryUpdates = liveSite.categoryUpdates.listen((categories) {
       if (isClosed || !identical(site, subscribedSite)) return;
+      Sites.rememberCategoryImages(subscribedSite, categories);
+      pageError.value = false;
+      pageEmpty.value = categories.isEmpty;
       list.assignAll(
         categories.map(
             (item) => AppLiveCategory.fromLiveCategory(item, subscribedSite)),
@@ -41,7 +44,8 @@ class CategoryController extends BasePageController<AppLiveCategory> {
     final nextSite = Sites.allSites[id]!;
     site = nextSite;
     siteId.value = id;
-    _listenToKuaishouUpdates();
+    _hasLoadedOnce = false;
+    _listenToCategoryUpdates();
     currentPage = 1;
     canLoadMore.value = false;
     list.clear();
@@ -52,7 +56,7 @@ class CategoryController extends BasePageController<AppLiveCategory> {
     await _loadCategories();
   }
 
-  Future<void> _loadCategories({bool refreshKuaishou = false}) async {
+  Future<void> _loadCategories({bool forceRefresh = false}) async {
     final generation = ++_siteSwitchGeneration;
     final requestedSite = site;
     loadding.value = true;
@@ -63,10 +67,11 @@ class CategoryController extends BasePageController<AppLiveCategory> {
     notLogin.value = false;
     try {
       final provider = requestedSite.liveSite;
-      final result = refreshKuaishou && provider is KuaishouSite
+      final result = forceRefresh && provider is RefreshableCategories
           ? await provider.refreshCategories()
           : await provider.getCategores();
       if (generation != _siteSwitchGeneration || isClosed) return;
+      Sites.rememberCategoryImages(requestedSite, result);
       _hasLoadedOnce = true;
       final categories = result
           .map((item) => AppLiveCategory.fromLiveCategory(item, requestedSite))
@@ -94,13 +99,13 @@ class CategoryController extends BasePageController<AppLiveCategory> {
   @override
   Future<void> refreshData() async {
     if (!tryBeginRefresh()) return;
-    await _loadCategories(refreshKuaishou: _hasLoadedOnce);
+    await _loadCategories(forceRefresh: _hasLoadedOnce);
   }
 
   @override
   void onClose() {
     _siteSwitchGeneration++;
-    _kuaishouUpdates?.cancel();
+    _categoryUpdates?.cancel();
     super.onClose();
   }
 }

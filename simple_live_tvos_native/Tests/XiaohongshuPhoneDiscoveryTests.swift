@@ -46,6 +46,88 @@ final class XiaohongshuPhoneDiscoveryTests: XCTestCase {
         }
     }
 
+    func testOptionalPicturesAndRemainingLifetime() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [RelayProtocol.self]
+        let network = URLSession(configuration: configuration)
+        let phone = try XiaohongshuPhoneDiscovery(address: "192.168.1.21", code: "012345", network: network)
+        let start = Date()
+        let snapshot = try await phone.categorySnapshot()
+        XCTAssertEqual(snapshot.categories.map(\.pictureURL?.absoluteString), ["https://images.example.com/game.png", nil, nil])
+        XCTAssertGreaterThanOrEqual(snapshot.expiresAt.timeIntervalSince(start), 0)
+        XCTAssertLessThanOrEqual(snapshot.expiresAt.timeIntervalSinceNow, 43200)
+        let oldPhone = try makePhone(code: "012345")
+        let oldSnapshot = try await oldPhone.categorySnapshot()
+        XCTAssertGreaterThan(oldSnapshot.expiresAt.timeIntervalSinceNow, 43190)
+        let expiredPhone = try XiaohongshuPhoneDiscovery(address: "192.168.1.22", code: "012345", network: network)
+        let expired = try await expiredPhone.categorySnapshot()
+        XCTAssertLessThanOrEqual(expired.expiresAt.timeIntervalSinceNow, 0)
+        XCTAssertNil(XiaohongshuPhoneDiscovery.pictureURL("https://user:pass@example.com/image"))
+        XCTAssertNil(XiaohongshuPhoneDiscovery.pictureURL("https:///image"))
+        XCTAssertEqual(XiaohongshuCategoryIcon.symbol(for: "游戏"), "gamecontroller")
+        XCTAssertEqual(XiaohongshuCategoryIcon.symbol(for: "萌宠"), "pawprint")
+    }
+
+    @MainActor
+    func testCacheCoalescesRefreshAndIgnoresCancelledConnection() async {
+        let category = CategoryDescriptor(categoryId: "1", name: "游戏", parentId: "xiaohongshu")
+        let updated = CategoryDescriptor(categoryId: "2", name: "音乐", parentId: "xiaohongshu")
+        let old = XiaohongshuPhoneDiscovery.CategorySnapshot(categories: [category], expiresAt: .distantPast)
+        let fresh = XiaohongshuPhoneDiscovery.CategorySnapshot(categories: [updated], expiresAt: .distantFuture)
+        var calls = 0
+        let cache = XiaohongshuCategoryCache(snapshot: old) {
+            calls += 1
+            return fresh
+        }
+        var published: [CategoryDescriptor] = []
+        let refresh = cache.refreshIfNeeded { published = $0 }
+        cache.refreshIfNeeded { published = $0 }
+        XCTAssertEqual(cache.snapshot.categories, [category])
+        await refresh?.value
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(published, [updated])
+        XCTAssertNil(cache.refreshIfNeeded { published = $0 })
+        XCTAssertEqual(calls, 1)
+
+        let started = expectation(description: "request in flight")
+        var continuation: CheckedContinuation<XiaohongshuPhoneDiscovery.CategorySnapshot, Never>?
+        let stale = XiaohongshuCategoryCache(snapshot: old) {
+            await withCheckedContinuation {
+                continuation = $0
+                started.fulfill()
+            }
+        }
+        let pending = stale.refreshIfNeeded { _ in XCTFail("Late update after disconnect") }
+        await fulfillment(of: [started], timeout: 2)
+        stale.cancel()
+        continuation?.resume(returning: fresh)
+        await pending?.value
+        XCTAssertEqual(stale.snapshot.categories, [category])
+        XCTAssertEqual(published, [updated])
+    }
+
+    @MainActor
+    func testFailedOrEmptyRefreshRetainsSnapshot() async {
+        let category = CategoryDescriptor(categoryId: "1", name: "游戏", parentId: "xiaohongshu")
+        let old = XiaohongshuPhoneDiscovery.CategorySnapshot(categories: [category], expiresAt: .distantPast)
+        let empty = XiaohongshuPhoneDiscovery.CategorySnapshot(categories: [], expiresAt: .distantFuture)
+        var calls = 0
+        let cache = XiaohongshuCategoryCache(snapshot: old) {
+            calls += 1
+            if calls == 1 {
+                throw LiveProviderError.serviceUnavailable
+            }
+            return empty
+        }
+        var published = false
+        await cache.refreshIfNeeded { _ in published = true }?.value
+        XCTAssertEqual(cache.snapshot.categories, [category])
+        await cache.refreshIfNeeded { _ in published = true }?.value
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(cache.snapshot.categories, [category])
+        XCTAssertFalse(published)
+    }
+
     private func makePhone(code: String) throws -> XiaohongshuPhoneDiscovery {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RelayProtocol.self]
@@ -67,7 +149,13 @@ final class XiaohongshuPhoneDiscoveryTests: XCTestCase {
             if request.value(forHTTPHeaderField: "X-SimpleLive-Pairing-Code") != "012345" {
                 (status, data) = (401, "{}")
             } else if url.path == "/discovery/xiaohongshu/categories" {
-                (status, data) = (200, #"{"categories":[{"id":"0","name":"全部"},{"id":"12","name":"游戏"}]}"#)
+                if url.host == "192.168.1.21" {
+                    (status, data) = (200, #"{"maxAgeSeconds":999999,"categories":[{"id":"12","name":"游戏","pic":"https://images.example.com/game.png"},{"id":"13","name":"音乐","pic":"http://images.example.com/music.png"},{"id":"14","name":"萌宠","pic":42}]}"#)
+                } else if url.host == "192.168.1.22" {
+                    (status, data) = (200, #"{"maxAgeSeconds":-10,"categories":[{"id":"12","name":"游戏"}]}"#)
+                } else {
+                    (status, data) = (200, #"{"categories":[{"id":"0","name":"全部"},{"id":"12","name":"游戏"}]}"#)
+                }
             } else if url.path == "/discovery/xiaohongshu/rooms",
                       let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
                       items.contains(URLQueryItem(name: "category", value: "12")),

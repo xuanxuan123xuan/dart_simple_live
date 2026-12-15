@@ -31,7 +31,8 @@ class CategoryListView extends StatelessWidget {
           // the top-clearance placeholder so the spinner shows below the
           // floating selector instead of behind it.
           headerIndex: 1,
-          firstRefresh: true,
+          firstRefresh: controller.site.id != Constant.kXiaohongshu ||
+              controller.list.isEmpty,
           controller: controller.easyRefreshController,
           scrollController: controller.scrollController,
           onRefresh: controller.refreshData,
@@ -147,6 +148,9 @@ class CategoryListView extends StatelessWidget {
                   width: 40,
                   height: 40,
                   borderRadius: 8,
+                  errorWidget: controller.site.id == Constant.kXiaohongshu
+                      ? _buildFallbackCategoryIcon(context, item)
+                      : null,
                 )
               : _buildFallbackCategoryIcon(context, item),
           AppStyle.vGap4,
@@ -165,9 +169,11 @@ class CategoryListView extends StatelessWidget {
     BuildContext context,
     LiveSubCategory item,
   ) {
-    final icon = controller.site.id == Constant.kDouyin
-        ? _douyinCategoryIcon(item.name)
-        : Icons.dashboard_customize_rounded;
+    final icon = switch (controller.site.id) {
+      Constant.kDouyin => _douyinCategoryIcon(item.name),
+      Constant.kXiaohongshu => _xiaohongshuIcon(item.name),
+      _ => Icons.dashboard_customize_rounded,
+    };
     final color = Theme.of(context).colorScheme.primary;
     return Container(
       width: 40,
@@ -186,6 +192,27 @@ class CategoryListView extends StatelessWidget {
       ),
     );
   }
+
+  IconData _xiaohongshuIcon(String name) =>
+      switch (XiaohongshuCategoryIcon.forName(name)) {
+        XiaohongshuCategoryIcon.grid => Icons.grid_view_rounded,
+        XiaohongshuCategoryIcon.game => Icons.sports_esports_rounded,
+        XiaohongshuCategoryIcon.music => Icons.music_note_rounded,
+        XiaohongshuCategoryIcon.talent => Icons.auto_awesome_rounded,
+        XiaohongshuCategoryIcon.chat => Icons.forum_rounded,
+        XiaohongshuCategoryIcon.food => Icons.restaurant_rounded,
+        XiaohongshuCategoryIcon.life => Icons.park_rounded,
+        XiaohongshuCategoryIcon.craft => Icons.palette_rounded,
+        XiaohongshuCategoryIcon.sports => Icons.sports_basketball_rounded,
+        XiaohongshuCategoryIcon.car => Icons.directions_car_rounded,
+        XiaohongshuCategoryIcon.education => Icons.school_rounded,
+        XiaohongshuCategoryIcon.anime => Icons.face_retouching_natural_rounded,
+        XiaohongshuCategoryIcon.finance => Icons.trending_up_rounded,
+        XiaohongshuCategoryIcon.tech => Icons.memory_rounded,
+        XiaohongshuCategoryIcon.film => Icons.movie_rounded,
+        XiaohongshuCategoryIcon.shopping => Icons.shopping_bag_rounded,
+        XiaohongshuCategoryIcon.pets => Icons.pets_rounded,
+      };
 
   IconData _douyinCategoryIcon(String name) {
     if (name.contains("游戏") || name.contains("电竞") || name.contains("手游")) {

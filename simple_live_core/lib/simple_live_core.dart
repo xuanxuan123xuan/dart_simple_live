@@ -8,6 +8,8 @@ export 'src/bilibili_site.dart';
 export 'src/douyu_site.dart';
 export 'src/douyin_site.dart';
 export 'src/kuaishou_site.dart';
+export 'src/interface/refreshable_categories.dart';
+export 'src/xiaohongshu_category_images.dart' show XiaohongshuCategoryIcon;
 export 'src/xiaohongshu_danmaku.dart';
 export 'src/xiaohongshu_site.dart';
 export 'src/xiaohongshu_discovery_client.dart';
