@@ -505,9 +505,16 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       );
       return Column(
         children: [
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: buildMediaPlayer(),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: controller.dualScreenAspectRatio == 9 / 16
+                  ? MediaQuery.sizeOf(context).height * 0.58
+                  : double.infinity,
+            ),
+            child: AspectRatio(
+              aspectRatio: controller.dualScreenAspectRatio ?? 16 / 9,
+              child: buildMediaPlayer(),
+            ),
           ),
           if (glassOff) const SizedBox(height: 8),
           if (glassOff)
@@ -833,6 +840,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             case 4:
               forcedAspectRatio = 4 / 3;
               break;
+          }
+          final layoutRatio = controller.dualScreenAspectRatio;
+          if (layoutRatio != null) {
+            forcedAspectRatio = layoutRatio;
+            fit = BoxFit.fill;
           }
           return Stack(
             fit: StackFit.expand,
@@ -1291,7 +1303,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           controls: (state) {
             return playerControls(state, controller);
           },
-          aspectRatio: aspectRatio,
+          aspectRatio: controller.dualScreenAspectRatio ?? aspectRatio,
           fit: boxFit,
           // 自己实现
           wakelock: false,

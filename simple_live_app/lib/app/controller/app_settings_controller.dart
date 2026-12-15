@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/log.dart';
@@ -264,6 +265,11 @@ class AppSettingsController extends GetxController {
     _loadShieldList();
     _loadShieldPresetList();
 
+    dualScreenLayoutMode.value = LivePlayerLayoutMode.fromStorage(
+      LocalStorageService.instance.getValue<dynamic>(
+        LocalStorageService.kPlayerDualScreenLayoutMode, 0,
+      ),
+    );
     scaleMode.value = LocalStorageService.instance.getValue(
       LocalStorageService.kPlayerScaleMode,
       0,
@@ -1981,6 +1987,15 @@ class AppSettingsController extends GetxController {
       return null;
     }
     return getLastLiveRoom();
+  }
+
+  final dualScreenLayoutMode = LivePlayerLayoutMode.defaultMode.obs;
+
+  void setDualScreenLayoutMode(LivePlayerLayoutMode mode) {
+    dualScreenLayoutMode.value = mode;
+    LocalStorageService.instance.setValue(
+      LocalStorageService.kPlayerDualScreenLayoutMode, mode.index,
+    );
   }
 
   void setScaleMode(int value) {

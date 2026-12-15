@@ -995,6 +995,8 @@ void showPlayerSettings(LiveRoomController controller) {
               style: Get.textTheme.titleMedium,
             ),
           ),
+          if (controller.supportsDouyinDualScreenLayout)
+            controller.buildDualScreenSetting(),
           RadioGroup<int>(
             groupValue: AppSettingsController.instance.scaleMode.value,
             onChanged: (e) {

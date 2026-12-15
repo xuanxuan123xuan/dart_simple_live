@@ -14,6 +14,7 @@ import 'package:get/get.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
@@ -5602,6 +5603,30 @@ class LiveRoomController extends PlayerController
     );
   }
 
+  bool get supportsDouyinDualScreenLayout => site.id == Constant.kDouyin;
+
+  double? get dualScreenAspectRatio => supportsDouyinDualScreenLayout
+      ? AppSettingsController.instance.dualScreenLayoutMode.value.forcedAspectRatio
+      : null;
+
+  Widget buildDualScreenSetting() {
+    final settings = AppSettingsController.instance;
+    return ListTile(
+      title: const Text('抖音双屏布局'),
+      subtitle: const Text('自动跟随视频比例'),
+      trailing: DropdownButton<LivePlayerLayoutMode>(
+        value: settings.dualScreenLayoutMode.value,
+        items: [
+          for (final mode in LivePlayerLayoutMode.values)
+            DropdownMenuItem(value: mode, child: Text(mode.label)),
+        ],
+        onChanged: (mode) {
+          if (mode != null) settings.setDualScreenLayoutMode(mode);
+        },
+      ),
+    );
+  }
+
   void showPlayerSettingsSheet() {
     Utils.showBottomSheet(
       title: "播放器设置",
@@ -5619,6 +5644,7 @@ class LiveRoomController extends PlayerController
                   closeMenu: () => Get.back(),
                 ),
               if (Utils.isOhos) const Divider(height: 1),
+              if (supportsDouyinDualScreenLayout) buildDualScreenSetting(),
               const RadioListTile(
                 value: 0,
                 title: Text("适应"),

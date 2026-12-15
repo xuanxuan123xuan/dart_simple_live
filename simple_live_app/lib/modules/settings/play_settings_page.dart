@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:floating/floating.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/utils.dart';
@@ -100,6 +101,19 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     onChanged: (e) {
                       controller.setScaleMode(e);
                     },
+                  ),
+                ),
+                AppStyle.divider,
+                Obx(
+                  () => SettingsMenu<LivePlayerLayoutMode>(
+                    title: "抖音双屏布局",
+                    subtitle: "自动跟随视频比例，手动选择仅影响抖音",
+                    value: controller.dualScreenLayoutMode.value,
+                    valueMap: {
+                      for (final mode in LivePlayerLayoutMode.values)
+                        mode: mode.label,
+                    },
+                    onChanged: controller.setDualScreenLayoutMode,
                   ),
                 ),
                 AppStyle.divider,
