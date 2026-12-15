@@ -57,13 +57,6 @@ class Sites {
     ),
   };
 
-  static void rememberCategoryImages(Site source, List<LiveCategory> items) {
-    final target = allSites[Constant.kXiaohongshu]?.liveSite;
-    if (source.id != Constant.kXiaohongshu && target is XiaohongshuSite) {
-      target.rememberCategoryImages(source.id, items);
-    }
-  }
-
   static List<Site> get supportSites {
     return allSites.values.toList();
   }

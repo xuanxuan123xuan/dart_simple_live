@@ -3,7 +3,6 @@ import 'dart:async';
 import 'common/core_log.dart';
 import 'interface/refreshable_categories.dart';
 import 'model/live_category.dart';
-import 'xiaohongshu_category_images.dart';
 
 class XiaohongshuCategoryCache {
   XiaohongshuCategoryCache(this._fetch, this._store, this._now);
@@ -12,7 +11,6 @@ class XiaohongshuCategoryCache {
   final Future<List<LiveCategory>> Function() _fetch;
   final CategorySnapshotStore? _store;
   final DateTime Function() _now;
-  final _images = XiaohongshuCategoryImages();
   final _updates = StreamController<List<LiveCategory>>.broadcast();
   Stream<List<LiveCategory>> get updates => _updates.stream;
 
@@ -94,21 +92,7 @@ class XiaohongshuCategoryCache {
     }
   }
 
-  void rememberImages(String source, List<LiveCategory> categories) {
-    final children = _root?.children;
-    final before = children?.map(_images.resolve).toList();
-    _images.remember(source, categories);
-    if (children == null) return;
-    for (var i = 0; i < children.length; i++) {
-      if (before![i] != _images.resolve(children[i])) {
-        _updates.add(_render());
-        break;
-      }
-    }
-  }
-
-  // Keep the snapshot provider-only so newly loaded pictures can replace
-  // static fallbacks without refreshing the Xiaohongshu catalog.
+  // Older snapshots can contain image URLs. Keep only directory metadata.
   List<LiveCategory> _render() {
     final root = _root;
     if (root == null) return [];
@@ -122,7 +106,6 @@ class XiaohongshuCategoryCache {
               id: item.id,
               name: item.name,
               parentId: item.parentId,
-              pic: _images.resolve(item),
             ),
         ],
       ),

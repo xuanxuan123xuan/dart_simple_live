@@ -13,18 +13,15 @@ struct CategoryDescriptor: Identifiable, Hashable {
     let parentId: String
     let children: [CategoryDescriptor]
     let canBrowseRooms: Bool
-    let pictureURL: URL?
     var id: String { "\(parentId):\(categoryId)" }
 
-    init(categoryId: String, name: String, parentId: String, children: [Self] = [], canBrowseRooms: Bool = true,
-         pictureURL: URL? = nil) {
+    init(categoryId: String, name: String, parentId: String, children: [Self] = [], canBrowseRooms: Bool = true) {
         self.categoryId = categoryId
         self.name = name
         self.parentId = parentId
         var seen = Set<String>()
         self.children = children.filter { seen.insert($0.id).inserted }
         self.canBrowseRooms = canBrowseRooms
-        self.pictureURL = pictureURL
     }
 
     static func group(_ id: String, name: String, children: [Self]) -> Self {

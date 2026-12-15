@@ -344,9 +344,9 @@ private struct CategoryListView: View {
                     }
                     ForEach(categories) { item in
                         let branch = !item.children.isEmpty || !item.canBrowseRooms
+                        let localIcons = provider == "xiaohongshu" || provider == "douyin"
                         categoryLink(item.name, id: item.id,
-                                     icon: provider == "xiaohongshu" ? XiaohongshuCategoryIcon.symbol(for: item.name) : (branch ? "folder" : "tv"),
-                                     pictureURL: provider == "xiaohongshu" ? item.pictureURL : nil,
+                                     icon: localIcons ? LocalCategoryIcon.symbol(for: item.name) : (branch ? "folder" : "tv"),
                                      route: branch ? .categoryChildren(provider, item) : .categoryRooms(provider, item))
                     }
                 }
@@ -359,26 +359,10 @@ private struct CategoryListView: View {
         }
     }
 
-    private func categoryLink(_ title: String, id: String, icon: String, pictureURL: URL? = nil, route: HomeRoute) -> some View {
+    private func categoryLink(_ title: String, id: String, icon: String, route: HomeRoute) -> some View {
         NavigationLink(value: route) {
             HomePill(quiet: false) {
-                Label {
-                    Text(title)
-                } icon: {
-                    if let pictureURL {
-                        AsyncImage(url: pictureURL) { phase in
-                            if let image = phase.image {
-                                image.resizable().scaledToFill().frame(width: 48, height: 48).clipped()
-                            } else {
-                                Image(systemName: icon)
-                            }
-                        }
-                    } else {
-                        Image(systemName: icon)
-                    }
-                }
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 64)
+                Label(title, systemImage: icon).lineLimit(1).frame(maxWidth: .infinity, minHeight: 64)
             }
         }
         .buttonStyle(HomeButtonStyle())

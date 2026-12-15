@@ -1,21 +1,5 @@
 import Foundation
 
-enum XiaohongshuCategoryIcon {
-    static func symbol(for name: String) -> String {
-        if name.contains("全部") { return "square.grid.2x2" }
-        if name.contains("游戏") { return "gamecontroller" }
-        if name.contains("才艺") || name.contains("颜值") { return "sparkles" }
-        if name.contains("生活") { return "leaf" }
-        if name.contains("手工") || name.contains("兴趣") { return "paintpalette" }
-        if name.contains("科技") || name.contains("财经") { return "chart.line.uptrend.xyaxis" }
-        if name.contains("运动") || name.contains("户外") { return "figure.run" }
-        if name.contains("音乐") { return "music.note" }
-        if name.contains("美食") { return "fork.knife" }
-        if name.contains("萌宠") || name.contains("宠物") { return "pawprint" }
-        return "square.grid.2x2"
-    }
-}
-
 enum XiaohongshuPhoneError: LocalizedError {
     case invalidAddress
     case invalidCode
@@ -134,18 +118,10 @@ struct XiaohongshuPhoneDiscovery: Sendable {
         let categories = payload.categories.compactMap { category -> CategoryDescriptor? in
             guard category.id != "0", Self.isNumeric(category.id, length: 1...32),
                   !category.name.isEmpty else { return nil }
-            return CategoryDescriptor(categoryId: category.id, name: category.name, parentId: "xiaohongshu",
-                                      pictureURL: Self.pictureURL(category.pic))
+            return CategoryDescriptor(categoryId: category.id, name: category.name, parentId: "xiaohongshu")
         }
         let maxAge = categories.isEmpty ? 0 : min(43200, max(0, payload.maxAgeSeconds ?? 43200))
         return CategorySnapshot(categories: categories, expiresAt: Date().addingTimeInterval(TimeInterval(maxAge)))
-    }
-
-    static func pictureURL(_ value: String?) -> URL? {
-        guard let value, let components = URLComponents(string: value),
-              components.scheme?.lowercased() == "https", let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil else { return nil }
-        return components.url
     }
 
     func rooms(category: String, page: Int, browseSession: UUID) async throws -> RoomPage {
@@ -226,15 +202,6 @@ struct XiaohongshuPhoneDiscovery: Sendable {
         struct Category: Decodable {
             let id: String
             let name: String
-            let pic: String?
-
-            enum CodingKeys: String, CodingKey { case id, name, pic }
-            init(from decoder: Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                id = try container.decode(String.self, forKey: .id)
-                name = try container.decode(String.self, forKey: .name)
-                pic = try? container.decode(String.self, forKey: .pic)
-            }
         }
         let categories: [Category]
         let maxAgeSeconds: Int?

@@ -54,7 +54,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       : _abogusSigner = abogusSigner ?? DouyinSign.getAbogusUrl;
 
   final DouyinAbogusSigner _abogusSigner;
-  Future<Map<String, String>>? _partitionImagesFuture;
   List<dynamic>? _roomCategoryData;
   DateTime? _roomCategorySavedAt;
   Future<List<dynamic>>? _roomCategoryRequest;
@@ -371,16 +370,10 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   }
 
   @override
-  Future<List<LiveCategory>> getCategores() async {
-    final categoryData = await _loadRoomCategoryData();
-    final externalImages = await _loadExternalPartitionImages();
-    return _parseCategories(categoryData, externalImages);
-  }
+  Future<List<LiveCategory>> getCategores() async =>
+      _parseCategories(await _loadRoomCategoryData());
 
-  List<LiveCategory> _parseCategories(
-    List<dynamic> categoryData,
-    Map<String, String> externalImages,
-  ) {
+  List<LiveCategory> _parseCategories(List<dynamic> categoryData) {
     final categories = <LiveCategory>[];
 
     for (final rawItem in categoryData) {
@@ -400,18 +393,12 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       List<LiveSubCategory> subs = [];
       final id = '$idStr,$type';
       if (!_isPartitionKey(id)) continue;
-      final pic = _pickPartitionImageUrl(partition) ??
-          _partitionImageFallback('$idStr', name, externalImages);
 
       // 递归解析所有子分类（抖音游戏分区存在三级）。
       final subPartitions = rawItem["sub_partition"];
       if (subPartitions is List) {
         for (final subItem in subPartitions) {
-          final subCategory = _parseSubCategory(
-            subItem,
-            id,
-            externalImages: externalImages,
-          );
+          final subCategory = _parseSubCategory(subItem, id);
           if (subCategory != null) {
             subs.add(subCategory);
           }
@@ -422,7 +409,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         children: subs,
         id: id,
         name: name,
-        pic: pic,
       );
       subs.insert(
         0,
@@ -430,7 +416,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
           id: category.id,
           name: category.name,
           parentId: category.id,
-          pic: category.pic,
         ),
       );
       categories.add(category);
@@ -465,7 +450,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         header: await getRequestHeaders(),
       );
       final data = _extractCategoryRenderData(html)['categoryData'];
-      if (data is! List || _parseCategories(data, const {}).isEmpty) {
+      if (data is! List || _parseCategories(data).isEmpty) {
         throw CoreError('抖音分区目录暂不可用', kind: CoreErrorKind.response);
       }
       _roomCategoryData = data;
@@ -501,8 +486,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     }
     // A malformed composite key must never become an unrelated raw-ID match.
     if (id.contains(',') && !_isPartitionKey(id)) return null;
-    final categories =
-        _parseCategories(await _loadRoomCategoryData(), const {});
+    final categories = await getCategores();
     final matches = <String, LiveSubCategory>{};
     void visit(LiveSubCategory node) {
       if (_isPartitionKey(node.id) &&
@@ -533,11 +517,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
   }
 
   /// 递归解析分区；任意层级数据异常时返回 null，由调用方跳过该节点。
-  LiveSubCategory? _parseSubCategory(
-    dynamic item,
-    String parentId, {
-    required Map<String, String> externalImages,
-  }) {
+  LiveSubCategory? _parseSubCategory(dynamic item, String parentId) {
     if (item is! Map) {
       return null;
     }
@@ -557,11 +537,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     final subPartitions = item["sub_partition"];
     if (subPartitions is List) {
       for (final subItem in subPartitions) {
-        final child = _parseSubCategory(
-          subItem,
-          id,
-          externalImages: externalImages,
-        );
+        final child = _parseSubCategory(subItem, id);
         if (child != null) {
           children.add(child);
         }
@@ -572,91 +548,8 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       id: id,
       name: name,
       parentId: parentId,
-      pic: _pickPartitionImageUrl(partition) ??
-          _partitionImageFallback('$idStr', name, externalImages),
       children: children,
     );
-  }
-
-  Future<Map<String, String>> _loadExternalPartitionImages() {
-    final cached = _partitionImagesFuture;
-    if (cached != null) {
-      return cached;
-    }
-    final future = Future.wait<Map<String, String>>([
-      _queryExternalPartitionImages(_queryBilibiliPartitionImages),
-      _queryExternalPartitionImages(_queryDouyuPartitionImages),
-      _queryExternalPartitionImages(_queryHuyaPartitionImages),
-    ]).then((sources) {
-      final images = <String, String>{};
-      // Keep the first result when platforms share a title. The order gives
-      // the existing Bilibili mapping priority, while other platforms fill
-      // in titles that Bilibili does not expose.
-      for (final source in sources) {
-        for (final entry in source.entries) {
-          images.putIfAbsent(entry.key, () => entry.value);
-        }
-      }
-      for (final entry in douyinPartitionImagesByName.entries) {
-        images.putIfAbsent(entry.key.trim().toLowerCase(), () => entry.value);
-      }
-      return images;
-    });
-    _partitionImagesFuture = future;
-    return future;
-  }
-
-  Future<Map<String, String>> _queryExternalPartitionImages(
-    Future<Map<String, String>> Function() query,
-  ) async {
-    try {
-      return await query().timeout(const Duration(seconds: 2));
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  Future<Map<String, String>> _queryBilibiliPartitionImages() async {
-    try {
-      final categories = await BiliBiliSite().getCategores();
-      return _partitionImagesFromCategories(categories);
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  Future<Map<String, String>> _queryDouyuPartitionImages() async {
-    try {
-      final categories = await DouyuSite().getCategores();
-      return _partitionImagesFromCategories(categories);
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  Future<Map<String, String>> _queryHuyaPartitionImages() async {
-    try {
-      final categories = await HuyaSite().getCategores();
-      return _partitionImagesFromCategories(categories);
-    } catch (_) {
-      return const {};
-    }
-  }
-
-  Map<String, String> _partitionImagesFromCategories(
-    List<LiveCategory> categories,
-  ) {
-    final images = <String, String>{};
-    for (final category in categories) {
-      for (final child in category.children) {
-        final name = child.name.trim();
-        final pic = child.pic?.trim() ?? '';
-        if (name.isNotEmpty && isHttpImageUrl(pic)) {
-          images.putIfAbsent(name.toLowerCase(), () => pic);
-        }
-      }
-    }
-    return images;
   }
 
   /// 分区标题，抖音不同接口用 title / name 两种字段。
@@ -666,35 +559,6 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     }
     final title = (partition["title"] ?? partition["name"])?.toString().trim();
     return (title == null || title.isEmpty) ? null : title;
-  }
-
-  /// 抖音分区无官方图片，用 [douyinPartitionImages] 静态映射兜底
-  /// （借 B站分区封面，key 为分区 id_str）。
-  String? _partitionImageFallback(
-    String partitionIdStr,
-    String? title,
-    Map<String, String> externalImages,
-  ) {
-    final byId = douyinPartitionImages[partitionIdStr];
-    if (byId != null || title == null) {
-      return byId;
-    }
-    final name = title.trim().toLowerCase();
-    final exact = externalImages[name];
-    if (exact != null) {
-      return exact;
-    }
-    for (final aliases in douyinPartitionImageNameAliases) {
-      if (aliases.any((alias) => alias.toLowerCase() == name)) {
-        for (final alias in aliases) {
-          final image = externalImages[alias.toLowerCase()];
-          if (image != null) {
-            return image;
-          }
-        }
-      }
-    }
-    return null;
   }
 
   String? _pickPartitionImageUrl(dynamic data) {

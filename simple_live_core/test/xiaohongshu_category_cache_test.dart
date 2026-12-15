@@ -129,47 +129,17 @@ void main() {
     expect(bridge.calls, 4);
   });
 
-  test(
-      'matches by title, keeps official pictures and updates from loaded catalogs',
-      () async {
-    final site = createSite();
+  test('ignores remote icons from the API and older snapshots', () async {
     bridge.respond = () => [
-          {'id': 1, 'desc': '游戏'},
-          {'id': 2, 'desc': '音乐', 'icon': '//xhs.example/music.png'},
-          {'id': 3, 'desc': 'PUBG'},
-          {'id': 4, 'desc': '手工', 'pic': 'invalid'},
+          {'id': 12, 'desc': '游戏', 'icon': 'https://example.com/game.png'},
         ];
-    final original = (await site.getCategores()).single.children;
-    expect(original.first.pic, startsWith('https://i0.hdslb.com/'));
-    final update = site.categoryUpdates.first;
-    site.rememberCategoryImages('douyu', [
-      LiveCategory(
-          id: '4',
-          name: '其他',
-          pic: 'https://example.com/wrong',
-          children: [
-            for (final title in ['游戏', '音乐', '绝地求生'])
-              LiveSubCategory(
-                  id: '99',
-                  name: title,
-                  parentId: '4',
-                  pic: 'https://example.com/pic'),
-          ]),
-    ]);
-    final children = (await update).single.children;
-    expect(children.map((item) => item.pic), [
-      'https://example.com/pic',
-      'https://xhs.example/music.png',
-      'https://example.com/pic',
-      null,
-    ]);
-    expect(children.map((item) => item.id), ['1', '2', '3', '4']);
-    expect((await site.getCategores()).single.children.first.pic,
-        'https://example.com/pic');
+    final site = createSite();
+    expect((await site.getCategores()).single.children.single.pic, isNull);
+    store.value!['categories'].single['children'].single['pic'] =
+        'https://example.com/old.png';
+    final restored = (await createSite().getCategores()).single.children.single;
+    expect(restored.name, '游戏');
+    expect(restored.pic, isNull);
     expect(bridge.calls, 1);
-    expect(
-        XiaohongshuCategoryIcon.forName('兴趣手工'), XiaohongshuCategoryIcon.craft);
-    expect(
-        XiaohongshuCategoryIcon.forName('新的分类'), XiaohongshuCategoryIcon.grid);
   });
 }

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
+import 'package:simple_live_app/modules/category/local_category_icon.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
@@ -134,6 +135,7 @@ class CategoryListView extends StatelessWidget {
   }
 
   Widget buildSubCategory(BuildContext context, LiveSubCategory item) {
+    final icon = localCategoryIcon(controller.site.id, item.name);
     final pic = (item.pic ?? "").trim();
     return ShadowCard(
       backgroundColor: Colors.transparent,
@@ -143,17 +145,15 @@ class CategoryListView extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          pic.isNotEmpty
+          icon == null && pic.isNotEmpty
               ? NetImage(
                   pic,
                   width: 40,
                   height: 40,
                   borderRadius: 8,
-                  errorWidget: controller.site.id == Constant.kXiaohongshu
-                      ? _buildFallbackCategoryIcon(context, item)
-                      : null,
                 )
-              : _buildFallbackCategoryIcon(context, item),
+              : _buildFallbackCategoryIcon(
+                  context, icon ?? Icons.dashboard_customize_rounded),
           AppStyle.vGap4,
           Text(
             item.name,
@@ -166,15 +166,7 @@ class CategoryListView extends StatelessWidget {
     );
   }
 
-  Widget _buildFallbackCategoryIcon(
-    BuildContext context,
-    LiveSubCategory item,
-  ) {
-    final icon = switch (controller.site.id) {
-      Constant.kDouyin => _douyinCategoryIcon(item.name),
-      Constant.kXiaohongshu => _xiaohongshuIcon(item.name),
-      _ => Icons.dashboard_customize_rounded,
-    };
+  Widget _buildFallbackCategoryIcon(BuildContext context, IconData icon) {
     final color = Theme.of(context).colorScheme.primary;
     return Container(
       width: 40,
@@ -192,76 +184,6 @@ class CategoryListView extends StatelessWidget {
         color: color,
       ),
     );
-  }
-
-  IconData _xiaohongshuIcon(String name) =>
-      switch (XiaohongshuCategoryIcon.forName(name)) {
-        XiaohongshuCategoryIcon.grid => Icons.grid_view_rounded,
-        XiaohongshuCategoryIcon.game => Icons.sports_esports_rounded,
-        XiaohongshuCategoryIcon.music => Icons.music_note_rounded,
-        XiaohongshuCategoryIcon.talent => Icons.auto_awesome_rounded,
-        XiaohongshuCategoryIcon.chat => Icons.forum_rounded,
-        XiaohongshuCategoryIcon.food => Icons.restaurant_rounded,
-        XiaohongshuCategoryIcon.life => Icons.park_rounded,
-        XiaohongshuCategoryIcon.craft => Icons.palette_rounded,
-        XiaohongshuCategoryIcon.sports => Icons.sports_basketball_rounded,
-        XiaohongshuCategoryIcon.car => Icons.directions_car_rounded,
-        XiaohongshuCategoryIcon.education => Icons.school_rounded,
-        XiaohongshuCategoryIcon.anime => Icons.face_retouching_natural_rounded,
-        XiaohongshuCategoryIcon.finance => Icons.trending_up_rounded,
-        XiaohongshuCategoryIcon.tech => Icons.memory_rounded,
-        XiaohongshuCategoryIcon.film => Icons.movie_rounded,
-        XiaohongshuCategoryIcon.shopping => Icons.shopping_bag_rounded,
-        XiaohongshuCategoryIcon.pets => Icons.pets_rounded,
-      };
-
-  IconData _douyinCategoryIcon(String name) {
-    if (name.contains("游戏") || name.contains("电竞") || name.contains("手游")) {
-      return Icons.sports_esports_rounded;
-    }
-    if (name.contains("唱") || name.contains("音乐") || name.contains("电台")) {
-      return Icons.music_note_rounded;
-    }
-    if (name.contains("舞") || name.contains("颜值") || name.contains("才艺")) {
-      return Icons.auto_awesome_rounded;
-    }
-    if (name.contains("聊天") || name.contains("交友") || name.contains("情感")) {
-      return Icons.forum_rounded;
-    }
-    if (name.contains("美食") || name.contains("吃")) {
-      return Icons.restaurant_rounded;
-    }
-    if (name.contains("户外") || name.contains("旅行") || name.contains("生活")) {
-      return Icons.park_rounded;
-    }
-    if (name.contains("体育") || name.contains("健身")) {
-      return Icons.sports_basketball_rounded;
-    }
-    if (name.contains("汽车") || name.contains("车")) {
-      return Icons.directions_car_rounded;
-    }
-    if (name.contains("知识") || name.contains("教育") || name.contains("课堂")) {
-      return Icons.school_rounded;
-    }
-    if (name.contains("二次元") || name.contains("动漫")) {
-      return Icons.face_retouching_natural_rounded;
-    }
-    if (name.contains("财经") || name.contains("股票")) {
-      return Icons.trending_up_rounded;
-    }
-    if (name.contains("科技") || name.contains("数码")) {
-      return Icons.memory_rounded;
-    }
-    if (name.contains("影视") || name.contains("电影") || name.contains("综艺")) {
-      return Icons.movie_rounded;
-    }
-    if (name.contains("购物") || name.contains("电商")) {
-      return Icons.shopping_bag_rounded;
-    }
-    if (name.contains("宠物")) {
-      return Icons.pets_rounded;
-    }
-    return Icons.grid_view_rounded;
   }
 
   Widget buildShowMore(AppLiveCategory item) {

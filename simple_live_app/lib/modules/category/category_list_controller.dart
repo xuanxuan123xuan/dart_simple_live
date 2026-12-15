@@ -19,7 +19,6 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
   void _applyCategories(List<LiveCategory> categories) {
     if (isClosed) return;
     _hasLoadedOnce = true;
-    Sites.rememberCategoryImages(site, categories);
     pageError.value = false;
     pageEmpty.value = categories.isEmpty;
     list.assignAll(categories.map(AppLiveCategory.fromLiveCategory));
@@ -28,7 +27,6 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
   @override
   Future<List<AppLiveCategory>> getData(int page, int pageSize) async {
     var result = await site.liveSite.getCategores();
-    Sites.rememberCategoryImages(site, result);
     _hasLoadedOnce = true;
     return result.map((e) => AppLiveCategory.fromLiveCategory(e)).toList();
   }

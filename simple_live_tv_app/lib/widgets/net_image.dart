@@ -9,14 +9,12 @@ class NetImage extends StatelessWidget {
   final BoxFit? fit;
   final double borderRadius;
   final int? cacheWidth;
-  final Widget? errorWidget;
   const NetImage(this.picUrl,
       {this.width,
       this.height,
       this.fit = BoxFit.cover,
       this.borderRadius = 0,
       this.cacheWidth,
-      this.errorWidget,
       Key? key})
       : super(key: key);
 
@@ -65,12 +63,11 @@ class NetImage extends StatelessWidget {
             return const SizedBox();
           }
           if (e.extendedImageLoadState == LoadState.failed) {
-            return errorWidget ??
-                Icon(
-                  Icons.broken_image,
-                  color: Colors.grey,
-                  size: 24.w,
-                );
+            return Icon(
+              Icons.broken_image,
+              color: Colors.grey,
+              size: 24.w,
+            );
           }
           return null;
         },

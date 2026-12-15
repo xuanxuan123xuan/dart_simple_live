@@ -6,7 +6,6 @@ import 'model/live_category.dart';
 import 'model/live_category_result.dart';
 import 'model/live_room_item.dart';
 import 'model/live_search_result.dart';
-import 'xiaohongshu_category_images.dart';
 export 'xiaohongshu_discovery_session.dart';
 
 /// The bridge used for the two read-only live discovery endpoints.
@@ -77,9 +76,6 @@ class XiaohongshuDiscoveryClient {
         id: id,
         name: name,
         parentId: 'xiaohongshu',
-        pic: categoryImageUrl(_text(map, 'pic')) ??
-            categoryImageUrl(_text(map, 'icon')) ??
-            categoryImageUrl(_text(map, 'imageUrl')),
       ));
     }
     if (children.isEmpty) return <LiveCategory>[];

@@ -10,6 +10,7 @@ import 'package:simple_live_app/modules/indexed/indexed_page.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
+import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class _TestCategoryDetailController extends CategoryDetailController {
@@ -37,13 +38,15 @@ void main() {
   final leaf = LiveSubCategory(id: 'leaf', name: '叶子分区', parentId: 'child');
   final child = LiveSubCategory(
     id: 'child',
-    name: '子分区',
+    name: '射击游戏',
+    pic: 'https://example.com/obsolete.png',
     parentId: 'parent',
     children: [leaf],
   );
   final parent = LiveSubCategory(
     id: 'parent',
     name: '父分区',
+    pic: 'https://example.com/obsolete.png',
     parentId: '',
     children: [child],
   );
@@ -83,13 +86,19 @@ void main() {
     testWidgets('${category.name} hides navigation across window sizes',
         (tester) async {
       setTestViewport(tester, sizes.first);
-      Get.put<CategoryDetailController>(_TestCategoryDetailController(category));
+      Get.put<CategoryDetailController>(
+          _TestCategoryDetailController(category));
       await tester.pumpWidget(const GetMaterialApp(home: CategoryDetailPage()));
 
       for (final size in sizes) {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expectDetailWithoutNavigation(tester);
+        if (category == parent) {
+          expect(find.byType(NetImage), findsNothing);
+          expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
+          expect(find.byIcon(Icons.grid_view_rounded), findsOneWidget);
+        }
       }
     });
   }
