@@ -201,6 +201,11 @@ void VideoOutput::Render() {
       };
       mpv_render_context_render(render_context_, params);
     }
+    // A render callback remains pending until the host reports that the
+    // rendered frame was presented. Without this acknowledgement mpv keeps
+    // requesting updates after playback has gone idle, which turns the
+    // otherwise empty Windows video output into a continuous GPU redraw loop.
+    mpv_render_context_report_swap(render_context_);
   }
   try {
     // Notify Flutter that a new frame is available.
