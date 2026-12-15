@@ -29,13 +29,27 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
 
   LiveRoomController get controller => widget.controller;
 
+  bool get _isHuya => controller.site.id == Constant.kHuya;
+  HuyaRankType get _huyaType => controller.huyaRankType.value;
+  bool get _isVipList => _isHuya && _huyaType == HuyaRankType.vip;
+  static const _huyaLabels = {
+    HuyaRankType.interaction: "互动",
+    HuyaRankType.fans: "粉丝",
+    HuyaRankType.superFans: "超粉",
+    HuyaRankType.guardian: "守护",
+    HuyaRankType.vip: "贵宾",
+  };
+
   bool get _scoresUnavailable =>
-      controller.site.id == Constant.kDouyin &&
+      (_isHuya || controller.site.id == Constant.kDouyin) &&
       controller.contributionRanks.isNotEmpty &&
       controller.contributionRanks.every((item) => item.scoreText.isEmpty);
 
+  bool get _showHighFilter => !_scoresUnavailable &&
+      (!_isHuya || _huyaType == HuyaRankType.interaction);
+
   String get _filter =>
-      _selectedFilter == "high" && _scoresUnavailable ? "all" : _selectedFilter;
+      _selectedFilter == "high" && !_showHighFilter ? "all" : _selectedFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +65,22 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: AppStyle.edgeInsetsA12,
           children: [
+            if (_isHuya) ...[
+              SegmentedButton<HuyaRankType>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(padding: EdgeInsets.zero),
+                segments: [
+                  for (final tab in _huyaLabels.entries)
+                    ButtonSegment(value: tab.key, label: Text(tab.value)),
+                ],
+                selected: {_huyaType},
+                onSelectionChanged: (selection) {
+                  setState(() => _selectedFilter = "all");
+                  controller.selectHuyaRank(selection.single);
+                },
+              ),
+              AppStyle.vGap12,
+            ],
             _buildHero(
               context,
               visibleCount: filteredItems.length,
@@ -77,9 +107,9 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
                 filteredItems.isEmpty)
               _buildEmpty(context, "当前筛选条件下没有符合要求的用户"),
             if (filteredItems.isNotEmpty) ...[
-              _buildTopThree(context, filteredItems),
-              if (filteredItems.length > 3) AppStyle.vGap12,
-              ...filteredItems.skip(3).map(
+              if (!_isVipList) _buildTopThree(context, filteredItems),
+              if (!_isVipList && filteredItems.length > 3) AppStyle.vGap12,
+              ...filteredItems.skip(_isVipList ? 0 : 3).map(
                     (item) => Padding(
                       padding: AppStyle.edgeInsetsB8,
                       child: _buildRankTile(context, item),
@@ -212,8 +242,8 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     final options = [
       ("all", "全部"),
       ("top10", "前十"),
-      ("fans", "粉丝牌"),
-      if (!_scoresUnavailable) ("high", "高贡献"),
+      if (!_isHuya) ("fans", "粉丝牌"),
+      if (_showHighFilter) ("high", _isHuya ? "高互动" : "高贡献"),
     ];
 
     return Wrap(
@@ -549,8 +579,8 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
                   ],
                 ),
               ),
-              AppStyle.hGap12,
-              Column(
+              if (!_isVipList) AppStyle.hGap12,
+              if (!_isVipList) Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
@@ -702,14 +732,21 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
     return value;
   }
 
-  String get _panelTitle {
-    if (controller.site.id == Constant.kDouyu) {
-      return "直播间亲密榜";
-    }
-    return "直播间贡献榜";
-  }
+  String get _panelTitle => _isHuya
+      ? "直播间${_huyaLabels[_huyaType]}榜"
+      : "直播间${controller.contributionRankTitle}";
 
   String get _scoreLabel {
+    if (_isHuya) {
+      return switch (_huyaType) {
+        HuyaRankType.interaction =>
+          _scoresUnavailable ? "虎牙暂未提供互动值" : "近 7 天互动值",
+        HuyaRankType.fans => "近 7 天亲密度增长",
+        HuyaRankType.superFans => "超粉亲密度",
+        HuyaRankType.guardian => "陪伴天数",
+        HuyaRankType.vip => "贵宾名单",
+      };
+    }
     if (_scoresUnavailable) {
       return "抖音暂未提供贡献值";
     }
@@ -726,7 +763,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
       case "fans":
         return "粉丝牌";
       case "high":
-        return "高贡献";
+        return _isHuya ? "高互动" : "高贡献";
       case "all":
       default:
         return "全部";

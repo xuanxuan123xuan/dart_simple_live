@@ -1539,7 +1539,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             keys.add(key);
             tabs.add(
               Tab(
-                text: controller.site.id == Constant.kDouyu ? "亲密榜" : "贡献榜",
+                text: controller.contributionRankTitle,
               ),
             );
             pages.add(
@@ -1593,7 +1593,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           case "follow":
             return "关注";
           case "contribution_rank":
-            return controller.site.id == Constant.kDouyu ? "亲密榜" : "贡献榜";
+            return controller.contributionRankTitle;
           case "event_flow":
             return controller.liveEventFlows.isNotEmpty
                 ? "动态(${controller.liveEventFlows.length})"

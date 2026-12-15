@@ -43,8 +43,8 @@ class Constant {
     ),
     "contribution_rank": LiveRoomTabItem(
       iconData: Remix.bar_chart_grouped_line,
-      title: "贡献榜/亲密榜",
-      subtitle: "虎牙暂无贡献榜，直播间内会自动跳过",
+      title: "直播间排行榜",
+      subtitle: "虎牙可切换互动、粉丝、超粉、守护和贵宾榜",
     ),
     "event_flow": LiveRoomTabItem(
       iconData: Remix.pulse_line,
@@ -75,8 +75,8 @@ class Constant {
     ),
     "contribution_rank": LiveRoomQuickAccessItem(
       iconData: Remix.bar_chart_grouped_line,
-      title: "贡献榜/亲密榜",
-      subtitle: "虎牙暂无贡献榜，直播间内会自动跳过",
+      title: "直播间排行榜",
+      subtitle: "虎牙可切换互动、粉丝、超粉、守护和贵宾榜",
     ),
     "network_diagnostics": LiveRoomQuickAccessItem(
       iconData: Remix.pulse_line,

@@ -4,11 +4,15 @@ import 'dart:math';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:crypto/crypto.dart';
+import 'package:html_unescape/html_unescape.dart';
 import 'package:simple_live_core/src/model/tars/get_cdn_token_ex_req.dart';
 import 'package:simple_live_core/src/model/tars/get_cdn_token_ex_resp.dart';
 import 'package:simple_live_core/src/model/tars/huya_message_board.dart';
 import 'package:simple_live_core/src/model/tars/huya_user_id.dart';
+import 'package:simple_live_core/src/model/tars/huya_rank.dart';
 import 'package:tars_dart/tars/net/base_tars_http.dart';
+
+export 'model/tars/huya_rank.dart' show HuyaRankType;
 
 class HuyaSite implements LiveSite {
   static const int _huyaSearchPageSize = 100;
@@ -61,6 +65,15 @@ class HuyaSite implements LiveSite {
     "wupui",
     headers: requestHeaders,
   );
+  late final _rankClient = _createRankClient("liveui");
+  late final _extraRankClient = _createRankClient("wupui");
+
+  BaseTarsHttp _createRankClient(String service) => BaseTarsHttp(
+    "https://wup.huya.com",
+    service,
+    headers: requestHeaders,
+    timeOut: 10,
+  )..dio.options.receiveTimeout = const Duration(seconds: 10);
 
   String? playUserAgent;
   DateTime? _lastHeadlineEmptyLogAt;
@@ -496,6 +509,7 @@ class HuyaSite implements LiveSite {
       notice: roomInfo["welcomeText"].toString(),
       status: roomInfo["roomInfo"]["eLiveStatus"] == 2,
       data: HuyaUrlDataModel(
+        presenterId: _rankPresenterId(roomInfo["roomInfo"]),
         url:
             "https:${utf8.decode(base64.decode(roomInfo["roomProfile"]["liveLineUrl"].toString()))}",
         lines: huyaLines,
@@ -1002,12 +1016,51 @@ class HuyaSite implements LiveSite {
     );
   }
 
+  // 互动榜使用主播 UID，房间号和 YY 号都不能代替它。
+  int _rankPresenterId(Map room) {
+    final uid = _asPositiveInt(room["tProfileInfo"]?["lUid"]);
+    return uid > 0 ? uid : _asPositiveInt(room["tLiveInfo"]?["lUid"]);
+  }
+
   @override
   Future<List<LiveContributionRankItem>> getContributionRank({
     required String roomId,
     LiveRoomDetail? detail,
-  }) {
-    return Future.value(<LiveContributionRankItem>[]);
+    HuyaRankType type = HuyaRankType.interaction,
+  }) async {
+    final data = detail?.data;
+    var pid = data is HuyaUrlDataModel ? data.presenterId : 0;
+    if (pid <= 0) {
+      final info = await _getRoomInfo(roomId);
+      pid = _rankPresenterId(info["roomInfo"]);
+    }
+    if (pid <= 0) throw CoreError("未获取到虎牙主播 ID，请刷新直播间");
+
+    final client = type == HuyaRankType.superFans || type == HuyaRankType.guardian
+        ? _extraRankClient
+        : _rankClient;
+    final response = await client.tupRequest(
+      type.method,
+      HuyaRankRequest(pid, type),
+      HuyaRankResponse(type),
+    );
+    final list = response.list;
+    final unescape = HtmlUnescape();
+    return list.entries.asMap().entries.map((entry) {
+      final item = entry.value;
+      final name = unescape.convert(item.nickname).trim();
+      final avatar = item.avatar.trim();
+      return LiveContributionRankItem(
+        rank: item.rank > 0 ? item.rank : entry.key + 1,
+        userName: name.isEmpty ? "匿名用户" : name,
+        avatar: avatar.startsWith("//") ? "https:$avatar" : avatar,
+        scoreText: list.scoreText(item),
+        fansLevel: item.badgeLevel > 0 ? item.badgeLevel : null,
+        fansName: list.badgeName.isEmpty ? null : list.badgeName,
+        userLevel: item.level > 0 ? item.level : null,
+        userLevelText: item.level > 0 ? "Lv.${item.level}" : null,
+      );
+    }).toList();
   }
 
   Future<List<LiveSuperChatMessage>> _fetchHeadLineMessages(int pid) async {
@@ -1078,12 +1131,14 @@ class _HuyaSearchResult {
 }
 
 class HuyaUrlDataModel {
+  final int presenterId;
   final String url;
   final String uid;
   List<HuyaLineModel> lines;
   List<HuyaBitRateModel> bitRates;
 
   HuyaUrlDataModel({
+    this.presenterId = 0,
     required this.bitRates,
     required this.lines,
     required this.url,

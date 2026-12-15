@@ -692,6 +692,8 @@ class LiveRoomController extends PlayerController
   Site? _pendingRoomSite;
   String? _pendingRoomId;
   var contributionRankLoading = false.obs;
+  final huyaRankType = HuyaRankType.interaction.obs;
+  int _rankRequestId = 0;
   var contributionRankFetched = false.obs;
   Rx<String?> contributionRankError = Rx<String?>(null);
   Rx<DateTime?> contributionRankUpdatedAt = Rx<DateTime?>(null);
@@ -704,7 +706,14 @@ class LiveRoomController extends PlayerController
         Constant.kBiliBili,
         Constant.kDouyu,
         Constant.kDouyin,
+        Constant.kHuya,
       }.contains(site.id);
+
+  String get contributionRankTitle => switch (site.id) {
+        Constant.kDouyu => "亲密榜",
+        Constant.kHuya => "排行榜",
+        _ => "贡献榜",
+      };
 
   bool get supportsDouyinDualScreenLayout => site.id == Constant.kDouyin;
 
@@ -2950,7 +2959,9 @@ class LiveRoomController extends PlayerController
     danmakuController?.resume();
   }
 
-  void _clearContributionRankState() {
+  void _clearContributionRankState({HuyaRankType type = HuyaRankType.interaction}) {
+    _rankRequestId++;
+    huyaRankType.value = type;
     contributionRanks.clear();
     contributionRankFetched.value = false;
     contributionRankLoading.value = false;
@@ -3027,6 +3038,12 @@ class LiveRoomController extends PlayerController
     liveEventFlows.clear();
   }
 
+  Future<void> selectHuyaRank(HuyaRankType type) async {
+    if (site.id != Constant.kHuya || type == huyaRankType.value) return;
+    _clearContributionRankState(type: type);
+    await fetchContributionRank();
+  }
+
   Future<void> fetchContributionRank({bool forceRefresh = false}) async {
     if (!AppSettingsController.instance.contributionRankEnable.value ||
         !supportsContributionRank ||
@@ -3044,27 +3061,31 @@ class LiveRoomController extends PlayerController
 
     final requestSiteId = site.id;
     final requestRoomId = roomId;
+    final requestId = ++_rankRequestId;
+    bool isCurrent() => requestId == _rankRequestId &&
+        site.id == requestSiteId && roomId == requestRoomId;
     contributionRankLoading.value = true;
     contributionRankError.value = null;
     try {
-      final ranks = await site.liveSite.getContributionRank(
-        roomId: detail.value!.roomId,
-        detail: detail.value,
-      );
-      if (site.id != requestSiteId || roomId != requestRoomId) {
-        return;
-      }
+      final provider = site.liveSite;
+      final room = detail.value!;
+      final ranks = provider is HuyaSite
+          ? await provider.getContributionRank(
+              roomId: room.roomId,
+              detail: room,
+              type: huyaRankType.value,
+            )
+          : await provider.getContributionRank(roomId: room.roomId, detail: room);
+      if (!isCurrent()) return;
       contributionRanks.assignAll(ranks.map(_sanitizeContributionRankItem));
       contributionRankFetched.value = true;
       contributionRankUpdatedAt.value = DateTime.now();
     } catch (e) {
       Log.logPrint(e);
-      if (site.id != requestSiteId || roomId != requestRoomId) {
-        return;
-      }
+      if (!isCurrent()) return;
       contributionRankError.value = e.toString();
     } finally {
-      if (site.id == requestSiteId && roomId == requestRoomId) {
+      if (isCurrent()) {
         contributionRankLoading.value = false;
       }
     }
@@ -5672,7 +5693,7 @@ class LiveRoomController extends PlayerController
 
   String quickAccessTitle(String key) {
     if (key == "contribution_rank") {
-      return site.id == Constant.kDouyu ? "亲密榜" : "贡献榜";
+      return contributionRankTitle;
     }
     return Constant.allLiveRoomQuickAccess[key]?.title ?? "";
   }
@@ -5685,7 +5706,7 @@ class LiveRoomController extends PlayerController
       if (!supportsContributionRank) {
         return "当前平台暂无贡献榜";
       }
-      return site.id == Constant.kDouyu ? "打开当前直播间亲密榜" : "打开当前直播间贡献榜";
+      return "打开当前直播间$contributionRankTitle";
     }
     return Constant.allLiveRoomQuickAccess[key]?.subtitle ?? "";
   }
@@ -5699,7 +5720,7 @@ class LiveRoomController extends PlayerController
     }
     fetchContributionRank(forceRefresh: true);
     Utils.showBottomSheet(
-      title: site.id == Constant.kDouyu ? "亲密榜" : "贡献榜",
+      title: contributionRankTitle,
       child: SizedBox(
         height: Get.height * 0.75,
         child: LiveContributionRankPanel(controller: this),
