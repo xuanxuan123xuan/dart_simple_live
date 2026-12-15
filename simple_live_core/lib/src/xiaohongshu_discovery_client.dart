@@ -60,6 +60,14 @@ class XiaohongshuDiscoveryClient {
     _channels.clear();
   }
 
+  static String? categoryImageUrl(String? raw) {
+    final text = raw?.trim() ?? '';
+    final uri = Uri.tryParse(text.startsWith('//') ? 'https:$text' : text);
+    if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
+        (uri.scheme != 'https' && uri.scheme != 'http')) return null;
+    return uri.replace(scheme: 'https').toString();
+  }
+
   Future<List<LiveCategory>> getCategories() async {
     if (!isAvailable) return <LiveCategory>[];
     final response = await _send(categoryPath, const <String, dynamic>{});
@@ -76,6 +84,9 @@ class XiaohongshuDiscoveryClient {
         id: id,
         name: name,
         parentId: 'xiaohongshu',
+        pic: categoryImageUrl(_text(map, 'pic')) ??
+            categoryImageUrl(_text(map, 'icon')) ??
+            categoryImageUrl(_text(map, 'imageUrl')),
       ));
     }
     if (children.isEmpty) return <LiveCategory>[];

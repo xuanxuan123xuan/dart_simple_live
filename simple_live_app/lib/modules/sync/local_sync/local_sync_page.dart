@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'xiaohongshu_discovery_relay_page.dart';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
@@ -68,6 +70,20 @@ class LocalSyncPage extends GetView<LocalSyncController> {
               ),
             ),
           ),
+          if (SyncService.supportsXiaohongshuDiscoveryRelay) ...[
+            AppStyle.vGap12,
+            SettingsCard(
+              child: ListTile(
+                leading: const Icon(Icons.live_tv_outlined),
+                title: const Text('小红书直播发现'),
+                subtitle: const Text('将本机的小红书公开直播列表提供给电视'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Get.to(() => const XiaohongshuDiscoveryRelayPage());
+                },
+              ),
+            ),
+          ],
           AppStyle.vGap12,
           ListTile(
             title: Obx(
