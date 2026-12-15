@@ -97,9 +97,14 @@ class HelpPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Remix.information_line),
                   title: const Text("应用版本"),
-                  trailing: Text(
-                    "${Utils.packageInfo.version} / ${GeneratedAppUpdateChannel.channel}",
-                  ),
+                  subtitle: Text("构建标签  ${GeneratedAppUpdateChannel.channel}"),
+                  trailing: Text(Utils.packageInfo.version),
+                ),
+                AppStyle.divider,
+                const ListTile(
+                  leading: Icon(Icons.system_update_alt),
+                  title: Text("更新来源"),
+                  trailing: Text("HAP Store · stable"),
                 ),
                 AppStyle.divider,
                 ListTile(
