@@ -258,31 +258,162 @@ void main() {
     expect(categories.every((item) => item.children.length == 1), isTrue);
   });
 
-  test('多级分类仅请求抖音目录，所有层级使用本地图标', () async {
-    final hosts = <String>[];
+  test('深层分区按同名平台分区匹配平替图片', () async {
     final interceptor = InterceptorsWrapper(
       onRequest: (options, handler) {
-        hosts.add(options.uri.host);
-        handler.resolve(Response<String>(
-          requestOptions: options,
-          statusCode: 200,
-          data: r'''<script>\"categoryData\":[{"partition":{"id_str":"103","type":4,"title":"游戏","icon":"https://example.com/game.png"},"sub_partition":[{"partition":{"id_str":"1","type":1,"title":"射击游戏"},"sub_partition":[{"partition":{"id_str":"999001","type":1,"title":"PUBG","cover":"https://example.com/pubg.png"},"sub_partition":[]}]}]}]</script>''',
-        ));
+        if (options.uri.path.contains('/frontend/finger/spi')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'data': {'b_3': '', 'b_4': ''},
+              },
+            ),
+          );
+          return;
+        }
+        if (options.uri.path.contains('/room/v1/Area/getList')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'data': [
+                  {
+                    'id': 1,
+                    'name': '游戏',
+                    'list': [
+                      {
+                        'id': 101,
+                        'name': '绝地求生',
+                        'parent_id': 1,
+                        'pic': 'https://bili.example/pubg.png',
+                      },
+                      {
+                        'id': 102,
+                        'name': 'CS2',
+                        'parent_id': 1,
+                        'pic': 'https://bili.example/cs2.png',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ),
+          );
+          return;
+        }
+        handler.resolve(
+          Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data:
+                r'''<script>\"categoryData\":[{"partition":{"id_str":"103","type":4,"title":"游戏"},"sub_partition":[{"partition":{"id_str":"999","type":1,"title":"射击游戏"},"sub_partition":[{"partition":{"id_str":"999001","type":1,"title":"PUBG"},"sub_partition":[]},{"partition":{"id_str":"999002","type":1,"title":"CSGO"},"sub_partition":[]},{"partition":{"id_str":"999003","type":1,"title":"绝地求生"},"sub_partition":[]}]}]}]</script>''',
+          ),
+        );
       },
     );
     HttpClient.instance.dio.interceptors.add(interceptor);
     addTearDown(() => HttpClient.instance.dio.interceptors.remove(interceptor));
 
-    final site = DouyinSite();
-    final category = (await site.getCategores()).single;
-    await site.getCategores();
-    expect(hosts, ['live.douyin.com']);
-    expect(category.pic, isNull);
-    expect(category.children.first.pic, isNull);
+    final category = (await DouyinSite().getCategores()).single;
+    final fallbackPic = category.pic;
     final child = category.children[1];
-    expect(child.pic, isNull);
-    expect(child.children.single.name, 'PUBG');
-    expect(child.children.single.pic, isNull);
-    expect(child.children.single.parentId, '1,1');
+
+    expect(fallbackPic, isNotNull);
+    expect(child.pic, contains('34de48c290b2565ed9d5dbf1dba56105788040f6'));
+    expect(child.children.map((item) => item.name), ['PUBG', 'CSGO', '绝地求生']);
+    expect(child.children[0].pic, 'https://bili.example/pubg.png@100w.png');
+    expect(child.children[1].pic, 'https://bili.example/cs2.png@100w.png');
+    expect(child.children[2].pic, 'https://bili.example/pubg.png@100w.png');
+    expect(child.children[0].pic, isNot(fallbackPic));
+  });
+
+  test('图标候选池会从斗鱼和虎牙补足别名分区', () async {
+    final interceptor = InterceptorsWrapper(
+      onRequest: (options, handler) {
+        if (options.uri.path.contains('/frontend/finger/spi')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'data': {'b_3': '', 'b_4': ''},
+              },
+            ),
+          );
+          return;
+        }
+        if (options.uri.path.contains('/room/v1/Area/getList')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {'data': []},
+            ),
+          );
+          return;
+        }
+        if (options.uri.path.contains('/api/cate/list')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'data': {
+                  'cate1Info': [
+                    {'cate1Id': 1, 'cate1Name': '游戏'},
+                  ],
+                  'cate2Info': [
+                    {
+                      'cate1Id': 1,
+                      'cate2Id': 10,
+                      'cate2Name': 'CSGO',
+                      'icon': 'https://douyu.example/csgo.png',
+                    },
+                  ],
+                },
+              },
+            ),
+          );
+          return;
+        }
+        if (options.uri.path.contains('/liveconfig/game/bussLive')) {
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'data': [
+                  {
+                    'gid': 80,
+                    'gameFullName': '绝地求生',
+                  },
+                ],
+              },
+            ),
+          );
+          return;
+        }
+        handler.resolve(
+          Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data:
+                r'''<script>\"categoryData\":[{"partition":{"id_str":"103","type":4,"title":"游戏"},"sub_partition":[{"partition":{"id_str":"999","type":1,"title":"射击游戏"},"sub_partition":[{"partition":{"id_str":"999001","type":1,"title":"CSGO"},"sub_partition":[]},{"partition":{"id_str":"999002","type":1,"title":"PUBG"},"sub_partition":[]}]}]}]</script>''',
+          ),
+        );
+      },
+    );
+    HttpClient.instance.dio.interceptors.add(interceptor);
+    addTearDown(() => HttpClient.instance.dio.interceptors.remove(interceptor));
+
+    final category = (await DouyinSite().getCategores()).single;
+    final child = category.children[1];
+
+    expect(child.children[0].pic, 'https://douyu.example/csgo.png');
+    expect(child.children[1].pic,
+        'https://huyaimg.msstatic.com/cdnimage/game/80-MS.jpg');
   });
 }

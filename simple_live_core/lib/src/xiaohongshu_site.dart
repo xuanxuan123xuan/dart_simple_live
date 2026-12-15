@@ -322,6 +322,9 @@ class XiaohongshuSite implements RefreshableCategories {
   @override
   Stream<List<LiveCategory>> get categoryUpdates => _categories.updates;
 
+  void rememberCategoryImages(String source, List<LiveCategory> categories) =>
+      _categories.rememberImages(source, categories);
+
   Future<({List<LiveCategory> categories, int maxAgeSeconds})>
       categoriesForRelay() async {
     final categories = await _categories.read(waitForRefresh: true);

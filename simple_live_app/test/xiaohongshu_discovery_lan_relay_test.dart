@@ -11,7 +11,7 @@ const _sessionId = '11111111-1111-4111-8111-111111111111';
 void main() {
   group('XiaohongshuDiscoveryLanRelay', () {
     test(
-        'serves the app snapshot with remaining TTL and no pictures only after pairing',
+        'serves the app snapshot with its pictures and remaining TTL only after pairing',
         () async {
       var now = DateTime.utc(2026);
       final bridge = _CategoryBridge();
@@ -32,7 +32,7 @@ void main() {
       final body = await _decode(response);
       expect(body['maxAgeSeconds'], 7 * 3600);
       expect(body['categories'], [
-        {'id': '12', 'name': '游戏'},
+        {'id': '12', 'name': '游戏', 'pic': startsWith('https://i0.hdslb.com/')},
       ]);
       expect(bridge.calls, 1);
     });

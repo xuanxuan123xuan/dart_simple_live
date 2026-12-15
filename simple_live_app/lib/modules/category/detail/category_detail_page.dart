@@ -5,7 +5,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/category/detail/category_detail_controller.dart';
-import 'package:simple_live_app/modules/category/local_category_icon.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
@@ -49,8 +48,9 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
               mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
               crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
               crossAxisCount: layout.crossAxisCount,
-              errorActionLabel:
-                  controller.site.id == Constant.kXiaohongshu ? "粘贴直播链接" : null,
+              errorActionLabel: controller.site.id == Constant.kXiaohongshu
+                  ? "粘贴直播链接"
+                  : null,
               onErrorAction: controller.site.id == Constant.kXiaohongshu
                   ? _openXiaohongshuSearch
                   : null,
@@ -113,6 +113,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
                   context,
                   name: "全部",
                   pic: controller.subCategory.pic,
+                  icon: Icons.grid_view_rounded,
                   onTap: () {
                     AppNavigator.toCategoryDetail(
                       site: controller.site,
@@ -133,6 +134,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
                 context,
                 name: child.name,
                 pic: child.pic,
+                icon: _categoryIcon(child.name),
                 onTap: () {
                   AppNavigator.toCategoryDetail(
                     site: controller.site,
@@ -153,9 +155,9 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
     BuildContext context, {
     required String name,
     required String? pic,
+    required IconData icon,
     required VoidCallback onTap,
   }) {
-    final icon = localCategoryIcon(controller.site.id, name);
     final image = (pic ?? "").trim();
     return ShadowCard(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -163,19 +165,14 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          icon == null && image.isNotEmpty
+          image.isNotEmpty
               ? NetImage(
                   image,
                   width: 40,
                   height: 40,
                   borderRadius: 8,
                 )
-              : _buildFallbackIcon(
-                  context,
-                  icon ??
-                      (name == "全部"
-                          ? Icons.grid_view_rounded
-                          : Icons.dashboard_customize_rounded)),
+              : _buildFallbackIcon(context, icon),
           AppStyle.vGap4,
           Text(
             name,
@@ -200,5 +197,31 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       ),
       child: Icon(icon, size: 22, color: color),
     );
+  }
+
+  /// 抖音子分区无官方图片，按名称给出语义图标兜底。
+  IconData _categoryIcon(String name) {
+    if (controller.site.id != Constant.kDouyin) {
+      return Icons.dashboard_customize_rounded;
+    }
+    if (name.contains("射击") || name.contains("枪")) {
+      return Icons.my_location_rounded;
+    }
+    if (name.contains("MOBA") || name.contains("对战")) {
+      return Icons.sports_martial_arts_rounded;
+    }
+    if (name.contains("游戏") || name.contains("电竞")) {
+      return Icons.sports_esports_rounded;
+    }
+    if (name.contains("音乐") || name.contains("唱")) {
+      return Icons.music_note_rounded;
+    }
+    if (name.contains("舞")) {
+      return Icons.auto_awesome_rounded;
+    }
+    if (name.contains("聊天") || name.contains("交友")) {
+      return Icons.forum_rounded;
+    }
+    return Icons.grid_view_rounded;
   }
 }

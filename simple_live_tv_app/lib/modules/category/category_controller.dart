@@ -28,6 +28,7 @@ class CategoryController extends BasePageController<AppLiveCategory> {
     if (liveSite is! RefreshableCategories) return;
     _categoryUpdates = liveSite.categoryUpdates.listen((categories) {
       if (isClosed || !identical(site, subscribedSite)) return;
+      Sites.rememberCategoryImages(subscribedSite, categories);
       pageError.value = false;
       pageEmpty.value = categories.isEmpty;
       list.assignAll(
@@ -70,6 +71,7 @@ class CategoryController extends BasePageController<AppLiveCategory> {
           ? await provider.refreshCategories()
           : await provider.getCategores();
       if (generation != _siteSwitchGeneration || isClosed) return;
+      Sites.rememberCategoryImages(requestedSite, result);
       _hasLoadedOnce = true;
       final categories = result
           .map((item) => AppLiveCategory.fromLiveCategory(item, requestedSite))

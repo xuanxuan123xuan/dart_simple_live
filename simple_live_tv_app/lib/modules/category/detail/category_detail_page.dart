@@ -7,7 +7,6 @@ import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/app/constant.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_controller.dart';
-import 'package:simple_live_tv_app/modules/category/local_category_icon.dart';
 import 'package:simple_live_tv_app/modules/live_room/live_room_channel.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
 import 'package:simple_live_tv_app/widgets/app_scaffold.dart';
@@ -195,7 +194,6 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
     required AppFocusNode focusNode,
     required VoidCallback onTap,
   }) {
-    final icon = localCategoryIcon(controller.site.id, name);
     final image = (pic ?? '').trim();
     return HighlightWidget(
       focusNode: focusNode,
@@ -208,7 +206,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
       child: Obx(() => Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              icon == null && image.isNotEmpty
+              image.isNotEmpty
                   ? NetImage(
                       image,
                       width: 64.w,
@@ -217,10 +215,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
                       cacheWidth: 100,
                     )
                   : Icon(
-                      icon ??
-                          (name == '全部'
-                              ? Icons.grid_view_rounded
-                              : Icons.dashboard),
+                      name == '全部' ? Icons.grid_view_rounded : Icons.dashboard,
                       size: 64.w,
                       color: focusNode.isFoucsed.value
                           ? Colors.black

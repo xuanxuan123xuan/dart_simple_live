@@ -128,6 +128,7 @@ class XiaohongshuDiscoveryLanRelay {
             flattened.add({
               'id': child.id,
               'name': child.name,
+              if (child.pic != null) 'pic': child.pic!,
             });
           }
           addChildren(child.children);

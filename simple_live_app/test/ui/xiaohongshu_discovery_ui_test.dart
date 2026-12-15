@@ -10,7 +10,6 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
 import 'package:simple_live_app/modules/category/category_list_view.dart';
-import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -108,53 +107,6 @@ void main() {
     'xiaohongshu_categories_desktop',
   );
 
-  testWidgets('Douyin categories use the same local icons even with old URLs',
-      (tester) async {
-    final site = Sites.allSites[Constant.kDouyin]!;
-    final controller = _FixtureCategoryController(site);
-    controller.list.add(AppLiveCategory(
-      id: '103,4',
-      name: '游戏',
-      children: [
-        for (final name in const [
-          '游戏',
-          '射击游戏',
-          '竞技游戏',
-          '单机游戏',
-          '棋牌游戏',
-          '休闲益智',
-          '角色扮演',
-          '策略卡牌',
-        ])
-          LiveSubCategory(
-            id: name,
-            name: name,
-            parentId: '103,4',
-            pic: 'https://example.com/obsolete.png',
-          ),
-      ],
-    ));
-    Get.put<CategoryListController>(controller, tag: site.id);
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(RepaintBoundary(
-      key: const ValueKey('screenshot-root'),
-      child: GetMaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(fontFamily: 'Microsoft YaHei'),
-        home: const Scaffold(body: CategoryListView(Constant.kDouyin)),
-      ),
-    ));
-    await tester.pump();
-    expect(find.byType(NetImage), findsNothing);
-    expect(find.byIcon(Icons.sports_esports_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.sports_martial_arts_rounded), findsOneWidget);
-    await _captureScreenshot(tester, 'douyin_categories_phone');
-  });
-
   testWidgets('category discovery error offers retry and search fallback',
       (tester) async {
     final controller = _FixtureCategoryController(
@@ -211,7 +163,6 @@ void _registerCategoryViewportTest(Size size, String screenshotName) {
     await tester.pump();
 
     expect(find.text('小红书直播'), findsNothing);
-    expect(find.byType(NetImage), findsNothing);
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('才艺颜值'), findsOneWidget);
     expect(find.text('运动户外'), findsOneWidget);
@@ -277,12 +228,7 @@ List<LiveCategory> _categories() => [
             ('5', '科技财经'),
             ('6', '运动户外'),
           ])
-            LiveSubCategory(
-              id: id,
-              name: name,
-              parentId: 'xiaohongshu',
-              pic: 'https://example.com/obsolete.png',
-            ),
+            LiveSubCategory(id: id, name: name, parentId: 'xiaohongshu'),
         ],
       )
     ];

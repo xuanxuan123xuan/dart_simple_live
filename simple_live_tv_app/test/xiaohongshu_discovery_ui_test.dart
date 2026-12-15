@@ -271,12 +271,7 @@ List<LiveCategory> _categories() => [
             ('5', '科技财经'),
             ('6', '运动户外'),
           ])
-            LiveSubCategory(
-              id: id,
-              name: name,
-              parentId: 'xiaohongshu',
-              pic: 'https://example.com/obsolete.png',
-            ),
+            LiveSubCategory(id: id, name: name, parentId: 'xiaohongshu'),
         ],
       )
     ];

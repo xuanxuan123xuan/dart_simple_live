@@ -7,8 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
-import 'package:simple_live_tv_app/app/constant.dart';
-import 'package:simple_live_tv_app/widgets/net_image.dart';
 import 'package:simple_live_tv_app/modules/category/category_controller.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_page.dart';
@@ -189,7 +187,7 @@ void main() {
         hasMore: false,
         items: [_room('room')],
       );
-    final site = _fakeSite(liveSite, id: Constant.kDouyin);
+    final site = _fakeSite(liveSite);
     final root = _tvCategory(
       site,
       id: 'parent',
@@ -198,8 +196,7 @@ void main() {
         80,
         (index) => LiveSubCategory(
           id: 'child-$index',
-          name: index == 0 ? '射击游戏' : '分区$index',
-          pic: 'https://example.com/obsolete.png',
+          name: '分区$index',
           parentId: 'parent',
           children: index == 32
               ? [
@@ -226,8 +223,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(controller.currentLevel.allFocusNode.hasFocus, isTrue);
-    expect(find.byType(NetImage), findsNothing);
-    expect(find.byIcon(Icons.my_location_rounded), findsOneWidget);
 
     controller.scrollController.jumpTo(300);
     await tester.pump();
@@ -293,8 +288,8 @@ class _FakeLiveSite extends LiveSite {
   }
 }
 
-Site _fakeSite(_FakeLiveSite liveSite, {String id = 'fake'}) => Site(
-      id: id,
+Site _fakeSite(_FakeLiveSite liveSite) => Site(
+      id: 'fake',
       name: '测试站点',
       logo: '',
       liveSite: liveSite,

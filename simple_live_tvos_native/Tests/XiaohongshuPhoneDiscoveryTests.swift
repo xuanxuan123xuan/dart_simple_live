@@ -46,14 +46,14 @@ final class XiaohongshuPhoneDiscoveryTests: XCTestCase {
         }
     }
 
-    func testIgnoresLegacyPicturesAndUsesRemainingLifetime() async throws {
+    func testOptionalPicturesAndRemainingLifetime() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RelayProtocol.self]
         let network = URLSession(configuration: configuration)
         let phone = try XiaohongshuPhoneDiscovery(address: "192.168.1.21", code: "012345", network: network)
         let start = Date()
         let snapshot = try await phone.categorySnapshot()
-        XCTAssertEqual(snapshot.categories.map(\.name), ["游戏", "音乐", "萌宠"])
+        XCTAssertEqual(snapshot.categories.map(\.pictureURL?.absoluteString), ["https://images.example.com/game.png", nil, nil])
         XCTAssertGreaterThanOrEqual(snapshot.expiresAt.timeIntervalSince(start), 0)
         XCTAssertLessThanOrEqual(snapshot.expiresAt.timeIntervalSinceNow, 43200)
         let oldPhone = try makePhone(code: "012345")
@@ -62,11 +62,10 @@ final class XiaohongshuPhoneDiscoveryTests: XCTestCase {
         let expiredPhone = try XiaohongshuPhoneDiscovery(address: "192.168.1.22", code: "012345", network: network)
         let expired = try await expiredPhone.categorySnapshot()
         XCTAssertLessThanOrEqual(expired.expiresAt.timeIntervalSinceNow, 0)
-        XCTAssertEqual(LocalCategoryIcon.symbol(for: "游戏"), "gamecontroller")
-        XCTAssertEqual(LocalCategoryIcon.symbol(for: "萌宠"), "pawprint")
-        XCTAssertEqual(LocalCategoryIcon.symbol(for: "射击游戏"), "scope")
-        XCTAssertEqual(LocalCategoryIcon.symbol(for: "PUBG"), "scope")
-        XCTAssertEqual(LocalCategoryIcon.symbol(for: "文化"), "book")
+        XCTAssertNil(XiaohongshuPhoneDiscovery.pictureURL("https://user:pass@example.com/image"))
+        XCTAssertNil(XiaohongshuPhoneDiscovery.pictureURL("https:///image"))
+        XCTAssertEqual(XiaohongshuCategoryIcon.symbol(for: "游戏"), "gamecontroller")
+        XCTAssertEqual(XiaohongshuCategoryIcon.symbol(for: "萌宠"), "pawprint")
     }
 
     @MainActor
