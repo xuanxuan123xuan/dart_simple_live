@@ -251,21 +251,27 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  List<Widget> _buildDesktopOverlayButtons(
+  Widget _buildDesktopOverlayButtons(
     BuildContext context, {
     required bool hasLandscapeActionPanel,
   }) {
-    return [
-      Obx(() {
-        if (!controller.showControlsState.value) {
-          return const SizedBox.shrink();
-        }
-        final collapsed = controller.desktopSidePanelCollapsed.value;
-        final buildMoreButton = hasLandscapeActionPanel && !collapsed
-            ? _buildGlassAppBarButton
-            : _buildDesktopOverlayIconButton;
-        return Stack(
-          children: [
+    return Obx(() {
+      final collapsed = controller.desktopSidePanelCollapsed.value;
+      final showControls = controller.showControlsState.value;
+      return Stack(
+        children: [
+          if (!hasLandscapeActionPanel || collapsed)
+            Positioned(
+              right: 12,
+              top: collapsed ? 56 : 12,
+              child: _buildDesktopOverlayIconButton(
+                context: context,
+                tooltip: "更多",
+                icon: Icons.more_horiz,
+                onPressed: showMore,
+              ),
+            ),
+          if (showControls)
             Positioned(
               left: 12,
               top: 12,
@@ -276,45 +282,34 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 onPressed: () => _handleBack(context),
               ),
             ),
+          if (showControls && Platform.isWindows && collapsed)
             Positioned(
               right: 12,
-              top: collapsed ? 56 : 12,
-              child: buildMoreButton(
+              top: 12,
+              child: _buildDesktopOverlayIconButton(
                 context: context,
-                tooltip: "更多",
-                icon: Icons.more_horiz,
-                onPressed: showMore,
+                tooltip: "关闭",
+                icon: Icons.close,
+                onPressed: () => _handleBack(context),
               ),
             ),
-            if (Platform.isWindows && collapsed)
-              Positioned(
-                right: 12,
-                top: 12,
+          if (showControls && collapsed)
+            Positioned(
+              right: 12,
+              top: 0,
+              bottom: 0,
+              child: Center(
                 child: _buildDesktopOverlayIconButton(
                   context: context,
-                  tooltip: "关闭",
-                  icon: Icons.close,
-                  onPressed: () => _handleBack(context),
+                  tooltip: "展开聊天区",
+                  icon: Icons.chevron_left,
+                  onPressed: controller.toggleDesktopSidePanel,
                 ),
               ),
-            if (collapsed)
-              Positioned(
-                right: 12,
-                top: 0,
-                bottom: 0,
-                child: Center(
-                  child: _buildDesktopOverlayIconButton(
-                    context: context,
-                    tooltip: "展开聊天区",
-                    icon: Icons.chevron_left,
-                    onPressed: controller.toggleDesktopSidePanel,
-                  ),
-                ),
-              ),
-          ],
-        );
-      }),
-    ];
+            ),
+        ],
+      );
+    });
   }
 
   bool _allowsNativePopGesture() {
@@ -469,7 +464,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 child: Stack(
                   children: [
                     body,
-                    ..._buildDesktopOverlayButtons(
+                    _buildDesktopOverlayButtons(
                       context,
                       hasLandscapeActionPanel: hasLandscapeActionPanel,
                     ),
@@ -643,7 +638,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   }
 
   Widget _buildExpandedSidePanel(BuildContext context) {
-    final showCollapseAction = _isDesktop;
     return SizedBox(
       width: _desktopSidePanelWidth,
       child: Padding(
@@ -655,9 +649,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           padding: const EdgeInsets.all(6),
           child: Column(
             children: [
-              if (showCollapseAction)
+              if (_isDesktop)
                 Container(
-                  height: 40,
+                  padding: const EdgeInsets.only(bottom: 4),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
@@ -665,13 +659,23 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                       ),
                     ),
                   ),
-                  alignment: Alignment.centerLeft,
-                  child: Tooltip(
-                    message: "折叠聊天区",
-                    child: IconButton(
-                      onPressed: controller.toggleDesktopSidePanel,
-                      icon: const Icon(Icons.chevron_right),
-                    ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Tooltip(
+                        message: "折叠聊天区",
+                        child: IconButton(
+                          onPressed: controller.toggleDesktopSidePanel,
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ),
+                      _buildGlassAppBarButton(
+                        context: context,
+                        tooltip: "更多",
+                        icon: Icons.more_horiz,
+                        onPressed: showMore,
+                      ),
+                    ],
                   ),
                 ),
               buildUserProfile(context, useStaticSurface: true),
