@@ -8,6 +8,9 @@ import 'package:test/test.dart';
 class _StatusResponses extends Interceptor {
   Object? status;
   int apiCode = 0;
+  Object? reflowStatus;
+  bool overrideReflowStatus = false;
+  int reflowRequests = 0;
   DioExceptionType? networkError;
 
   @override
@@ -49,6 +52,11 @@ class _StatusResponses extends Interceptor {
         },
       };
     } else if (options.uri.path == '/webcast/room/reflow/info/') {
+      reflowRequests++;
+      if (overrideReflowStatus) {
+        room.remove('status');
+        if (reflowStatus != null) room['status'] = reflowStatus!;
+      }
       response = {
         'status_code': apiCode,
         'data': {'room': room},
@@ -123,6 +131,25 @@ void main() {
       await providers['Douyin']!.$1().getLiveStatusState(roomId: '123456789'),
       LiveStatusState.unknown,
     );
+  });
+
+  test('Douyin tries the alternate endpoint when status is unknown', () async {
+    responses.status = 99;
+    responses.overrideReflowStatus = true;
+    responses.reflowStatus = 2;
+    final site = providers['Douyin']!.$1();
+    expect(await site.getLiveStatusState(roomId: '123456789'),
+        LiveStatusState.live);
+    expect(responses.reflowRequests, greaterThan(0));
+  });
+
+  test('Douyin treats fractional and unknown statuses as unknown', () async {
+    final site = providers['Douyin']!.$1();
+    for (final status in [2.5, 0, 99]) {
+      responses.status = status;
+      expect(await site.getLiveStatusState(roomId: '123456789'),
+          LiveStatusState.unknown);
+    }
   });
 
   test('Douyin reflow resolves a stale room ID through its fixed room ID',
