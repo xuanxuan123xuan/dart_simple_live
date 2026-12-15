@@ -48,11 +48,13 @@ void main() {
     Sites.allSites.addAll(originalSites);
   });
 
-  test('legacy hidden preferences never remove a platform', () {
+  test('all-hidden preferences keep the first tab and the full registry', () {
     storage.values['HiddenSiteIds'] = originalSites.keys.join(',');
     storage.values[LocalStorageService.kSiteSort] =
         ' $_second , retired, $_first, $_second';
     settings.initSiteSort();
+    settings.initHiddenSiteIds();
+    expect(Sites.visibleSites.single.id, _second);
     expect(Sites.supportSites.map((site) => site.id).take(2), [_second, _first]);
     expect(Sites.supportSites.map((site) => site.id), unorderedEquals(originalSites.keys));
   });
@@ -119,6 +121,7 @@ class _Settings extends AppSettingsController {
   // ignore: must_call_super
   void onInit() {
     initSiteSort();
+    initHiddenSiteIds();
     glassMode.value = AppGlassMode.off;
   }
 }

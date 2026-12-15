@@ -9,7 +9,6 @@ import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/db_service.dart';
-import 'package:simple_live_core/simple_live_core.dart';
 
 /// JSON bridge consumed by the ArkUI home shell.
 class OhosNativeHomeBridge {
@@ -82,7 +81,8 @@ class OhosNativeHomeBridge {
     final follow = db.getFollowList().map(_followJson).toList(growable: false);
     final history = db.getHistores().take(50).map(_historyJson).toList(growable: false);
     final recommendations = <Map<String, dynamic>>[];
-    for (final site in Sites.supportSites.take(3)) {
+    final sites = Sites.visibleSites;
+    for (final site in sites.take(3)) {
       try {
         final result = await site.liveSite.getRecommendRooms(page: 1);
         recommendations.addAll(result.items.take(12).map((item) => {
@@ -101,7 +101,7 @@ class OhosNativeHomeBridge {
     return {
       'version': 1,
       'updatedAt': DateTime.now().toIso8601String(),
-      'sites': Sites.supportSites.map((site) => {'id': site.id, 'name': site.name}).toList(growable: false),
+      'sites': sites.map((site) => {'id': site.id, 'name': site.name}).toList(growable: false),
       'recommend': recommendations,
       'follow': follow,
       'history': history,

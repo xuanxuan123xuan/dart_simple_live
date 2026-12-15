@@ -16,7 +16,7 @@ class SiteTabs {
 abstract class SiteTabsController extends GetxController
     with GetTickerProviderStateMixin {
   SiteTabsController() {
-    final sites = Sites.supportSites;
+    final sites = Sites.visibleSites;
     _tabs = SiteTabs(
       sites,
       TabController(length: sites.length, vsync: this),
@@ -26,28 +26,43 @@ abstract class SiteTabsController extends GetxController
   late final Rx<SiteTabs> _tabs;
   final Set<TabController> _retiredControllers = {};
   Worker? _settingsWorker;
+  final _releaseLists = <VoidCallback>[];
+
+  // A platform can first be shown while the settings route is on top.
+  // Keep its list alive until the owning tab page is closed.
+  void registerSiteList<T extends GetxController>(
+      String id, T Function() create) {
+    if (Get.isRegistered<T>(tag: id)) return;
+    final list = Get.put<T>(create(), tag: id, permanent: true);
+    _releaseLists.add(() {
+      if (Get.isRegistered<T>(tag: id) &&
+          identical(Get.find<T>(tag: id), list)) {
+        Get.delete<T>(tag: id, force: true);
+      }
+    });
+  }
 
   SiteTabs get tabs => _tabs.value;
   TabController get tabController => tabs.controller;
 
-  /// Reuse each platform's cached lists when it moves.
+  /// Reuse each platform's cached lists when it moves or becomes visible again.
   void ensureSiteController(Site site);
 
   @override
   void onInit() {
-    for (final site in Sites.supportSites) {
+    for (final site in tabs.sites) {
       ensureSiteController(site);
     }
     final settings = AppSettingsController.instance;
     _settingsWorker = everAll(
-      [settings.siteSort],
+      [settings.siteSort, settings.hiddenSiteIds],
       (_) => _syncSites(),
     );
     super.onInit();
   }
 
   void _syncSites() {
-    final sites = Sites.supportSites;
+    final sites = Sites.visibleSites;
     final previous = tabs;
     if (listEquals(
       sites.map((site) => site.id).toList(),
@@ -57,6 +72,9 @@ abstract class SiteTabsController extends GetxController
     }
     final selectedId = previous.sites[previous.controller.index].id;
     final selectedIndex = sites.indexWhere((site) => site.id == selectedId);
+    for (final site in sites) {
+      ensureSiteController(site);
+    }
     final next = TabController(
       length: sites.length,
       initialIndex: selectedIndex < 0 ? 0 : selectedIndex,
@@ -75,6 +93,10 @@ abstract class SiteTabsController extends GetxController
   @override
   void onClose() {
     _settingsWorker?.dispose();
+    for (final release in _releaseLists) {
+      release();
+    }
+    _releaseLists.clear();
     tabs.controller.dispose();
     for (final controller in _retiredControllers) {
       controller.dispose();

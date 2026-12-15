@@ -51,6 +51,15 @@ class Sites {
     ),
   };
 
+  /// Only browsing and aggregate search use this filter. Direct links,
+  /// follows, history and accounts continue to resolve every platform.
+  static List<Site> get visibleSites {
+    final settings = AppSettingsController.instance;
+    final ordered = supportSites;
+    final sites = ordered.where((site) => settings.isSiteVisible(site.id)).toList();
+    return sites.isEmpty ? ordered.take(1).toList() : sites;
+  }
+
   static List<Site> get supportSites {
     return AppSettingsController.instance.siteSort
         .map((key) => allSites[key]!)

@@ -12,6 +12,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text("主页设置"),
       ),
@@ -48,9 +49,16 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
           ),
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
-            child: Text(
-              "平台排序 (长按拖动排序，重启后生效)",
-              style: Get.textTheme.titleSmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text("平台显示与排序", style: Get.textTheme.titleSmall),
+                const SizedBox(height: 4),
+                Text(
+                  "长按拖动排序。首页、分类和聚合搜索立即生效，关注和历史不受影响。",
+                  style: Get.textTheme.bodySmall,
+                ),
+              ],
             ),
           ),
           SettingsCard(
@@ -58,20 +66,52 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
               () => ReorderableListView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
                 onReorder: controller.updateSiteSort,
-                children: controller.siteSort.map(
-                  (key) {
+                children: controller.siteSort.asMap().entries.map(
+                  (entry) {
+                    final index = entry.key;
+                    final key = entry.value;
                     var e = Sites.allSites[key]!;
-                    return ListTile(
+                    final visible = controller.isSiteVisible(e.id);
+                    final isLastVisible =
+                        visible && controller.visibleSiteCount <= 1;
+                    return ReorderableDelayedDragStartListener(
                       key: ValueKey(e.id),
-                      visualDensity: VisualDensity.compact,
-                      title: Text(e.name),
-                      leading: Image.asset(
-                        e.logo,
-                        width: 24,
-                        height: 24,
+                      index: index,
+                      child: ListTile(
+                        visualDensity: VisualDensity.compact,
+                        title: Text(e.name),
+                        subtitle:
+                            isLastVisible ? const Text("至少保留一个平台显示") : null,
+                        leading: Image.asset(
+                          e.logo,
+                          width: 24,
+                          height: 24,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Switch(
+                              key: ValueKey("platform-visibility-${e.id}"),
+                              value: visible,
+                              onChanged: isLastVisible
+                                  ? null
+                                  : (value) => controller.setSiteVisible(
+                                        e.id,
+                                        value,
+                                      ),
+                            ),
+                            ReorderableDragStartListener(
+                              index: index,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 8),
+                                child: Icon(Icons.drag_handle),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      trailing: const Icon(Icons.drag_handle),
                     );
                   },
                 ).toList(),
