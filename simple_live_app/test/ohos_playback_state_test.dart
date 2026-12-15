@@ -242,14 +242,21 @@ void main() {
     expect(strategyLogging, isNot(contains('this.headers')));
   });
 
-  test('OHOS app-owned latency chase remains disabled', () {
+  test('OHOS uses a separate chaser only for experimental MPV FLV', () {
     final player = File(
       'lib/modules/live_room/player/player_controller.dart',
     ).readAsStringSync();
 
     expect(player, contains('if (!Utils.isOhos) {'));
     expect(player, contains('await _liveLatencyChaser.start('));
-    expect(player, contains('if (Utils.isOhos) return;'));
+    final room = File(
+      'lib/modules/live_room/live_room_controller.dart',
+    ).readAsStringSync();
+    expect(room, contains('decision.isExperimental ? playerGeneration : null'));
+    expect(room, contains('_experimentalPlayerRevision == ohosPlayerRevision.value'));
+    expect(room, contains('bindOhosChase(controller)'));
+    expect(player, contains('_livePlaybackProtocol != LiveStreamProtocol.flv'));
+    expect(player, contains('await _ohosChase?.protect(reason)'));
     expect(
       player,
       contains(

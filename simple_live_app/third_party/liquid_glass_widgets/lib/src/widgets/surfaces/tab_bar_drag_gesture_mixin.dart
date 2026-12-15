@@ -79,6 +79,9 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
   /// (from rapid clicking) from corrupting the state of a new gesture.
   int _gestureId = 0;
 
+  // Tap-down can update the host selection before a drag wins the arena.
+  int? _selectionAtPointerDown;
+
   /// Current horizontal alignment of the indicator in the range [-1, 1].
   double tabXAlign = 0.0;
 
@@ -242,6 +245,7 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
     if (!mounted) return;
     setState(() {
       _gestureId++;
+      _selectionAtPointerDown = tabIndex;
       _gestureActive = true;
       tabIsDown = true;
     });
@@ -357,7 +361,7 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
     // Velocity should only turn a short flick into a one-tab move. Once the
     // pointer has already crossed into another tab, positionIndex is the
     // intended destination; applying velocity again would skip an extra tab.
-    if (positionIndex == tabIndex) {
+    if (positionIndex == (_selectionAtPointerDown ?? tabIndex)) {
       if (rawVelX > velocityThreshold && positionIndex < tabCount - 1) {
         target = positionIndex + 1;
       } else if (rawVelX < -velocityThreshold && positionIndex > 0) {
