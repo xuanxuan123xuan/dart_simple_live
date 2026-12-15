@@ -388,6 +388,7 @@ mixin PlayerMixin {
           : MPVLogLevel.warn,
     ),
   );
+  bool _mpvPlayerCreated = false;
 
   /// 播放器实例
   ///
@@ -400,6 +401,7 @@ mixin PlayerMixin {
         '（ohosVideoController）播放。此调用点缺少 Utils.isOhos 守卫。',
       );
     }
+    _mpvPlayerCreated = true;
     return _mpvPlayer;
   }
 
@@ -4717,12 +4719,15 @@ class PlayerController extends BaseController
       }
       disposeStream();
       disposeDanmakuController();
+      final cleanupSteps = <PlayerCleanupStep>[
+        PlayerCleanupStep('resetSystem', resetSystem),
+      ];
+      if (_mpvPlayerCreated) {
+        cleanupSteps.add(PlayerCleanupStep('stop', () => player.stop()));
+      }
       await releasePlayerResources(
-        steps: [
-          PlayerCleanupStep('resetSystem', resetSystem),
-          PlayerCleanupStep('stop', () => player.stop()),
-        ],
-        dispose: player.dispose,
+        steps: cleanupSteps,
+        dispose: _mpvPlayerCreated ? player.dispose : () async {},
         onError: (name, error, stackTrace) {
           Log.e('播放器清理步骤失败: $name $error', stackTrace);
         },

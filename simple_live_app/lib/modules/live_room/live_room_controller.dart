@@ -1159,7 +1159,10 @@ class LiveRoomController extends PlayerController
         ? false
         : AppSettingsController.instance.danmuEnable.value;
     followed.value = DBService.instance.getFollowExist("${site.id}_$roomId");
-    unawaited(_preparePlayerLifecycleAndLoad());
+    // Do not create media_kit's native video output while the room is still
+    // loading. On Windows that output owns an ANGLE surface and a render
+    // context even when the room is offline, which keeps the GPU busy at idle.
+    loadData();
     _startLiveEventFlowTimer();
 
     scrollController.addListener(scrollListener);
@@ -1181,18 +1184,6 @@ class LiveRoomController extends PlayerController
       },
     );
     _setupAutoQualityAdjust();
-  }
-
-  Future<void> _preparePlayerLifecycleAndLoad() async {
-    try {
-      await ensurePlayerViewReady();
-      if (!_roomDisposed && playerViewReady.value) loadData();
-    } catch (error, stackTrace) {
-      if (!_roomDisposed) {
-        Log.e('等待播放器原生视图就绪失败: $error', stackTrace);
-        errorMsg.value = '播放器初始化失败：$error';
-      }
-    }
   }
 
   late final recording = LiveRoomRecordingCoordinator(
