@@ -45,7 +45,7 @@ void main() {
     test('decode skips invalid status entries', () {
       final decoded = FollowStatusSnapshot.decode(
         '{"completedAt": "2026-09-04T12:00:00.000", '
-        '"statuses": {"bilibili_1": 2, "douyin_2": "x", "3": 1.5}}',
+        '"statuses": {"bilibili_1": 2, "douyin_2": "x", "3": 1.5, "4": 9, "5": -1}}',
       );
 
       expect(decoded, isNotNull);
@@ -102,6 +102,7 @@ void main() {
       );
 
       expect(full.coversAll([followA, followB]), isTrue);
+      expect(full.coversAll([followA]), isFalse);
       expect(partial.coversAll([followA, followB]), isFalse);
     });
   });

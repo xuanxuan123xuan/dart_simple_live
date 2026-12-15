@@ -2401,6 +2401,7 @@ class LiveRoomController extends PlayerController
     _onlineRefreshInFlight = true;
     final refreshGeneration = _loadGeneration;
     final requestedRoomId = roomId;
+    final identityRequest = _beginRoomIdentityRequest();
     try {
       final roomDetail = _sanitizeRoomDetail(
         await _fetchRoomDetailWithSource(
@@ -2416,6 +2417,8 @@ class LiveRoomController extends PlayerController
         roomDetail,
         requestedRoomId,
         generation: refreshGeneration,
+        requestId: identityRequest,
+        polling: true,
       );
       if (!_isCurrentLoad(refreshGeneration) || !accepted) return;
       if (roomId != requestedRoomId) {
@@ -3789,6 +3792,7 @@ class LiveRoomController extends PlayerController
       rebuildDanmakuView();
       addSysMsg("正在读取直播间信息");
       final detailStopwatch = Stopwatch()..start();
+      final identityRequest = _beginRoomIdentityRequest();
       final detailRequest = _fetchRoomDetailWithSource(
         source: site.id == Constant.kKuaishou
             ? KuaishouRequestSource.userEnter
@@ -3810,6 +3814,7 @@ class LiveRoomController extends PlayerController
         roomDetail,
         requestedRoomId,
         generation: loadGeneration,
+        requestId: identityRequest,
       );
       if (!_isCurrentLoad(loadGeneration) || !accepted) return;
       _roomDetailLoadingGeneration = null;
@@ -3860,15 +3865,14 @@ class LiveRoomController extends PlayerController
         return;
       }
 
-      addHistory();
-      unawaited(
-        FollowService.instance.syncFollowStatusFromRoomDetail(
+      addHistory(previousRoomId: requestedRoomId);
+      if (site.id != Constant.kXiaohongshu) {
+        unawaited(FollowService.instance.syncFollowStatusFromRoomDetail(
           detail.value!,
           siteId: site.id,
-        ),
-      );
-      // 刷新关注状态
-      followed.value = DBService.instance.getFollowExist("${site.id}_$roomId");
+        ));
+        followed.value = DBService.instance.getFollowExist("${site.id}_$roomId");
+      }
       final initialLiveState = detail.value!.resolvedLiveStatus;
       if (initialLiveState != LiveStatusState.unknown) {
         online.value = detail.value!.online;
@@ -3959,42 +3963,96 @@ class LiveRoomController extends PlayerController
     return !_roomDisposed && loadGeneration == _loadGeneration;
   }
 
+  int? _beginRoomIdentityRequest() => site.id == Constant.kXiaohongshu
+      ? FollowService.instance.beginXiaohongshuIdentityRequest(
+          roomId: roomId,
+          hostId: _xiaohongshuHostId,
+        )
+      : null;
+
   Future<bool> _reconcileXiaohongshuResolvedRoom(
     LiveRoomDetail roomDetail,
     String requestedRoomId, {
     required int generation,
+    required int? requestId,
+    bool polling = false,
   }) async {
-    if (!Utils.isOhos || site.id != Constant.kXiaohongshu) return true;
-    if (!_isCurrentLoad(generation) || roomId != requestedRoomId) return false;
+    if (site.id != Constant.kXiaohongshu) return true;
+    bool current() => _isCurrentLoad(generation) && roomId == requestedRoomId;
+    if (!current()) return false;
     final snapshot = roomDetail.data;
-    final resolvedHostId = snapshot is XiaohongshuRoomSnapshot
+    final hostId = snapshot is XiaohongshuRoomSnapshot
         ? normalizeXiaohongshuHostId(snapshot.hostId)
         : null;
-    if (roomDetail.roomId == requestedRoomId) {
-      if (roomDetail.resolvedLiveStatus != LiveStatusState.unknown) {
-        _xiaohongshuHostId ??= resolvedHostId;
-      }
-      return true;
-    }
-    if (resolvedHostId == null ||
-        roomDetail.resolvedLiveStatus != LiveStatusState.live ||
-        (_xiaohongshuHostId != null &&
-            _xiaohongshuHostId != resolvedHostId)) {
+    if (hostId != null && _xiaohongshuHostId != null &&
+        hostId != _xiaohongshuHostId) return false;
+    if (roomDetail.roomId != requestedRoomId &&
+        (hostId == null || roomDetail.roomId.trim().isEmpty ||
+            roomDetail.resolvedLiveStatus != LiveStatusState.live)) {
       return false;
     }
-    await FollowService.instance.migrateXiaohongshuRoomIdentity(
-      oldRoomId: requestedRoomId,
-      newRoomId: roomDetail.roomId,
-      hostId: resolvedHostId,
+    final follows = FollowService.instance;
+    await follows.syncFollowStatusFromRoomDetail(
+      roomDetail,
+      siteId: site.id,
+      requestedRoomId: requestedRoomId,
+      xiaohongshuRequestId: requestId,
+      isStillCurrent: current,
     );
-    if (!_isCurrentLoad(generation) || roomId != requestedRoomId) return false;
-    _xiaohongshuHostId = resolvedHostId;
-    rxRoomId.value = roomDetail.roomId;
-    CurrentRoomService.instance.setRoom(site, roomDetail.roomId);
-    followed.value = DBService.instance.getFollowExist(
-      '${site.id}_${roomDetail.roomId}',
-    );
+    if (!current()) return false;
+    applyXiaohongshuRoomIdentity(roomDetail, persistHistory: polling);
     return true;
+  }
+
+  @visibleForTesting
+  void applyXiaohongshuRoomIdentity(
+    LiveRoomDetail roomDetail, {
+    bool persistHistory = false,
+  }) {
+    if (site.id != Constant.kXiaohongshu) return;
+    final snapshot = roomDetail.data;
+    if (snapshot is! XiaohongshuRoomSnapshot) return;
+    final resolvedHostId = normalizeXiaohongshuHostId(snapshot.hostId);
+    final currentHostId = normalizeXiaohongshuHostId(_xiaohongshuHostId);
+    final previousRoomId = roomId;
+    if (resolvedHostId != null &&
+        currentHostId != null &&
+        resolvedHostId != currentHostId) {
+      return;
+    }
+    if (resolvedHostId != null) _xiaohongshuHostId = resolvedHostId;
+    final resolvedRoomId = roomDetail.roomId.trim();
+    if (resolvedHostId != null &&
+        roomDetail.resolvedLiveStatus == LiveStatusState.live &&
+        resolvedRoomId.isNotEmpty &&
+        resolvedRoomId != roomId) {
+      rxRoomId.value = resolvedRoomId;
+      CurrentRoomService.instance.setRoom(site, resolvedRoomId);
+      unawaited(AppSettingsController.instance.saveLastLiveRoom(
+        siteId: site.id,
+        roomId: resolvedRoomId,
+      ));
+    }
+    followed.value = DBService.instance.findXiaohongshuFollow(
+          roomId: roomId,
+          hostId: _xiaohongshuHostId,
+        ) !=
+        null;
+    if (persistHistory &&
+        (_xiaohongshuHostId != currentHostId || roomId != previousRoomId)) {
+      final isUnknown =
+          roomDetail.resolvedLiveStatus == LiveStatusState.unknown;
+      addHistory(
+        previousRoomId: previousRoomId,
+        sourceDetail: isUnknown ? detail.value ?? roomDetail : roomDetail,
+        xiaohongshuRoomVerified: roomDetail.resolvedLiveStatus == LiveStatusState.live && resolvedHostId != null,
+      );
+    }
+    final statusMessage = snapshot.statusMessage?.trim() ?? '';
+    if (roomDetail.resolvedLiveStatus == LiveStatusState.unknown &&
+        statusMessage.isNotEmpty) {
+      addSysMsg(statusMessage);
+    }
   }
 
   /// 读取可用清晰度并选择默认值
@@ -5189,68 +5247,77 @@ class LiveRoomController extends PlayerController
   }
 
   /// 娣诲姞鍘嗗彶璁板綍
-  void addHistory() {
-    if (detail.value == null) {
+  void addHistory({
+    String? previousRoomId,
+    LiveRoomDetail? sourceDetail,
+    bool? xiaohongshuRoomVerified,
+  }) {
+    final roomDetail = sourceDetail ?? detail.value;
+    if (roomDetail == null) {
       return;
     }
-    var id = "${site.id}_$roomId";
-    final hostId = detail.value?.data is XiaohongshuRoomSnapshot
-        ? normalizeXiaohongshuHostId(
-            (detail.value!.data as XiaohongshuRoomSnapshot).hostId,
-          )
-        : null;
-    var history = DBService.instance.getHistory(id);
-    if (history != null) {
-      history.updateTime = DateTime.now();
-      if (hostId != null) {
-        history.xiaohongshuHostId = hostId;
-      }
-    }
-    history ??= History(
+    final id = "${site.id}_$roomId";
+    final previous = DBService.instance.getHistory(id);
+    final isXiaohongshu = site.id == Constant.kXiaohongshu;
+    final history = History(
       id: id,
       roomId: roomId,
       siteId: site.id,
-      userName: detail.value?.userName ?? "",
-      face: detail.value?.userAvatar ?? "",
+      userName: isXiaohongshu && roomDetail.userName.trim().isNotEmpty
+          ? roomDetail.userName
+          : previous?.userName ?? roomDetail.userName,
+      face: isXiaohongshu && roomDetail.userAvatar.trim().isNotEmpty
+          ? roomDetail.userAvatar
+          : previous?.face ?? roomDetail.userAvatar,
       updateTime: DateTime.now(),
-      xiaohongshuHostId: hostId,
+      xiaohongshuHostId: isXiaohongshu
+          ? _xiaohongshuHostId ?? previous?.xiaohongshuHostId
+          : null,
     );
 
-    DBService.instance.addOrUpdateHistory(history);
+    final roomSnapshot = roomDetail.data;
+    unawaited(DBService.instance.addOrUpdateHistory(
+      history,
+      previousRoomId: previousRoomId,
+      xiaohongshuRoomVerified: site.id != Constant.kXiaohongshu ||
+          (xiaohongshuRoomVerified ??
+              (roomDetail.resolvedLiveStatus == LiveStatusState.live &&
+                  roomSnapshot is XiaohongshuRoomSnapshot &&
+                  normalizeXiaohongshuHostId(roomSnapshot.hostId) != null)),
+    ));
   }
 
   /// 关注用户
-  void followUser() {
+  void followUser() async {
     if (detail.value == null) {
       return;
     }
-    var id = "${site.id}_$roomId";
-    final hostId = detail.value?.data is XiaohongshuRoomSnapshot
-        ? normalizeXiaohongshuHostId(
-            (detail.value!.data as XiaohongshuRoomSnapshot).hostId,
-          )
-        : null;
-    final existing = DBService.instance.getFollowExist(id)
-        ? DBService.instance.followBox.get(id)
-        : null;
-    final follow = existing ??
-        FollowUser(
-          id: id,
-          roomId: roomId,
-          siteId: site.id,
-          userName: detail.value?.userName ?? "",
-          face: detail.value?.userAvatar ?? "",
-          addTime: DateTime.now(),
-          xiaohongshuHostId: hostId,
-        );
-    follow.roomId = roomId;
-    follow.userName = detail.value?.userName ?? follow.userName;
-    follow.face = detail.value?.userAvatar ?? follow.face;
-    if (hostId != null) {
-      follow.xiaohongshuHostId = hostId;
+    final selectedSiteId = site.id;
+    final selectedRoomId = roomId;
+    final selectedHostId = _xiaohongshuHostId;
+    final selectedDetail = detail.value!;
+    final id = "${selectedSiteId}_$selectedRoomId";
+    await FollowService.instance.addFollow(
+      FollowUser(
+        id: id,
+        roomId: selectedRoomId,
+        siteId: selectedSiteId,
+        userName: selectedDetail.userName,
+        face: selectedDetail.userAvatar,
+        addTime: DateTime.now(),
+        xiaohongshuHostId:
+            selectedSiteId == Constant.kXiaohongshu ? selectedHostId : null,
+      ),
+    );
+    if (site.id == selectedSiteId && roomId == selectedRoomId) {
+      followed.value = selectedSiteId == Constant.kXiaohongshu
+          ? DBService.instance.findXiaohongshuFollow(
+                roomId: selectedRoomId,
+                hostId: selectedHostId,
+              ) !=
+              null
+          : true;
     }
-    DBService.instance.addFollow(follow);
-    followed.value = true;
     EventBus.instance.emit(Constant.kUpdateFollow, id);
   }
 
@@ -5259,6 +5326,9 @@ class LiveRoomController extends PlayerController
     if (detail.value == null) {
       return;
     }
+    final selectedSiteId = site.id;
+    final selectedRoomId = roomId;
+    final selectedHostId = _xiaohongshuHostId;
     if (!await Utils.showAlertDialog(
       "确定要取消关注这位主播吗？",
       title: "取消关注",
@@ -5266,9 +5336,19 @@ class LiveRoomController extends PlayerController
       return;
     }
 
-    var id = "${site.id}_$roomId";
-    DBService.instance.deleteFollow(id);
-    followed.value = false;
+    var id = "${selectedSiteId}_$selectedRoomId";
+    if (selectedSiteId == Constant.kXiaohongshu) {
+      id = await FollowService.instance.removeXiaohongshuFollow(
+            roomId: selectedRoomId,
+            hostId: selectedHostId,
+          ) ??
+          id;
+    } else {
+      await DBService.instance.deleteFollow(id);
+    }
+    if (site.id == selectedSiteId && roomId == selectedRoomId) {
+      followed.value = false;
+    }
     EventBus.instance.emit(Constant.kUpdateFollow, id);
   }
 

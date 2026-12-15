@@ -131,6 +131,7 @@ class LocalStorageService extends GetxService {
       "KuaishouSecondaryCookieExpiresAt";
   static const String kKuaishouAccountPoolState = "KuaishouAccountPoolState";
   static const String kKuaishouCategorySnapshot = "KuaishouCategorySnapshotV1";
+  static const String kFollowStatusSnapshot = "FollowStatusSnapshot";
   static const String kKuaishouAnonymousLoginRecommendationShown =
       "KuaishouAnonymousLoginRecommendationShownV1";
   static const String kStyleColor = "kStyleColor";

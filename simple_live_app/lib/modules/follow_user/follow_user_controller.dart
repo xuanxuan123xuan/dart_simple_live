@@ -90,7 +90,10 @@ class FollowUserController extends BasePageController<FollowUser> {
   Future<void> _loadInitialData() async {
     await refreshData(forceStatus: false);
     if (AppSettingsController.instance.followRefreshOnEnter.value &&
-        FollowService.instance.followList.isNotEmpty) {
+        FollowService.instance.followList.isNotEmpty &&
+        !FollowService.instance.hasFreshStatusSnapshotFor(
+          FollowService.instance.followList,
+        )) {
       unawaited(
         FollowService.instance.startUpdateStatus(force: false).then((_) {
           filterData();

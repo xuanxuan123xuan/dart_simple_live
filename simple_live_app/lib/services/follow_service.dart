@@ -35,6 +35,70 @@ int? followStatusForLiveState(LiveStatusState state) {
   };
 }
 
+/// 关注直播状态快照：跨进程重启复用最近一次刷新结果，
+/// 避免快速重开 App 时重复全量刷新（降低风控风险）。
+class FollowStatusSnapshot {
+  const FollowStatusSnapshot({
+    required this.completedAt,
+    required this.statuses,
+  });
+
+  final DateTime completedAt;
+
+  /// follow id -> liveStatus（0=未知 1=未开播 2=直播中）
+  final Map<String, int> statuses;
+
+  Map<String, dynamic> toJson() => {
+        'completedAt': completedAt.toIso8601String(),
+        'statuses': statuses,
+      };
+
+  static FollowStatusSnapshot? fromJson(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    final completedAt =
+        DateTime.tryParse(json['completedAt']?.toString() ?? "");
+    if (completedAt == null) return null;
+    final raw = json['statuses'];
+    if (raw is! Map) return null;
+    final statuses = <String, int>{};
+    raw.forEach((key, value) {
+      if (key == null) return;
+      final parsed = int.tryParse(value?.toString() ?? "");
+      if (parsed != null && parsed >= 0 && parsed <= 2) {
+        statuses[key.toString()] = parsed;
+      }
+    });
+    return FollowStatusSnapshot(
+      completedAt: completedAt,
+      statuses: statuses,
+    );
+  }
+
+  static FollowStatusSnapshot? decode(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      return fromJson(decoded is Map<String, dynamic> ? decoded : null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  bool isFreshWithin(Duration window, {DateTime? now}) {
+    final checkedAt = now ?? DateTime.now();
+    if (completedAt.isAfter(checkedAt)) return false;
+    return checkedAt.difference(completedAt) < window;
+  }
+
+  /// 快照是否覆盖全部关注（关注列表有增删时视为不完整）。
+  bool coversAll(Iterable<FollowUser> items) {
+    return statuses.length == items.length &&
+        items.every((item) => statuses.containsKey(item.id));
+  }
+}
+
 /// All sites refresh visible live-room metadata instead of allowing historical
 /// follow data to remain authoritative indefinitely.
 bool shouldRefreshFollowMetadata(String _) => true;
@@ -100,6 +164,9 @@ class FollowService extends GetxService {
       LocalStorageService.kFollowRefreshTaskState;
   static const String _refreshTaskTargetsStorageKey =
       LocalStorageService.kFollowRefreshTaskTargets;
+  static const Duration enterRefreshReuseWindow = Duration(minutes: 2);
+  static const String _statusSnapshotStorageKey =
+      LocalStorageService.kFollowStatusSnapshot;
   StreamSubscription<dynamic>? subscription;
   static FollowService get instance => Get.find<FollowService>();
   Timer? _eventReloadTimer;
@@ -107,6 +174,59 @@ class FollowService extends GetxService {
   final StreamController _updatedListController = StreamController.broadcast();
   Stream get updatedListStream => _updatedListController.stream;
   final Set<String> _previewRefreshingKeys = <String>{};
+  int _xiaohongshuIdentityRequestSequence = 0;
+  final Map<String, int> _latestXiaohongshuIdentityRequest = {};
+  final Map<String, int> _committedXiaohongshuIdentityRequest = {};
+  Future<void> _xiaohongshuIdentityQueue = Future<void>.value();
+
+  Future<T> _serializeXiaohongshuIdentity<T>(Future<T> Function() work) {
+    final result = _xiaohongshuIdentityQueue.then((_) => work());
+    _xiaohongshuIdentityQueue = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace __) {},
+    );
+    return result;
+  }
+
+  int beginXiaohongshuIdentityRequest({
+    required String roomId,
+    String? hostId,
+  }) {
+    final requestId = ++_xiaohongshuIdentityRequestSequence;
+    _latestXiaohongshuIdentityRequest[_xiaohongshuRoomKey(roomId)] = requestId;
+    final normalizedHostId = normalizeXiaohongshuHostId(hostId);
+    if (normalizedHostId != null) {
+      _latestXiaohongshuIdentityRequest[_xiaohongshuHostKey(normalizedHostId)] =
+          requestId;
+    }
+    return requestId;
+  }
+
+  String _xiaohongshuRoomKey(String roomId) => 'room:${roomId.trim()}';
+
+  String _xiaohongshuHostKey(String hostId) =>
+      'host:${hostId.trim().toLowerCase()}';
+
+  bool _isCurrentXiaohongshuIdentityRequest({
+    required int? requestId,
+    required String roomId,
+    required String? hostId,
+  }) {
+    if (requestId == null) return true;
+    final normalizedHostId = normalizeXiaohongshuHostId(hostId);
+    final keys = <String>[_xiaohongshuRoomKey(roomId)];
+    if (normalizedHostId != null) {
+      keys.add(_xiaohongshuHostKey(normalizedHostId));
+      if ((_committedXiaohongshuIdentityRequest[
+                  _xiaohongshuHostKey(normalizedHostId)] ??
+              0) >
+          requestId) {
+        return false;
+      }
+    }
+    return keys.every((key) =>
+        (_latestXiaohongshuIdentityRequest[key] ?? requestId) <= requestId);
+  }
 
   /// 关注用户列表
   RxList<FollowUser> followList = RxList<FollowUser>();
@@ -225,7 +345,56 @@ class FollowService extends GetxService {
 
   // 添加关注
   Future<void> addFollow(FollowUser follow) async {
+    if (follow.siteId == Constant.kXiaohongshu) {
+      await _serializeXiaohongshuIdentity(() {
+        final requestId = beginXiaohongshuIdentityRequest(
+          roomId: follow.roomId,
+          hostId: follow.xiaohongshuHostId,
+        );
+        return _reconcileXiaohongshuFollowIdentityNow(
+          follow,
+          requestId: requestId,
+        );
+      });
+      return;
+    }
     await DBService.instance.addFollow(follow);
+  }
+
+  Future<String?> removeXiaohongshuFollow({
+    required String roomId,
+    String? hostId,
+  }) {
+    beginXiaohongshuIdentityRequest(roomId: roomId, hostId: hostId);
+    return _serializeXiaohongshuIdentity(() async {
+      final item = DBService.instance.findXiaohongshuFollow(
+        roomId: roomId,
+        hostId: hostId,
+      );
+      if (item == null) return null;
+      final normalizedHostId = normalizeXiaohongshuHostId(
+        hostId ?? item.xiaohongshuHostId,
+      );
+      final ids = <String>{
+        item.id,
+        if (normalizedHostId != null)
+          for (final candidate in DBService.instance.followBox.values)
+            if (candidate.siteId == Constant.kXiaohongshu &&
+                normalizeXiaohongshuHostId(candidate.xiaohongshuHostId) ==
+                    normalizedHostId)
+              candidate.id,
+      };
+      for (final tag in DBService.instance.getFollowTagList()) {
+        if (!tag.userId.any(ids.contains)) continue;
+        tag.userId.removeWhere(ids.contains);
+        await DBService.instance.updateFollowTag(tag);
+      }
+      await DBService.instance.followBox.deleteAll(ids);
+      _liveNotifyReadyIds.removeAll(ids);
+      _liveNotifySentIds.removeAll(ids);
+      followList.removeWhere((candidate) => ids.contains(candidate.id));
+      return item.id;
+    });
   }
 
   Future<void> updateSpecialFollow(FollowUser follow, bool value) async {
@@ -275,10 +444,69 @@ class FollowService extends GetxService {
       return;
     }
     followList.assignAll(list);
+    _restoreStatusSnapshotIfFresh();
     if (updateStatus) {
       unawaited(startUpdateStatus(force: forceUpdateStatus));
     }
   }
+
+  /// 快照仍新鲜且覆盖全部关注时，恢复上次刷新出的直播状态，
+  /// 让进页复用窗口跨进程生效（快速重开 App 不再重复刷新）。
+  void _restoreStatusSnapshotIfFresh() {
+    final snapshot = _loadStatusSnapshot();
+    if (snapshot == null) return;
+    _statusSnapshot = snapshot;
+    if (!snapshot.isFreshWithin(enterRefreshReuseWindow)) return;
+    if (!snapshot.coversAll(followList)) {
+      Log.logPrint("关注列表与状态快照不一致，放弃复用并照常刷新");
+      return;
+    }
+    for (final item in followList) {
+      final status = snapshot.statuses[item.id];
+      if (status != null && item.liveStatus.value == 0) {
+        item.liveStatus.value = status;
+      }
+    }
+    Log.logPrint("已恢复 ${snapshot.statuses.length} 条关注状态快照");
+  }
+
+  /// 当前快照是否可用于跳过一次进页全量状态刷新。
+  bool hasFreshStatusSnapshotFor(Iterable<FollowUser> items) {
+    final snapshot = _statusSnapshot ??= _loadStatusSnapshot();
+    if (snapshot == null) return false;
+    if (!snapshot.isFreshWithin(enterRefreshReuseWindow)) return false;
+    return snapshot.coversAll(items);
+  }
+
+  FollowStatusSnapshot? _statusSnapshot;
+
+  Future<void> _persistStatusSnapshot() async {
+    try {
+      final snapshot = FollowStatusSnapshot(
+        completedAt: DateTime.now(),
+        statuses: {
+          for (final item in followList) item.id: item.liveStatus.value,
+        },
+      );
+      _statusSnapshot = snapshot;
+      await LocalStorageService.instance
+          .setValue(_statusSnapshotStorageKey, snapshot.encode());
+    } catch (e) {
+      Log.logPrint("保存关注状态快照失败: $e");
+    }
+  }
+
+  FollowStatusSnapshot? _loadStatusSnapshot() {
+    try {
+      final raw = LocalStorageService.instance
+          .getValue<String>(_statusSnapshotStorageKey, "");
+      return FollowStatusSnapshot.decode(raw);
+    } catch (e) {
+      Log.logPrint("读取关注状态快照失败: $e");
+      return null;
+    }
+  }
+
 
   /// 获取关注刷新并发数。
   /// 0 = 自动，自动最多 4；手动 1-8 直接生效。
@@ -454,6 +682,63 @@ class FollowService extends GetxService {
         attemptedKuaishouSession =
             (site.liveSite as KuaishouSite).activeAccountSessionKey;
       }
+      if (item.siteId == Constant.kXiaohongshu) {
+        final requestedRoomId = item.roomId;
+        final requestId = beginXiaohongshuIdentityRequest(
+          roomId: requestedRoomId,
+          hostId: item.xiaohongshuHostId,
+        );
+        final detail = await (site.liveSite as XiaohongshuSite).getRoomDetail(
+          roomId: requestedRoomId,
+          hostId: item.xiaohongshuHostId,
+        );
+        if (generation != null && generation != _updateGeneration) {
+          return const _FollowRefreshItemResult(
+            _FollowRefreshItemOutcome.deferred,
+          );
+        }
+        final accepted = await _reconcileXiaohongshuFollowIdentity(
+          item,
+          detail: detail,
+          generation: generation,
+          requestId: requestId,
+          requestedRoomId: requestedRoomId,
+          syncStatus: true,
+        );
+        if (!accepted ||
+            !_isCurrentXiaohongshuIdentityRequest(
+              requestId: requestId,
+              roomId: requestedRoomId,
+              hostId: item.xiaohongshuHostId,
+            ) ||
+            (generation != null && generation != _updateGeneration)) {
+          return const _FollowRefreshItemResult(
+            _FollowRefreshItemOutcome.deferred,
+          );
+        }
+        final nextStatus = followStatusForLiveState(detail.resolvedLiveStatus);
+        if (nextStatus == null) {
+          return const _FollowRefreshItemResult(
+            _FollowRefreshItemOutcome.deferred,
+          );
+        }
+        final isLiving = nextStatus == 2;
+        if (!isLiving) {
+          _liveNotifySentIds.remove(item.id);
+        }
+        if (item.isSpecialFollow &&
+            notifyReady &&
+            previousStatus != 2 &&
+            isLiving &&
+            !_liveNotifySentIds.contains(item.id)) {
+          _liveNotifySentIds.add(item.id);
+          unawaited(LiveNotificationService.showLiveStart(item));
+        }
+        _liveNotifyReadyIds.add(item.id);
+        return const _FollowRefreshItemResult(
+          _FollowRefreshItemOutcome.success,
+        );
+      }
       // Status is the latency-sensitive path. Metadata is refreshed in a
       // separate bounded stage after every visible status has been updated.
       final liveState = item.siteId == Constant.kKuaishou
@@ -598,7 +883,7 @@ class FollowService extends GetxService {
       item.id = newId;
       item.roomId = resolvedRoomId;
       await DBService.instance.addFollow(item);
-      await _migrateFollowTagReferences(oldId, newId);
+      await _migrateFollowTagReferences({oldId}, newId);
     }
     applyFollowPreviewDetail(item, resolvedDetail);
     item.liveStatus.value = resolvedDetail.status ? 2 : 1;
@@ -610,10 +895,293 @@ class FollowService extends GetxService {
     await DBService.instance.addFollow(item);
   }
 
+  Future<bool> _reconcileXiaohongshuFollowIdentity(
+    FollowUser item, {
+    LiveRoomDetail? detail,
+    int? generation,
+    int? requestId,
+    String? requestedRoomId,
+    bool Function()? isStillCurrent,
+    bool syncStatus = false,
+  }) =>
+      _serializeXiaohongshuIdentity(
+          () => _reconcileXiaohongshuFollowIdentityNow(
+                item,
+                detail: detail,
+                generation: generation,
+                requestId: requestId,
+                requestedRoomId: requestedRoomId,
+                isStillCurrent: isStillCurrent,
+                syncStatus: syncStatus,
+              ));
+
+  FollowUser _copyXiaohongshuFollow(
+    FollowUser source, {
+    required String id,
+    required String roomId,
+    String? hostId,
+  }) {
+    final copy = FollowUser(
+      id: id,
+      roomId: roomId,
+      siteId: Constant.kXiaohongshu,
+      userName: source.userName,
+      face: source.face,
+      addTime: source.addTime,
+      tag: source.tag,
+      isSpecialFollow: source.isSpecialFollow,
+      roomTitle: source.roomTitle,
+      roomCover: source.roomCover,
+      previewUpdatedAt: source.previewUpdatedAt,
+      xiaohongshuHostId: hostId,
+    );
+    copy.liveStatus.value = source.liveStatus.value;
+    copy.liveCheckState.value = source.liveCheckState.value;
+    copy.liveStartTime = source.liveStartTime;
+    return copy;
+  }
+
+  void _copyXiaohongshuFollowState(FollowUser from, FollowUser to) {
+    to
+      ..id = from.id
+      ..roomId = from.roomId
+      ..siteId = from.siteId
+      ..userName = from.userName
+      ..face = from.face
+      ..addTime = from.addTime
+      ..tag = from.tag
+      ..isSpecialFollow = from.isSpecialFollow
+      ..roomTitle = from.roomTitle
+      ..roomCover = from.roomCover
+      ..previewUpdatedAt = from.previewUpdatedAt
+      ..xiaohongshuHostId = from.xiaohongshuHostId
+      ..liveStartTime = from.liveStartTime;
+    to.liveStatus.value = from.liveStatus.value;
+    to.liveCheckState.value = from.liveCheckState.value;
+  }
+
+  void _applyXiaohongshuFollowStatus(FollowUser item, LiveRoomDetail detail) {
+    final status = followStatusForLiveState(detail.resolvedLiveStatus);
+    if (status == null) {
+      item.liveCheckState.value = FollowLiveCheckState.unknown;
+      return;
+    }
+    item.liveStatus.value = status;
+    item.liveCheckState.value = FollowLiveCheckState.fresh;
+    item.liveStartTime = status == 2 ? detail.showTime : null;
+  }
+
+  Future<bool> _reconcileXiaohongshuFollowIdentityNow(
+    FollowUser item, {
+    LiveRoomDetail? detail,
+    int? generation,
+    int? requestId,
+    String? requestedRoomId,
+    bool Function()? isStillCurrent,
+    bool syncStatus = false,
+  }) async {
+    bool isCurrent(String roomId, String? hostId) =>
+        (generation == null || generation == _updateGeneration) &&
+        (isStillCurrent == null || isStillCurrent()) &&
+        _isCurrentXiaohongshuIdentityRequest(
+          requestId: requestId,
+          roomId: roomId,
+          hostId: hostId,
+        );
+
+    final snapshot = detail?.data;
+    final resolvedHostId = snapshot is XiaohongshuRoomSnapshot
+        ? normalizeXiaohongshuHostId(snapshot.hostId)
+        : null;
+    final storedHostId = normalizeXiaohongshuHostId(item.xiaohongshuHostId);
+    if (resolvedHostId != null &&
+        storedHostId != null &&
+        resolvedHostId != storedHostId) {
+      return false;
+    }
+    final hostId = resolvedHostId ?? storedHostId;
+    final sourceRoomId = requestedRoomId?.trim().isNotEmpty == true
+        ? requestedRoomId!.trim()
+        : item.roomId;
+    if (!isCurrent(sourceRoomId, hostId)) return false;
+    if (detail != null && !DBService.instance.followBox.containsKey(item.id)) {
+      final current = DBService.instance.findXiaohongshuFollow(
+        roomId: sourceRoomId,
+        hostId: hostId,
+      );
+      if (current == null) return false;
+      _copyXiaohongshuFollowState(current, item);
+    }
+    final detailRoomId = detail?.roomId.trim() ?? '';
+    final canMigrateRoomId = detail == null ||
+        (detail.resolvedLiveStatus == LiveStatusState.live &&
+            resolvedHostId != null);
+    if (detail != null && !canMigrateRoomId) {
+      final updated = _copyXiaohongshuFollow(
+        item,
+        id: item.id,
+        roomId: item.roomId,
+        hostId: hostId,
+      );
+      if (syncStatus) _applyXiaohongshuFollowStatus(updated, detail);
+      if (!isCurrent(sourceRoomId, hostId)) return false;
+      await DBService.instance.followBox.put(updated.id, updated);
+      _copyXiaohongshuFollowState(updated, item);
+      if (hostId != null && requestId != null) {
+        final key = _xiaohongshuHostKey(hostId);
+        _committedXiaohongshuIdentityRequest[key] = requestId;
+      }
+      return true;
+    }
+    final resolvedRoomId = detailRoomId.isNotEmpty && canMigrateRoomId
+        ? detailRoomId
+        : item.roomId;
+    final resolvedId = '${Constant.kXiaohongshu}_$resolvedRoomId';
+    final destination = DBService.instance.followBox.get(resolvedId);
+    final destinationHostId =
+        normalizeXiaohongshuHostId(destination?.xiaohongshuHostId);
+    if (hostId != null &&
+        destinationHostId != null &&
+        destinationHostId != hostId) {
+      return false;
+    }
+    final existing = DBService.instance.followBox.values.where((candidate) {
+      if (candidate.siteId != Constant.kXiaohongshu) return false;
+      if (candidate.id == item.id || candidate.id == resolvedId) return true;
+      return hostId != null &&
+          normalizeXiaohongshuHostId(candidate.xiaohongshuHostId) == hostId;
+    }).toList(growable: false);
+    final merged = <FollowUser>{item, ...existing};
+    final oldIds = merged.map((candidate) => candidate.id).toSet();
+
+    final earliestAddTime = merged
+        .map((candidate) => candidate.addTime)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final isSpecialFollow =
+        merged.any((candidate) => candidate.isSpecialFollow);
+    final customTag =
+        merged.map((candidate) => candidate.tag.trim()).firstWhere(
+              (tag) => tag.isNotEmpty && tag != '全部',
+              orElse: () => '全部',
+            );
+    final previousStatuses = merged
+        .map((candidate) => candidate.liveStatus.value)
+        .where((status) => status != 0)
+        .toList(growable: false);
+
+    final updated = _copyXiaohongshuFollow(
+      item,
+      id: resolvedId,
+      roomId: resolvedRoomId,
+      hostId: hostId,
+    );
+
+    final previews = merged.toList()
+      ..sort((a, b) => (a.previewUpdatedAt ??
+              DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(
+              b.previewUpdatedAt ?? DateTime.fromMillisecondsSinceEpoch(0)));
+    for (final preview in previews) {
+      if (preview.userName.trim().isNotEmpty) {
+        updated.userName = preview.userName;
+      }
+      if (preview.face.trim().isNotEmpty) updated.face = preview.face;
+      if (preview.roomTitle.trim().isNotEmpty) {
+        updated.roomTitle = preview.roomTitle;
+      }
+      if (preview.roomCover.trim().isNotEmpty) {
+        updated.roomCover = preview.roomCover;
+      }
+      if (preview.previewUpdatedAt != null) {
+        updated.previewUpdatedAt = preview.previewUpdatedAt;
+      }
+    }
+    if (updated.liveStatus.value == 0 && previousStatuses.isNotEmpty) {
+      updated.liveStatus.value = previousStatuses.last;
+    }
+    updated
+      ..addTime = earliestAddTime
+      ..isSpecialFollow = isSpecialFollow
+      ..tag = updated.tag.trim().isNotEmpty && updated.tag != '全部'
+          ? updated.tag
+          : customTag;
+    if (detail != null) {
+      applyFollowPreviewDetail(updated, detail);
+      if (syncStatus) _applyXiaohongshuFollowStatus(updated, detail);
+    }
+
+    if (!isCurrent(sourceRoomId, hostId)) return false;
+    await DBService.instance.followBox.put(updated.id, updated);
+    await _migrateFollowTagReferences(oldIds, updated.id);
+    final obsoleteIds = oldIds.where((id) => id != updated.id).toSet();
+    if (obsoleteIds.isNotEmpty) {
+      await DBService.instance.followBox.deleteAll(obsoleteIds);
+    }
+    for (final oldId in oldIds) {
+      if (oldId == updated.id) continue;
+      if (_liveNotifyReadyIds.remove(oldId)) {
+        _liveNotifyReadyIds.add(updated.id);
+      }
+      if (_liveNotifySentIds.remove(oldId)) {
+        _liveNotifySentIds.add(updated.id);
+      }
+    }
+    final wasVisible =
+        followList.any((candidate) => oldIds.contains(candidate.id));
+    followList.removeWhere((candidate) => oldIds.contains(candidate.id));
+    if (wasVisible) followList.add(updated);
+    _copyXiaohongshuFollowState(updated, item);
+    if (hostId != null && requestId != null) {
+      _committedXiaohongshuIdentityRequest[_xiaohongshuHostKey(hostId)] =
+          requestId;
+    }
+    return true;
+  }
+
   Future<void> syncFollowStatusFromRoomDetail(
     LiveRoomDetail detail, {
     required String siteId,
+    String? requestedRoomId,
+    int? xiaohongshuRequestId,
+    bool Function()? isStillCurrent,
   }) async {
+    if (siteId == Constant.kXiaohongshu) {
+      if (isStillCurrent != null && !isStillCurrent()) return;
+      final snapshot = detail.data;
+      final hostId = snapshot is XiaohongshuRoomSnapshot
+          ? normalizeXiaohongshuHostId(snapshot.hostId)
+          : null;
+      final item = DBService.instance.findXiaohongshuFollow(
+            roomId: requestedRoomId ?? detail.roomId,
+            hostId: hostId,
+          ) ??
+          DBService.instance.findXiaohongshuFollow(
+            roomId: detail.roomId,
+            hostId: hostId,
+          );
+      if (item == null) return;
+      final accepted = await _reconcileXiaohongshuFollowIdentity(
+        item,
+        detail: detail,
+        requestId: xiaohongshuRequestId,
+        requestedRoomId: requestedRoomId,
+        isStillCurrent: isStillCurrent,
+        syncStatus: true,
+      );
+      if (!accepted) return;
+      if (isStillCurrent != null && !isStillCurrent()) return;
+      if (!_isCurrentXiaohongshuIdentityRequest(
+        requestId: xiaohongshuRequestId,
+        roomId: requestedRoomId ?? detail.roomId,
+        hostId: item.xiaohongshuHostId,
+      )) {
+        return;
+      }
+      if (item.liveStatus.value != 2) {
+        _liveNotifySentIds.remove(item.id);
+      }
+      return;
+    }
     final followId = '${siteId}_${detail.roomId}';
     if (!DBService.instance.getFollowExist(followId)) {
       return;
@@ -625,15 +1193,6 @@ class FollowService extends GetxService {
 
     item.liveStatus.value = detail.status ? 2 : 1;
     item.liveCheckState.value = FollowLiveCheckState.fresh;
-    if (siteId == Constant.kXiaohongshu &&
-        detail.data is XiaohongshuRoomSnapshot) {
-      final hostId = normalizeXiaohongshuHostId(
-        (detail.data as XiaohongshuRoomSnapshot).hostId,
-      );
-      if (hostId != null) {
-        item.xiaohongshuHostId = hostId;
-      }
-    }
     if (!detail.status) {
       item.liveStartTime = null;
       _liveNotifySentIds.remove(item.id);
@@ -643,91 +1202,25 @@ class FollowService extends GetxService {
     await DBService.instance.addFollow(item);
   }
 
-  /// Moves a verified Xiaohongshu host identity to the room currently
-  /// reported by the platform. The caller must only invoke this after the
-  /// platform has confirmed both the host identity and live state.
-  Future<void> migrateXiaohongshuRoomIdentity({
-    required String oldRoomId,
-    required String newRoomId,
-    required String hostId,
-  }) async {
-    final normalizedHostId = normalizeXiaohongshuHostId(hostId);
-    if (normalizedHostId == null || oldRoomId == newRoomId) {
+  Future<void> _migrateFollowTagReferences(
+    Set<String> oldIds,
+    String newId,
+  ) async {
+    if (oldIds.isEmpty || oldIds.every((id) => id == newId)) {
       return;
     }
-    final oldKey = '${Constant.kXiaohongshu}_$oldRoomId';
-    final newKey = '${Constant.kXiaohongshu}_$newRoomId';
-
-    final oldFollow = DBService.instance.getFollowExist(oldKey)
-        ? DBService.instance.followBox.get(oldKey)
-        : null;
-    final newFollow = DBService.instance.getFollowExist(newKey)
-        ? DBService.instance.followBox.get(newKey)
-        : null;
-    if (oldFollow != null) {
-      final target = newFollow ?? oldFollow;
-      target.id = newKey;
-      target.roomId = newRoomId;
-      target.xiaohongshuHostId = normalizedHostId;
-      if (newFollow != null) {
-        target.userName = oldFollow.userName.isNotEmpty
-            ? oldFollow.userName
-            : target.userName;
-        target.face = oldFollow.face.isNotEmpty ? oldFollow.face : target.face;
-        target.roomTitle = oldFollow.roomTitle.isNotEmpty
-            ? oldFollow.roomTitle
-            : target.roomTitle;
-        target.roomCover = oldFollow.roomCover.isNotEmpty
-            ? oldFollow.roomCover
-            : target.roomCover;
-        target.isSpecialFollow =
-            target.isSpecialFollow || oldFollow.isSpecialFollow;
-        if (target.tag == '全部' && oldFollow.tag != '全部') {
-          target.tag = oldFollow.tag;
-        }
-      }
-      await DBService.instance.addFollow(target);
-      await DBService.instance.deleteFollow(oldKey);
-      await _migrateFollowTagReferences(oldKey, newKey);
-    } else if (newFollow != null &&
-        normalizeXiaohongshuHostId(newFollow.xiaohongshuHostId) == null) {
-      newFollow.xiaohongshuHostId = normalizedHostId;
-      await DBService.instance.addFollow(newFollow);
-    }
-
-    final oldHistory = DBService.instance.getHistory(oldKey);
-    final newHistory = DBService.instance.getHistory(newKey);
-    if (oldHistory != null) {
-      final target = newHistory ?? oldHistory;
-      target.id = newKey;
-      target.roomId = newRoomId;
-      target.xiaohongshuHostId = normalizedHostId;
-      if (newHistory != null && oldHistory.updateTime.isAfter(target.updateTime)) {
-        target.updateTime = oldHistory.updateTime;
-      }
-      await DBService.instance.addOrUpdateHistory(target);
-      await DBService.instance.historyBox.delete(oldKey);
-    } else if (newHistory != null &&
-        normalizeXiaohongshuHostId(newHistory.xiaohongshuHostId) == null) {
-      newHistory.xiaohongshuHostId = normalizedHostId;
-      await DBService.instance.addOrUpdateHistory(newHistory);
-    }
-  }
-
-  Future<void> _migrateFollowTagReferences(String oldId, String newId) async {
-    if (oldId == newId) {
-      return;
-    }
-    final tags = DBService.instance.getFollowTagList();
-    for (final tag in tags) {
-      final index = tag.userId.indexOf(oldId);
-      if (index < 0) {
-        continue;
-      }
-      tag.userId[index] = newId;
-      final deduplicated = <String>{};
-      tag.userId.removeWhere((id) => !deduplicated.add(id));
+    for (final tag in DBService.instance.getFollowTagList()) {
+      if (!tag.userId.any(oldIds.contains)) continue;
+      final members = <String>{
+        for (final id in tag.userId) oldIds.contains(id) ? newId : id,
+      };
+      tag.userId
+        ..clear()
+        ..addAll(members);
       await DBService.instance.updateFollowTag(tag);
+      final inMemoryIndex =
+          followTagList.indexWhere((entry) => entry.id == tag.id);
+      if (inMemoryIndex >= 0) followTagList[inMemoryIndex] = tag;
     }
   }
 
@@ -914,7 +1407,10 @@ class FollowService extends GetxService {
   List<FollowUser> _buildManualDetailTargets(List<FollowUser> items) {
     final candidates = _distinctFollowUsers(
       items.where(
-        (item) => item.siteId == Constant.kDouyin || item.liveStatus.value == 2,
+        (item) =>
+            item.siteId == Constant.kDouyin ||
+            (item.siteId != Constant.kXiaohongshu &&
+                item.liveStatus.value == 2),
       ),
     );
     return _orderRefreshBucketBySite(candidates);
@@ -1037,51 +1533,6 @@ class FollowService extends GetxService {
       );
     }
 
-    Future<bool> reconcileXiaohongshuIdentity(
-      FollowUser item,
-      LiveRoomDetail detail,
-    ) async {
-      if (item.siteId != Constant.kXiaohongshu ||
-          detail.roomId == item.roomId ||
-          detail.resolvedLiveStatus != LiveStatusState.live ||
-          detail.data is! XiaohongshuRoomSnapshot) {
-        return false;
-      }
-      final snapshot = detail.data as XiaohongshuRoomSnapshot;
-      final hostId = normalizeXiaohongshuHostId(snapshot.hostId);
-      if (hostId == null ||
-          (item.xiaohongshuHostId != null &&
-              normalizeXiaohongshuHostId(item.xiaohongshuHostId) != hostId)) {
-        return false;
-      }
-      if (generation != _updateGeneration) {
-        return false;
-      }
-      await migrateXiaohongshuRoomIdentity(
-        oldRoomId: item.roomId,
-        newRoomId: detail.roomId,
-        hostId: hostId,
-      );
-      if (generation != _updateGeneration) {
-        return false;
-      }
-      final migrated = DBService.instance.followBox.get(
-        '${item.siteId}_${detail.roomId}',
-      );
-      item.id = '${item.siteId}_${detail.roomId}';
-      item.roomId = detail.roomId;
-      item.xiaohongshuHostId = hostId;
-      if (migrated != null && !identical(migrated, item)) {
-        item.userName = migrated.userName;
-        item.face = migrated.face;
-        item.roomTitle = migrated.roomTitle;
-        item.roomCover = migrated.roomCover;
-        item.tag = migrated.tag;
-        item.isSpecialFollow = migrated.isSpecialFollow;
-      }
-      return true;
-    }
-
     Future<void> worker(
       Queue<FollowUser> queue, {
       required bool isDouyinQueue,
@@ -1093,21 +1544,34 @@ class FollowService extends GetxService {
         final item = queue.removeFirst();
         try {
           final site = Sites.allSites[item.siteId]!;
-          final detail = site.liveSite is XiaohongshuSite
-              ? await (site.liveSite as XiaohongshuSite).getRoomDetail(
-                  roomId: item.roomId,
+          // Kuaishou follow-refresh detail requests are status-intent
+          // traffic: mark the source (same scope as _updateLiveStatus) so
+          // the site can skip play-URL work and use the status cache.
+          // Other sites keep the original behavior.
+          final requestedRoomId = item.roomId;
+          final xiaohongshuRequestId = item.siteId == Constant.kXiaohongshu
+              ? beginXiaohongshuIdentityRequest(
+                  roomId: requestedRoomId,
                   hostId: item.xiaohongshuHostId,
                 )
-              : await site.liveSite.getRoomDetail(roomId: item.roomId);
+              : null;
+          final detail = item.siteId == Constant.kKuaishou
+              ? await KuaishouRequestTrace.run(
+                  KuaishouRequestSource.followStatus,
+                  () => site.liveSite.getRoomDetail(roomId: item.roomId),
+                  scopeId: 'kuaishou:follow-refresh',
+                  forceNetwork: true,
+                )
+              : item.siteId == Constant.kXiaohongshu
+                  ? await (site.liveSite as XiaohongshuSite).getRoomDetail(
+                      roomId: requestedRoomId,
+                      hostId: item.xiaohongshuHostId,
+                    )
+                  : await site.liveSite.getRoomDetail(roomId: requestedRoomId);
           if (generation != _updateGeneration) {
             return;
           }
-          if (await reconcileXiaohongshuIdentity(item, detail)) {
-            applyFollowPreviewDetail(item, detail);
-            item.liveStatus.value = 2;
-            item.liveCheckState.value = FollowLiveCheckState.fresh;
-            item.liveStartTime = detail.showTime;
-          } else if (reconcileDouyinIdentity && isDouyinQueue) {
+          if (reconcileDouyinIdentity && isDouyinQueue) {
             await _reconcileDouyinFollowIdentity(
               item,
               site.liveSite,
@@ -1115,6 +1579,17 @@ class FollowService extends GetxService {
               generation: generation,
               detail: detail,
             );
+          } else if (item.siteId == Constant.kXiaohongshu) {
+            final accepted = await _reconcileXiaohongshuFollowIdentity(
+              item,
+              detail: detail,
+              generation: generation,
+              requestId: xiaohongshuRequestId,
+              requestedRoomId: requestedRoomId,
+            );
+            if (!accepted) {
+              continue;
+            }
           } else {
             changed = applyFollowPreviewDetail(item, detail) || changed;
             if (detail.status && item.liveStartTime != detail.showTime) {
@@ -1557,6 +2032,16 @@ class FollowService extends GetxService {
       if (scope.includeAllNormals) {
         if (pendingKeys.isEmpty) {
           await _clearPersistedRefreshTask();
+          if (generation == _updateGeneration &&
+              !resumeTask &&
+              failedCount == 0 &&
+              deferredCount == 0 &&
+              targets.length == followList.length &&
+              targets.map((item) => item.id).toSet().containsAll(
+                    followList.map((item) => item.id),
+                  )) {
+            await _persistStatusSnapshot();
+          }
         } else {
           await _persistRefreshTask(
             scope: scope,
