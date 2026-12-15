@@ -112,6 +112,11 @@ class DouyuAccountService extends GetxService with WidgetsBindingObserver {
     _site.onCookieRefreshed = _persistRefreshedCookie;
   }
 
+  Future<bool> importCookieText(String? input) async {
+    if (input == null || input.trim().isEmpty) return false;
+    return setCookie(input);
+  }
+
   Future<bool> setCookie(String input) async {
     final normalized = DouyuCookieHelper.normalizeInput(input);
     if (input.trim().isNotEmpty && normalized.isEmpty) return false;

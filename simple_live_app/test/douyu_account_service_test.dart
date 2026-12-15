@@ -210,6 +210,17 @@ void main() {
     );
   });
 
+  test('cancelled, empty and invalid imports keep the current account', () async {
+    await account.setCookie('dy_did=device; LTP0=refresh');
+    final previous = account.cookie;
+    for (final input in [null, '   ', 'invalid file']) {
+      expect(await account.importCookieText(input), isFalse);
+      expect(account.cookie, previous);
+    }
+    expect(await account.importCookieText('dy_did=other; LTP0=valid'), isTrue);
+    expect(account.cookie, contains('dy_did=other'));
+  });
+
   test('startup checks proactively with a five minute refresh window',
       () async {
     final cookie =

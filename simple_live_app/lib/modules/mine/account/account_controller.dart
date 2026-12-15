@@ -149,6 +149,24 @@ class AccountController extends GetxController {
               doDouyuCookieConfig();
             },
           ),
+          ListTile(
+            leading: const Icon(Icons.file_open_outlined),
+            title: const Text('从文件导入 Cookie'),
+            onTap: () {
+              Get.back();
+              unawaited(importDouyuCookieFromFile());
+            },
+          ),
+          if (DouyuAccountService.instance.hasCookie.value)
+            ListTile(
+              leading: const Icon(Icons.visibility_outlined),
+              title: const Text('查看当前 Cookie'),
+              subtitle: const Text('可在查看后复制，请勿分享登录信息'),
+              onTap: () {
+                Get.back();
+                showCurrentDouyuCookie();
+              },
+            ),
           if (DouyuAccountService.instance.hasCookie.value)
             ListTile(
               leading: const Icon(Icons.logout),
@@ -175,6 +193,66 @@ class AccountController extends GetxController {
       SmartDialog.showToast(saved ? '已保存斗鱼 Cookie' : '斗鱼 Cookie 格式无效');
     } catch (_) {
       SmartDialog.showToast('保存斗鱼 Cookie 失败，请重试');
+    }
+  }
+
+  void showCurrentDouyuCookie() {
+    final cookie = DouyuAccountService.instance.cookie;
+    if (cookie.isEmpty) {
+      SmartDialog.showToast("当前没有斗鱼 Cookie");
+      return;
+    }
+    Utils.showDialogSafe<dynamic>(
+      context: Get.context!,
+      builder: (_) => AlertDialog(
+        title: const Text("当前斗鱼 Cookie"),
+        content: SingleChildScrollView(child: SelectableText(cookie)),
+        actions: [
+          TextButton(onPressed: () => Get.back(), child: const Text("关闭")),
+          TextButton(
+            onPressed: () {
+              Utils.copyToClipboard(cookie);
+              Get.back();
+            },
+            child: const Text("复制"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> importDouyuCookieFromFile() async {
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        allowMultiple: false,
+        type: FileType.any,
+        withData: true,
+      );
+      if (picked == null || picked.files.isEmpty) return;
+      final file = picked.files.single;
+      if (file.size > 1024 * 1024) {
+        SmartDialog.showToast('请选择不超过 1 MB 的文本文件');
+        return;
+      }
+      final content = file.bytes != null
+          ? utf8.decode(file.bytes!)
+          : file.path != null && file.path!.isNotEmpty
+              ? await File(file.path!).readAsString()
+              : null;
+      if (content == null) {
+        SmartDialog.showToast("无法读取所选文件");
+        return;
+      }
+      if (content.trim().isEmpty) {
+        SmartDialog.showToast("Cookie 文件内容为空");
+        return;
+      }
+      final saved = await DouyuAccountService.instance.importCookieText(content);
+      SmartDialog.showToast(
+        saved ? "已从文件导入斗鱼 Cookie" : "Cookie 文件中没有有效 Cookie",
+      );
+    } catch (_) {
+      SmartDialog.showToast("导入斗鱼 Cookie 失败，请检查文件后重试");
     }
   }
 
