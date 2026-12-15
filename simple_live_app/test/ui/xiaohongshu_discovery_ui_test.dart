@@ -162,6 +162,7 @@ void _registerCategoryViewportTest(Size size, String screenshotName) {
     );
     await tester.pump();
 
+    expect(find.text('小红书直播'), findsNothing);
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('才艺颜值'), findsOneWidget);
     expect(find.text('运动户外'), findsOneWidget);

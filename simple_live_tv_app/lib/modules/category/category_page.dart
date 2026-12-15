@@ -131,13 +131,14 @@ class CategoryPage extends GetView<CategoryController> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Padding(
-                          padding: AppStyle.edgeInsetsV32,
-                          child: Text(
-                            item.name,
-                            style: AppStyle.titleStyleWhite,
+                        if (controller.siteId.value != Constant.kXiaohongshu)
+                          Padding(
+                            padding: AppStyle.edgeInsetsV32,
+                            child: Text(
+                              item.name,
+                              style: AppStyle.titleStyleWhite,
+                            ),
                           ),
-                        ),
                         Obx(
                           () => GridView.count(
                             shrinkWrap: true,

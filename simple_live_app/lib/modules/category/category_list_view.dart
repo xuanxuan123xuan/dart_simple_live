@@ -75,18 +75,19 @@ class CategoryListView extends StatelessWidget {
                       var item = controller.list[i];
                       return Column(
                         children: [
-                          Container(
-                            padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
-                            color: Colors.transparent,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              item.name,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
+                          if (controller.site.id != Constant.kXiaohongshu)
+                            Container(
+                              padding: AppStyle.edgeInsetsV8.copyWith(left: 4),
+                              color: Colors.transparent,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                item.name,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
-                          ),
                           Obx(
                             () => GridView.count(
                               shrinkWrap: true,

@@ -133,6 +133,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Only the platform selector should display the site name.
+    expect(find.text('小红书直播'), findsOneWidget);
     expect(find.text('游戏'), findsOneWidget);
     expect(find.text('生活分享'), findsOneWidget);
     expect(find.text('科技财经'), findsOneWidget);
