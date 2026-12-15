@@ -5445,9 +5445,8 @@ class LiveRoomController extends PlayerController
   ///
   /// 与右侧弹窗版保持同一套语义：
   /// - 「自动」与具体档位互斥，选中态取自 [qualityMenuSelection]；
-  /// - 锁定档位与实际播放档位不一致时（-2），不选中任何档位，
-  ///   并在锁定档位上显示「请求：X · 实际：Y」；
-  /// - 整个列表响应式，切档后实际画质回传时即时刷新。
+  /// - 锁定档位与实际播放档位不一致时（-2），不选中任何档位；
+  /// - 仅「自动」显示副标题。
   void showQualitySheet() {
     Utils.showBottomSheet(
       title: "切换清晰度",
