@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/widgets/huya_rank_switcher.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 void main() {
@@ -13,7 +14,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: SizedBox(
-          width: 300,
+          width: 272,
           height: 440,
           child: DefaultTabController(
             length: 2,
@@ -39,16 +40,24 @@ void main() {
         ),
       ),
     ));
+    expect(find.byType(LiveRoomTabBar), findsOneWidget);
+    expect(find.byIcon(Icons.forum), findsOneWidget);
+    expect(find.byIcon(Icons.people_outline), findsOneWidget);
+    expect(find.byIcon(Icons.star_border), findsOneWidget);
+    expect(find.byIcon(Icons.shield_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.diamond_outlined), findsOneWidget);
     final y = tester.getTopLeft(find.text('互动')).dy;
     await tester.drag(find.byType(ListView), const Offset(0, -240));
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(find.text('互动')).dy, y);
     await tester.tap(find.text('超粉'));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.star), findsOneWidget);
     expect(find.text('superFans 0'), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(-215, 0));
     await tester.pumpAndSettle();
     expect(find.text('guardian 0'), findsOneWidget);
+    expect(find.byIcon(Icons.shield), findsOneWidget);
     await tester.drag(find.byType(ListView), const Offset(215, 0),
         kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
@@ -60,6 +69,7 @@ void main() {
     selected.value = HuyaRankType.vip;
     await tester.pumpAndSettle();
     expect(find.text('vip 0'), findsOneWidget);
+    expect(find.byIcon(Icons.diamond), findsOneWidget);
     expect(changes, hasLength(3));
     expect(tester.takeException(), isNull);
   });

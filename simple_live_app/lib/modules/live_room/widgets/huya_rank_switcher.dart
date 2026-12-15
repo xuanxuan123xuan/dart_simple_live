@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 const huyaRankLabels = {
@@ -62,34 +63,28 @@ class _HuyaRankSwitcherState extends State<HuyaRankSwitcher>
     super.dispose();
   }
 
+  IconData _rankIcon(String key, bool active) {
+    return switch (HuyaRankType.values.byName(key)) {
+      HuyaRankType.interaction => active ? Icons.forum : Icons.forum_outlined,
+      HuyaRankType.fans => active ? Icons.people : Icons.people_outline,
+      HuyaRankType.superFans => active ? Icons.star : Icons.star_border,
+      HuyaRankType.guardian => active ? Icons.shield : Icons.shield_outlined,
+      HuyaRankType.vip => active ? Icons.diamond : Icons.diamond_outlined,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Material(
-          color: Colors.transparent,
-          child: TabBar(
-            controller: _tabs,
-            labelPadding: EdgeInsets.zero,
-            labelColor: colors.onSurface,
-            unselectedLabelColor: colors.onSurfaceVariant,
-            labelStyle:
-                const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            unselectedLabelStyle:
-                const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
-            dividerColor: colors.outlineVariant.withAlpha(95),
-            indicatorSize: TabBarIndicatorSize.label,
-            indicator: UnderlineTabIndicator(
-              borderSide: BorderSide(width: 3, color: colors.primary),
-              borderRadius: BorderRadius.circular(2),
-              insets: const EdgeInsets.symmetric(horizontal: 4),
-            ),
-            tabs: [
-              for (final type in HuyaRankType.values)
-                Tab(height: 42, text: huyaRankLabels[type]),
-            ],
-          ),
+        LiveRoomTabBar(
+          controller: _tabs,
+          labels: [
+            for (final type in HuyaRankType.values) huyaRankLabels[type]!
+          ],
+          keys: [for (final type in HuyaRankType.values) type.name],
+          onTabSelected: _tabs.animateTo,
+          iconBuilder: _rankIcon,
         ),
         Expanded(
           child: ScrollConfiguration(
