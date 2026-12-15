@@ -1516,7 +1516,7 @@ void main() {
   });
 
   group('KuaishouSite 弹幕冷却注入', () {
-    test('凭证恢复等待冷却和探针成功', () async {
+    test('冷却结束后弹幕凭证可独占探针，失败后释放', () async {
       var now = DateTime(2026);
       final coordinator = KuaishouRequestCoordinator(nowProvider: () => now);
       final site = KuaishouSite(coordinator: coordinator);
@@ -1532,9 +1532,21 @@ void main() {
       expect(check(), isTrue, reason: '协调器冷却时凭证重试应感知并暂停');
       now = now.add(const Duration(minutes: 5));
       expect(coordinator.inCooldown, isFalse);
-      expect(check(), isTrue, reason: '探针成功前，凭证请求仍暂停');
+      expect(check(), isFalse);
+      final probe = Completer<bool>();
+      final pending = coordinator.schedule(
+        priority: KuaishouRequestPriority.danmakuCredential,
+        key: 'credential-probe',
+        task: () => probe.future,
+      );
+      expect(check(), isTrue, reason: '探针执行中禁止重复重试');
+      final failure = expectLater(pending, throwsStateError);
+      await Future<void>.delayed(Duration.zero);
+      probe.completeError(StateError('probe failed'));
+      await failure;
+      expect(check(), isFalse, reason: '失败归还探针名额');
       await coordinator.schedule(
-        priority: KuaishouRequestPriority.userEnter,
+        priority: KuaishouRequestPriority.danmakuCredential,
         key: 'probe',
         task: () async => true,
       );

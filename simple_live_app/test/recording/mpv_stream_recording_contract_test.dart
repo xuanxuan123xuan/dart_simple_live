@@ -38,7 +38,8 @@ void main() {
       'ohos/entry/src/main/ets/plugins/OhosMpvPlugin.ets',
     ).readAsStringSync();
 
-    expect(plugin, contains('mpvNapi.probeStreamRecord()'));
+    expect(plugin, contains('recording && player !== this.mainPlayer'));
+    expect(plugin, contains('mpvNapi.probeStreamRecord(this.playerId)'));
     expect(
       File('ohos/entry/src/main/cpp/mpv_napi.cpp').readAsStringSync(),
       contains('mpv_get_property('),
@@ -51,11 +52,11 @@ void main() {
     expect(plugin, contains("'recordingTimeline': false"));
     expect(
       plugin,
-      contains('setStreamRecord(recordingPath, recordingGeneration)'),
+      contains('setStreamRecord(this.playerId, recordingPath, recordingGeneration)'),
     );
     expect(
       plugin,
-      contains("setStreamRecord('', call.argument('generation') as number)"),
+      contains("setStreamRecord(this.playerId, '', call.argument('generation') as number)"),
     );
   });
 
