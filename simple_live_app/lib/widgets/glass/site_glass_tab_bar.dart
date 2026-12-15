@@ -28,7 +28,7 @@ class SiteGlassTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final compact = _iconOnlyFor(context);
     return AnimatedBuilder(
-      animation: controller,
+      animation: Listenable.merge([controller, controller.animation]),
       builder: (context, _) {
         if (!Get.isRegistered<AppSettingsController>()) {
           return _buildFallback(context, iconOnly: compact);
@@ -151,69 +151,81 @@ class SiteGlassTabBar extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: SizedBox(
                 height: iconOnly ? 56 : 48,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    for (var i = 0; i < Sites.supportSites.length; i++)
-                      SizedBox(
-                        width: tabWidth,
-                        height: double.infinity,
-                        child: Semantics(
-                          button: true,
-                          selected: controller.index == i,
-                          label: Sites.supportSites[i].name,
-                          child: InkWell(
-                            onTap: () => controller.animateTo(i),
+                    PositionedDirectional(
+                      start: tabWidth *
+                          (controller.animation?.value ??
+                              controller.index.toDouble()),
+                      top: 0,
+                      bottom: 0,
+                      width: tabWidth,
+                      child: IgnorePointer(
+                        child: Container(
+                          key: const ValueKey('site-tab-indicator'),
+                          margin: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
                             borderRadius:
                                 BorderRadius.circular(iconOnly ? 26 : 20),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              margin: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(
-                                  iconOnly ? 26 : 20,
-                                ),
-                                border: Border.all(
-                                  color: controller.index == i
-                                      ? colors.primary
-                                      : Colors.transparent,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Image.asset(
-                                    Sites.supportSites[i].logo,
-                                    width: 21,
-                                    height: 21,
-                                  ),
-                                  if (!iconOnly) ...[
-                                    const SizedBox(width: 6),
-                                    Flexible(
-                                      child: Text(
-                                        Sites.supportSites[i].name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: controller.index == i
-                                              ? colors.primary
-                                              : colors.onSurfaceVariant,
-                                          fontWeight: controller.index == i
-                                              ? FontWeight.w600
-                                              : FontWeight.w500,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                            border:
+                                Border.all(color: colors.primary, width: 1.5),
                           ),
                         ),
                       ),
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < Sites.supportSites.length; i++)
+                          SizedBox(
+                            width: tabWidth,
+                            height: double.infinity,
+                            child: Semantics(
+                              button: true,
+                              selected: controller.index == i,
+                              label: Sites.supportSites[i].name,
+                              child: InkWell(
+                                onTap: () => controller.animateTo(i),
+                                borderRadius:
+                                    BorderRadius.circular(iconOnly ? 26 : 20),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(4),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Image.asset(
+                                        Sites.supportSites[i].logo,
+                                        width: 21,
+                                        height: 21,
+                                      ),
+                                      if (!iconOnly) ...[
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            Sites.supportSites[i].name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: controller.index == i
+                                                  ? colors.primary
+                                                  : colors.onSurfaceVariant,
+                                              fontWeight: controller.index == i
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w500,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),

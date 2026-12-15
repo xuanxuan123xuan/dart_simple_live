@@ -55,6 +55,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('indicator follows fractional swipe progress', (tester) async {
+    await pumpBar(tester, width: 390, iconOnly: true);
+    final tab = tester.widget<SiteGlassTabBar>(find.byType(SiteGlassTabBar));
+    final marker = find.byKey(const ValueKey('site-tab-indicator'));
+    final start = tester.getTopLeft(marker).dx;
+    tab.controller.offset = 0.5;
+    await tester.pump();
+    expect(tester.getTopLeft(marker).dx, closeTo(start + 28, 0.01));
+    expect(tab.controller.index, 0);
+  });
+
   testWidgets('compact icon mode keeps equal slots and semantic names',
       (tester) async {
     await pumpBar(tester, width: 390, iconOnly: true);

@@ -57,6 +57,18 @@ void main() {
     }
   });
 
+  testWidgets('ticks only the visible page and preserves elements', (tester) async {
+    await pumpAtWidth(tester, 390);
+    final first = tester.element(find.text('page-0', skipOffstage: false));
+    final second = tester.element(find.text('page-1', skipOffstage: false));
+    expect(TickerMode.of(first), isTrue);
+    expect(TickerMode.of(second), isFalse);
+    Get.find<IndexedController>().index.value = 1;
+    await tester.pump();
+    expect(TickerMode.of(first), isFalse);
+    expect(TickerMode.of(second), isTrue);
+  });
+
   testWidgets('keeps the bottom navigation centered and capped on wide windows',
       (tester) async {
     await pumpAtWidth(tester, 1200);
@@ -75,7 +87,8 @@ void main() {
     final background = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('root-page-background')),
     );
-    expect(background.color, Colors.white);
+    final context = tester.element(find.byType(IndexedStack));
+    expect(background.color, Theme.of(context).scaffoldBackgroundColor);
     expect(tester.getTopLeft(find.byType(IndexedStack)).dy, 0);
   });
 }
