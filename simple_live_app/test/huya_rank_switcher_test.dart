@@ -1,7 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:simple_live_app/modules/live_room/widgets/huya_rank_switcher.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -21,7 +21,8 @@ void main() {
             child: TabBarView(children: [
               ValueListenableBuilder(
                 valueListenable: selected,
-                builder: (context, type, _) => HuyaRankSwitcher(
+                builder: (context, type, _) => LiveRankSwitcher(
+                  tabs: huyaRankTabs,
                   selected: type,
                   onSelected: (value) {
                     changes.add(value);

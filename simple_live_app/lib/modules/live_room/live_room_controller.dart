@@ -709,11 +709,7 @@ class LiveRoomController extends PlayerController
         Constant.kHuya,
       }.contains(site.id);
 
-  String get contributionRankTitle => switch (site.id) {
-        Constant.kDouyu => "亲密榜",
-        Constant.kHuya => "排行榜",
-        _ => "贡献榜",
-      };
+  String get contributionRankTitle => "排行榜";
 
   bool get supportsDouyinDualScreenLayout => site.id == Constant.kDouyin;
 
@@ -5714,7 +5710,7 @@ class LiveRoomController extends PlayerController
     }
     if (key == "contribution_rank") {
       if (!supportsContributionRank) {
-        return "当前平台暂无贡献榜";
+        return "当前平台暂无排行榜";
       }
       return "打开当前直播间$contributionRankTitle";
     }
