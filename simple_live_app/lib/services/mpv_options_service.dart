@@ -266,7 +266,11 @@ class MpvOptionsService {
       //  iOS 的 libmpv 不接受，传入会导致 VideoController 初始化失败黑屏。）
       return VideoControllerConfiguration(
         hwdec: _desktopVideoControllerHwdec(effectiveOptions),
-        enableHardwareAcceleration: settings.hardwareDecode.value,
+        enableHardwareAcceleration: shouldEnableHardwareVideoOutput(
+          hardwareDecode: settings.hardwareDecode.value,
+          renderingAcceleration: settings.renderingAcceleration.value,
+          platform: currentPlatform(),
+        ),
       );
     }
     final config = androidVideoControllerConfiguration(
@@ -440,6 +444,18 @@ class MpvOptionsService {
       return null;
     }
     return options.options["hwdec"];
+  }
+
+  /// Windows can decode with a copy-back hwdec while keeping video output on
+  /// the CPU. The native VideoOutput must receive the same rendering decision,
+  /// otherwise it still creates an ANGLE surface when rendering acceleration
+  /// is disabled.
+  static bool shouldEnableHardwareVideoOutput({
+    required bool hardwareDecode,
+    required bool renderingAcceleration,
+    required String platform,
+  }) {
+    return hardwareDecode && (platform != "windows" || renderingAcceleration);
   }
 
   static String? resolveAndroidVideoControllerHwdec(

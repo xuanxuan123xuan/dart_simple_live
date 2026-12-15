@@ -185,4 +185,29 @@ void main() {
       );
     });
   });
+
+  group('MpvOptionsService.shouldEnableHardwareVideoOutput', () {
+    test('disables the Windows ANGLE output when rendering acceleration is off',
+        () {
+      expect(
+        MpvOptionsService.shouldEnableHardwareVideoOutput(
+          hardwareDecode: true,
+          renderingAcceleration: false,
+          platform: 'windows',
+        ),
+        isFalse,
+      );
+    });
+
+    test('keeps hardware output enabled for normal Windows playback', () {
+      expect(
+        MpvOptionsService.shouldEnableHardwareVideoOutput(
+          hardwareDecode: true,
+          renderingAcceleration: true,
+          platform: 'windows',
+        ),
+        isTrue,
+      );
+    });
+  });
 }
