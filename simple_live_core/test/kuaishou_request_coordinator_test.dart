@@ -429,6 +429,34 @@ void main() {
       );
     });
 
+    test('原房间弹幕冷却后只放行一个恢复请求', () async {
+      var now = DateTime(2026);
+      final coordinator = KuaishouRequestCoordinator(
+        nowProvider: () => now,
+        minInterval: Duration.zero,
+        maxJitter: Duration.zero,
+      );
+      coordinator.beginCooldown(const Duration(minutes: 1));
+      expect(coordinator.isCredentialRecoveryPaused, isTrue);
+      now = now.add(const Duration(minutes: 2));
+      expect(coordinator.isCredentialRecoveryPaused, isFalse);
+      final gate = Completer<void>();
+      final first = coordinator.schedule(
+        priority: KuaishouRequestPriority.danmakuCredential,
+        key: 'first',
+        task: () => gate.future,
+      );
+      expect(coordinator.isCredentialRecoveryPaused, isTrue);
+      await expectLater(coordinator.schedule(
+        priority: KuaishouRequestPriority.danmakuCredential,
+        key: 'other',
+        task: () async => fail('unexpected second probe'),
+      ), throwsA(isA<KuaishouCooldownError>()));
+      gate.complete();
+      await first;
+      expect(coordinator.isCredentialRecoveryPaused, isFalse);
+    });
+
     test('探针失败后归还名额，下一次请求仍可重新探测', () async {
       var now = DateTime(2026, 1, 1);
       final coordinator = KuaishouRequestCoordinator(

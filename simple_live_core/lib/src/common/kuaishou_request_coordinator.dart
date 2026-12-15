@@ -118,8 +118,8 @@ class KuaishouRequestCoordinator {
     return _cooldownActive;
   }
 
-  /// Credential traffic also waits for the single recovery probe after expiry.
-  bool get isCredentialRecoveryPaused => inCooldown || _awaitingCooldownProbe;
+  /// 冷却结束后允许原房间弹幕竞争唯一的探测名额。
+  bool get isCredentialRecoveryPaused => inCooldown || _cooldownProbeClaimed;
 
   /// 当前冷却截止时间。冷却已结束或未启用时返回 null。
   DateTime? get cooldownUntil {
@@ -193,7 +193,8 @@ class KuaishouRequestCoordinator {
   /// 探针始终只有一个名额，所以这不会让恢复阶段产生并发突发。
   static bool _canClaimProbe(KuaishouRequestPriority priority) =>
       priority == KuaishouRequestPriority.userEnter ||
-      priority == KuaishouRequestPriority.followRefresh;
+      priority == KuaishouRequestPriority.followRefresh ||
+      priority == KuaishouRequestPriority.danmakuCredential;
 
   /// 立即结束冷却。
   void endCooldown() {
