@@ -134,6 +134,8 @@ class LocalStorageService extends GetxService {
   static const String kKuaishouCategorySnapshot = "KuaishouCategorySnapshotV1";
   static const String kXiaohongshuCategorySnapshot =
       "XiaohongshuCategorySnapshotV1";
+  static const String kMobileTopExtraInset = "MobileTopExtraInset";
+  static const String kMobileBottomExtraInset = "MobileBottomExtraInset";
   static const String kFollowStatusSnapshot = "FollowStatusSnapshot";
   static const String kKuaishouAnonymousLoginRecommendationShown =
       "KuaishouAnonymousLoginRecommendationShownV1";

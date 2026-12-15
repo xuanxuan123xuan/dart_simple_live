@@ -265,6 +265,18 @@ class AppSettingsController extends GetxController {
     _loadShieldList();
     _loadShieldPresetList();
 
+    mobileTopExtraInset.value = _normalizeMobileExtraInset(
+      LocalStorageService.instance.getValue<dynamic>(
+        LocalStorageService.kMobileTopExtraInset,
+        0,
+      ),
+    );
+    mobileBottomExtraInset.value = _normalizeMobileExtraInset(
+      LocalStorageService.instance.getValue<dynamic>(
+        LocalStorageService.kMobileBottomExtraInset,
+        0,
+      ),
+    );
     dualScreenLayoutMode.value = LivePlayerLayoutMode.fromStorage(
       LocalStorageService.instance.getValue<dynamic>(
         LocalStorageService.kPlayerDualScreenLayoutMode, 0,
@@ -1987,6 +1999,31 @@ class AppSettingsController extends GetxController {
       return null;
     }
     return getLastLiveRoom();
+  }
+
+  static int _normalizeMobileExtraInset(Object? value) {
+    final parsed = value is num && value.isFinite ? value.toInt() : int.tryParse('$value') ?? 0;
+    return parsed.clamp(0, 80).toInt();
+  }
+
+  final mobileTopExtraInset = 0.obs;
+  void setMobileTopExtraInset(int value) {
+    final normalized = _normalizeMobileExtraInset(value);
+    mobileTopExtraInset.value = normalized;
+    LocalStorageService.instance.setValue(
+      LocalStorageService.kMobileTopExtraInset,
+      normalized,
+    );
+  }
+
+  final mobileBottomExtraInset = 0.obs;
+  void setMobileBottomExtraInset(int value) {
+    final normalized = _normalizeMobileExtraInset(value);
+    mobileBottomExtraInset.value = normalized;
+    LocalStorageService.instance.setValue(
+      LocalStorageService.kMobileBottomExtraInset,
+      normalized,
+    );
   }
 
   final dualScreenLayoutMode = LivePlayerLayoutMode.defaultMode.obs;

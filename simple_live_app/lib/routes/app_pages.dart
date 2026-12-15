@@ -74,12 +74,22 @@ import 'package:simple_live_app/modules/settings/play_settings_page.dart';
 import 'package:simple_live_app/modules/settings/settings_page.dart';
 
 import '../modules/indexed/indexed_page.dart';
+import 'package:simple_live_app/widgets/mobile_page_insets.dart';
 import 'app_navigation.dart';
 import 'route_path.dart';
 
 class AppPages {
   AppPages._();
   static final routes = [
+    for (final route in _pages)
+      if (route.name == RoutePath.kLiveRoomDetail ||
+          route.name == RoutePath.kMultiRoom)
+        route
+      else
+        route.copy(page: () => MobilePageInsets(child: route.page())),
+  ];
+
+  static final _pages = [
     // 首页
     GetPage(
       name: RoutePath.kIndex,
