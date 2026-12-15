@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_setting_tile.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 
 void showOhosRecordingSheet(LiveRoomController controller) {
@@ -26,6 +27,7 @@ class _OhosRecordingSheet extends StatelessWidget {
         final capabilityStatus = controller.ohosRecordingCapabilityStatus;
         final active = recording.active;
         final busy = recording.busy;
+        final waiting = recording.waitingToResume;
         return ListView(
           shrinkWrap: true,
           children: [
@@ -37,22 +39,31 @@ class _OhosRecordingSheet extends StatelessWidget {
                 color: active ? Colors.redAccent : null,
               ),
               title: Text(
-                busy ? '正在处理录制' : active ? '停止并保存' : '开始录制',
+                waiting
+                    ? '取消续录'
+                    : busy
+                        ? '正在处理录制'
+                        : active
+                            ? '停止并保存'
+                            : '开始录制',
               ),
               subtitle: Text(
-                busy
-                    ? '请稍候'
-                    : active
-                    ? '停止后可在录制文件中查看'
-                    : capabilityStatus ??
-                        unavailable ??
-                        '按当前播放器线路录制，离开直播间时自动保存',
+                waiting
+                    ? '本段已保存，等待新线路出画'
+                    : busy
+                        ? '请稍候'
+                        : active
+                            ? '停止后可在录制文件中查看'
+                            : capabilityStatus ??
+                                unavailable ??
+                                '按当前播放器线路录制，离开直播间时自动保存',
               ),
-              enabled: !busy && (active || unavailable == null),
-              onTap: (!busy && (active || unavailable == null))
+              enabled: !busy && (active || waiting || unavailable == null),
+              onTap: (!busy && (active || waiting || unavailable == null))
                   ? () => controller.toggleOhosRecording(context)
                   : null,
             ),
+            OhosResumeRecordingTile(controller: controller),
             const Divider(),
             ListTile(
               leading: const Icon(Icons.video_library_outlined),

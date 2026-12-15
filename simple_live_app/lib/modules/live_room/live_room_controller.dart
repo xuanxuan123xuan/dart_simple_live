@@ -1053,6 +1053,9 @@ class LiveRoomController extends PlayerController
     }
     final bridge = await controller.initializeRecordingBridge(onError: onError);
     final capabilities = await bridge.recordingCapabilities();
+    if (_roomDisposed || !identical(controller, ohosVideoController)) {
+      throw StateError('录制线路已变化');
+    }
     _recordingCapabilities = capabilities;
     recordingCapabilitiesRevision.value++;
     if (!capabilities.supported) throw UnsupportedError(capabilities.reason);
@@ -1079,6 +1082,7 @@ class LiveRoomController extends PlayerController
     final previous = ohosVideoController;
     if (previous is MpvOhosVideoController) previous.onFileLoadedChanged = null;
     super.attachOhosVideoController(controller);
+    recordingCoordinator.sourceAssigned(ohosPlayerRevision.value);
     if (controller is MpvOhosVideoController) {
       if (_experimentalPlayerRevision == ohosPlayerRevision.value) {
         bindOhosChase(controller);
@@ -1093,7 +1097,7 @@ class LiveRoomController extends PlayerController
     final controller = ohosVideoController;
     _recordingCapabilities = null;
     recordingCapabilitiesRevision.value++;
-    recordingCoordinator.notifyListeners();
+    recordingCoordinator.capabilitiesChanged();
     if (controller is MpvOhosVideoController && controller.fileLoaded) {
       unawaited(_probeRecordingCapabilities(controller));
     }
@@ -1112,9 +1116,11 @@ class LiveRoomController extends PlayerController
   Future<void> _probeRecordingCapabilities(
       MpvOhosVideoController controller) async {
     final revision = recordingCapabilitiesRevision.value;
+    final playerGeneration = ohosPlayerRevision.value;
     bool stillCurrent() =>
         !_roomDisposed &&
         identical(ohosVideoController, controller) &&
+        playerGeneration == ohosPlayerRevision.value &&
         revision == recordingCapabilitiesRevision.value;
     try {
       await controller.waitUntilCreated();
@@ -1128,7 +1134,9 @@ class LiveRoomController extends PlayerController
       if (stillCurrent()) {
         _recordingCapabilities = capabilities;
         recordingCapabilitiesRevision.value++;
-        recordingCoordinator.notifyListeners();
+        recordingCoordinator.capabilitiesChanged();
+        await recordingCoordinator.sourceReady(playerGeneration,
+            supported: capabilities.supported);
       }
     } on Object catch (error, stack) {
       if (stillCurrent()) {
@@ -1137,7 +1145,8 @@ class LiveRoomController extends PlayerController
           reason: '当前设备不支持录制：Native 录制能力检测失败',
         );
         recordingCapabilitiesRevision.value++;
-        recordingCoordinator.notifyListeners();
+        recordingCoordinator.capabilitiesChanged();
+        recordingCoordinator.cancelResume('录制能力检测失败，已取消续录');
       }
       Log.d('检测鸿蒙录制能力失败: $error\n$stack');
     }
@@ -2734,6 +2743,9 @@ class LiveRoomController extends PlayerController
           _confirmOhosReconnect(signal.playerGeneration);
           break;
         case OhosPlaybackSignalType.nativeError:
+          recordingCoordinator.cancelResume('新线路播放失败，已取消续录');
+          _logOhosPlaybackSignal(signal);
+          break;
         case OhosPlaybackSignalType.sourceReopened:
           _logOhosPlaybackSignal(signal);
           break;
@@ -2769,6 +2781,10 @@ class LiveRoomController extends PlayerController
     }
     final controller = ohosVideoController;
     final value = controller?.value;
+    if (controller is MpvOhosVideoController) {
+      unawaited(recordingCoordinator.sourceReady(playerGeneration,
+          firstFrame: true));
+    }
     // The native first-frame event is stronger than a possibly stale
     // VideoPlayerValue.buffering flag. Clear only the current generation's
     // overlay; later native bufferingStart events can turn it back on.
@@ -4505,7 +4521,7 @@ class LiveRoomController extends PlayerController
         _qualityPlaybackRequestInFlight != null) return;
     final requestRevision = _playbackRequestRevision;
     final loadGeneration = _loadGeneration;
-    await stopOhosRecording(reason: '切换线路');
+    await recordingCoordinator.stopForSourceChange('切换线路');
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) return;
     final reconnectHostChanged = reconnectReason == null
         ? null
@@ -4626,7 +4642,7 @@ class LiveRoomController extends PlayerController
     if (currentLineIndex < 0 || currentLineIndex >= playUrls.length) {
       return;
     }
-    await stopOhosRecording(reason: '重连直播线路');
+    await recordingCoordinator.stopForSourceChange('重连直播线路');
     // Stop the shared lightweight sampler before either backend changes
     // source. Its generation gate prevents an older native read from being
     // accepted after this point.
@@ -4678,7 +4694,7 @@ class LiveRoomController extends PlayerController
             !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
           return;
         }
-        await stopOhosRecording(reason: '更换直播源');
+        await recordingCoordinator.stopForSourceChange('更换直播源');
         if (_roomDisposed ||
             !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
           return;
@@ -4976,6 +4992,7 @@ class LiveRoomController extends PlayerController
     } catch (e, stackTrace) {
       if (_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
         _hasActivePlaybackSession = false;
+        recordingCoordinator.cancelResume('打开新线路失败，已取消续录');
       }
       Log.e("重新打开播放器失败: $e", stackTrace);
       return false;
@@ -4992,6 +5009,7 @@ class LiveRoomController extends PlayerController
     if (_roomDisposed || _roomSwitching) {
       return;
     }
+    recordingCoordinator.cancelResume('新线路播放失败，已取消续录');
     final recoveryGeneration = _loadGeneration;
     if (site.id == Constant.kKuaishou) {
       await _runKuaishouRecoverySingleFlight(
@@ -5077,6 +5095,7 @@ class LiveRoomController extends PlayerController
     if (_roomDisposed || _roomSwitching) {
       return;
     }
+    recordingCoordinator.cancelResume('新线路播放失败，已取消续录');
     final recoveryGeneration = _loadGeneration;
     if (site.id == Constant.kKuaishou) {
       await _runKuaishouRecoverySingleFlight(
@@ -7442,6 +7461,7 @@ class LiveRoomController extends PlayerController
         final currentRoomId = roomId;
         _loadGeneration += 1;
         await stopOhosRecording(reason: '切换直播间');
+        recordingCoordinator.setContinueOnSwitch(false);
         if (_roomDisposed) return;
         rxSite.value = currentSite;
         rxRoomId.value = currentRoomId;
