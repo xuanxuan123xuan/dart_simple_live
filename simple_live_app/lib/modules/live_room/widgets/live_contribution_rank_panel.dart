@@ -25,9 +25,17 @@ class LiveContributionRankPanel extends StatefulWidget {
 }
 
 class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
-  String _filter = "all";
+  String _selectedFilter = "all";
 
   LiveRoomController get controller => widget.controller;
+
+  bool get _scoresUnavailable =>
+      controller.site.id == Constant.kDouyin &&
+      controller.contributionRanks.isNotEmpty &&
+      controller.contributionRanks.every((item) => item.scoreText.isEmpty);
+
+  String get _filter =>
+      _selectedFilter == "high" && _scoresUnavailable ? "all" : _selectedFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -201,11 +209,11 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
   }
 
   Widget _buildFilterBar(BuildContext context) {
-    const options = [
+    final options = [
       ("all", "全部"),
       ("top10", "前十"),
       ("fans", "粉丝牌"),
-      ("high", "高贡献"),
+      if (!_scoresUnavailable) ("high", "高贡献"),
     ];
 
     return Wrap(
@@ -221,7 +229,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
                   return;
                 }
                 setState(() {
-                  _filter = item.$1;
+                  _selectedFilter = item.$1;
                 });
               },
             ),
@@ -702,6 +710,9 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
   }
 
   String get _scoreLabel {
+    if (_scoresUnavailable) {
+      return "抖音暂未提供贡献值";
+    }
     if (controller.site.id == Constant.kDouyu) {
       return "亲密度";
     }
@@ -723,6 +734,7 @@ class _LiveContributionRankPanelState extends State<LiveContributionRankPanel> {
   }
 
   String _formatMetric(String value) {
+    if (value.isEmpty) return "—";
     final numeric = int.tryParse(value);
     if (numeric != null) {
       return NumberFormat.decimalPattern().format(numeric);

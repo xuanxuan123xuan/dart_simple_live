@@ -2397,7 +2397,7 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
         "msToken": "",
       },
     );
-    final requestUrl = DouyinSign.getAbogusUrl(
+    final requestUrl = _abogusSigner(
       uri.toString(),
       kDefaultUserAgent,
     );
@@ -2406,6 +2406,9 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       header: requestHeader,
     );
     final items = (result["data"]?["ranks"] as List?) ?? const [];
+    final scores = items.map((item) => _resolveDouyinRankScore(item)).toList();
+    // 游客榜单可能整榜只返回 0 和空串。仅在有有效分数时保留个别用户的 0。
+    final hasScores = scores.any((s) => s.text.isNotEmpty && s.text != "0");
     return items
         .asMap()
         .entries
@@ -2416,27 +2419,14 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
           final fansData = user["fans_club"]?["data"] ?? {};
           final userLevel = int.tryParse(payGrade["level"].toString());
           final fansLevel = int.tryParse(fansData["level"].toString());
-          final scoreText = _resolveDouyinRankScore(item);
-          final scoreDescription =
-              item["score_description"]?.toString().trim() ?? "";
-          final exactlyScore = item["exactly_score"]?.toString().trim() ?? "";
-          String? scoreDetail;
-          if (scoreDescription.isNotEmpty && scoreDescription != scoreText) {
-            scoreDetail = scoreDescription;
-          } else if (exactlyScore.isNotEmpty && exactlyScore != scoreText) {
-            scoreDetail = exactlyScore;
-          } else {
-            final gapDescription =
-                item["gap_description"]?.toString().trim() ?? "";
-            scoreDetail = gapDescription.isEmpty ? null : gapDescription;
-          }
+          final score = scores[entry.key];
 
           return LiveContributionRankItem(
             rank: _resolveDouyinRank(item, entry.key),
             userName: user["nickname"]?.toString() ?? "",
             avatar: _firstImageUrl(user["avatar_thumb"]),
-            scoreText: scoreText,
-            scoreDetail: scoreDetail,
+            scoreText: hasScores ? score.text : "",
+            scoreDetail: score.detail,
             userLevel: userLevel,
             userLevelText:
                 userLevel == null || userLevel <= 0 ? null : "财富 $userLevel",
@@ -2491,24 +2481,34 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     return null;
   }
 
-  String _resolveDouyinRankScore(Map item) {
-    final exactlyScore = item["exactly_score"]?.toString().trim() ?? "";
-    if (exactlyScore.isNotEmpty) {
-      return exactlyScore;
-    }
-    final scoreDescription = item["score_description"]?.toString().trim() ?? "";
-    if (scoreDescription.isNotEmpty) {
-      return scoreDescription;
-    }
-    final score = item["score"]?.toString().trim() ?? "";
-    if (score.isNotEmpty) {
-      return score;
-    }
-    final delta = item["delta"]?.toString().trim() ?? "";
-    if (delta.isNotEmpty) {
-      return delta;
-    }
-    return "0";
+  static final _rankNumber = RegExp(r'^(?:贡献值?\s*[:：]?\s*)?(\d+(?:\.\d+)?)');
+
+  String _rankScoreText(dynamic value) {
+    final text = value?.toString().trim() ?? "";
+    final number = _rankNumber.firstMatch(text.replaceAll(",", ""))?.group(1);
+    if (number == null) return "";
+    return num.parse(number) == 0 ? "0" : text;
+  }
+
+  ({String text, String? detail}) _resolveDouyinRankScore(Map item) {
+    final description = item["score_description"]?.toString().trim() ?? "";
+    final gap = item["gap_description"]?.toString().trim() ?? "";
+    final formatted = _rankScoreText(description);
+    // delta 是差值，不能用作个人贡献总额。
+    final candidates = [
+      _rankScoreText(item["exactly_score"]),
+      _rankScoreText(item["score"]),
+      formatted,
+    ];
+    final text = candidates.firstWhere(
+      (value) => value.isNotEmpty && value != "0",
+      orElse: () => candidates.contains("0") ? "0" : "",
+    );
+    final detail =
+        description != text && description.isNotEmpty && formatted != "0"
+            ? description
+            : gap;
+    return (text: text, detail: detail.isEmpty || detail == "0" ? null : detail);
   }
 
   //生成指定长度的16进制随机字符串
