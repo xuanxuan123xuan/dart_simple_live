@@ -24,6 +24,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/modules/live_room/live_room_auto_quality_buffer_tracker.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
 import 'package:simple_live_app/modules/live_room/player/mpv_ohos_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/ohos_latency_chase.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_listening_player.dart';
 import 'package:simple_live_app/modules/live_room/player/player_volume_session_policy.dart';
 import 'package:simple_live_app/services/background_playback_service.dart';
@@ -576,6 +577,22 @@ mixin PlayerMixin {
           at: sampledAt,
         );
         final ohosCacheSeconds = _ohosDemuxerCacheSeconds;
+        if (controller is MpvOhosVideoController) {
+          await _ohosChase?.sample(
+            now: sampledAt,
+            heartbeat: _ohosLastNativeHeartbeatAt,
+            cacheAt: _ohosCacheAt,
+            cacheSeconds: ohosCacheSeconds,
+            playing: value.isPlaying && controller.fileLoaded &&
+                !value.hasError && !listeningMode.value &&
+                !listeningModeChanging.value,
+            buffering: value.isBuffering || !value.isInitialized,
+          );
+          if (generation != _livePlaybackGeneration ||
+              !identical(controller, _ohosVideoController)) {
+            return;
+          }
+        }
         if (ohosCacheSeconds != null) {
           _latestLivePlaybackCacheSampledAt = sampledAt;
           _latestLivePlaybackCacheDurationSeconds = ohosCacheSeconds;
@@ -656,8 +673,7 @@ mixin PlayerMixin {
       }
     } catch (error) {
       Log.d('live playback lightweight sample skipped: $error');
-      if (!Utils.isOhos &&
-          !_liveLatencyChaseSuspended &&
+      if (!_liveLatencyChaseSuspended &&
           generation == _livePlaybackGeneration &&
           source == _livePlaybackSource &&
           chaseGeneration == _liveLatencyChaseServiceGeneration) {
@@ -676,7 +692,10 @@ mixin PlayerMixin {
     MpvLiveLatencyProtectionReason reason, {
     DateTime? sampledAt,
   }) async {
-    if (Utils.isOhos) return;
+    if (Utils.isOhos) {
+      await _ohosChase?.protect(reason);
+      return;
+    }
     if (reason == MpvLiveLatencyProtectionReason.audioUnderrun) {
       final now = sampledAt ?? DateTime.now();
       final previous = _lastLiveLatencyChaseAudioUnderrunAt;
@@ -824,7 +843,7 @@ mixin PlayerMixin {
     _lastLiveLatencyChaseAudioUnderrunAt = null;
     _latestLivePlaybackCacheSampledAt = null;
     _latestLivePlaybackCacheDurationSeconds = null;
-    _ohosDemuxerCacheSeconds = null;
+    await closeOhosChase();
     await _cancelLivePlaybackSamplingInfrastructure();
     _livePlaybackSource = null;
     _livePlaybackProtocol = null;
@@ -851,7 +870,7 @@ mixin PlayerMixin {
     _lastLiveLatencyChaseAudioUnderrunAt = null;
     _latestLivePlaybackCacheSampledAt = null;
     _latestLivePlaybackCacheDurationSeconds = null;
-    _ohosDemuxerCacheSeconds = null;
+    await closeOhosChase();
     await _cancelLivePlaybackSamplingInfrastructure();
     _livePlaybackSource = null;
     _livePlaybackProtocol = null;
@@ -887,8 +906,31 @@ mixin PlayerMixin {
   /// [LiveLinkHealthEvaluator] 永远停在 insufficientData，评分无从计算。
   double? _ohosDemuxerCacheSeconds;
 
+  DateTime? _ohosCacheAt;
+  OhosLatencyChase? _ohosChase;
+
+  void bindOhosChase(MpvOhosVideoController controller) {
+    if (_livePlaybackProtocol != LiveStreamProtocol.flv) return;
+    _ohosChase = OhosLatencyChase(
+      readSpeed: () async =>
+          double.tryParse(await controller.readProperty('speed') ?? ''),
+      writeSpeed: controller.setPlaybackSpeed,
+      onWriteError: (error) => Log.d('鸿蒙追帧调速失败: $error'),
+    );
+  }
+
+  Future<void> closeOhosChase() async {
+    final chase = _ohosChase;
+    _ohosChase = null;
+    _ohosCacheAt = null;
+    _ohosDemuxerCacheSeconds = null;
+    resetOhosNativeHeartbeat();
+    await chase?.close();
+  }
+
   /// 记录一次鸿蒙原生缓存深度上报。
-  void recordOhosDemuxerCacheDuration(Duration? cacheDuration) {
+  void recordOhosDemuxerCacheDuration(Duration? cacheDuration, {DateTime? at}) {
+    _ohosCacheAt = at ?? DateTime.now();
     _ohosDemuxerCacheSeconds =
         cacheDuration == null ? null : cacheDuration.inMilliseconds / 1000.0;
   }
@@ -969,6 +1011,7 @@ mixin PlayerMixin {
   VideoPlayerController? get ohosVideoController => _ohosVideoController;
 
   void attachOhosVideoController(VideoPlayerController controller) {
+    unawaited(closeOhosChase());
     _ohosVideoController = controller;
     _ohosListeningPlayer = controller is MpvOhosVideoController
         ? MpvListeningPlayer(controller)
@@ -987,6 +1030,7 @@ mixin PlayerMixin {
 
   void detachOhosVideoController(VideoPlayerController controller) {
     if (identical(_ohosVideoController, controller)) {
+      unawaited(closeOhosChase());
       BackgroundPlaybackService.instance.detachOhosController(controller);
       _ohosVideoController = null;
       _ohosListeningPlayer = null;
@@ -1002,6 +1046,12 @@ mixin PlayerMixin {
     final wasBuffering = ohosBuffering.value;
     ohosPlaying.value = value.isPlaying;
     ohosBuffering.value = value.isBuffering || !value.isInitialized;
+    if ((wasPlaying && !value.isPlaying) ||
+        (!wasBuffering && ohosBuffering.value) || value.hasError) {
+      unawaited(_ohosChase?.protect(ohosBuffering.value
+          ? MpvLiveLatencyProtectionReason.buffering
+          : MpvLiveLatencyProtectionReason.userPaused));
+    }
     if (wasPlaying != ohosPlaying.value || wasBuffering != ohosBuffering.value) {
       Log.d(
         '[ohos-player] state initialized=${value.isInitialized} '

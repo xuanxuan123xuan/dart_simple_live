@@ -1080,6 +1080,9 @@ class LiveRoomController extends PlayerController
     if (previous is MpvOhosVideoController) previous.onFileLoadedChanged = null;
     super.attachOhosVideoController(controller);
     if (controller is MpvOhosVideoController) {
+      if (_experimentalPlayerRevision == ohosPlayerRevision.value) {
+        bindOhosChase(controller);
+      }
       controller.onFileLoadedChanged = _refreshRecordingCapabilities;
     }
     _refreshRecordingCapabilities();
@@ -1147,6 +1150,8 @@ class LiveRoomController extends PlayerController
   final RxString ohosPlaybackProfileStatus = 'stable'.obs;
   final RxString ohosPlaybackProfileReason = 'stableRequested'.obs;
 
+  int? _experimentalPlayerRevision;
+
   void updateOhosPlaybackProfileDecision(
     int sessionGeneration,
     int playerGeneration,
@@ -1158,6 +1163,8 @@ class LiveRoomController extends PlayerController
         playerGeneration != ohosPlayerRevision.value) {
       return;
     }
+    _experimentalPlayerRevision = decision.isExperimental ? playerGeneration : null;
+    if (!decision.isExperimental) unawaited(closeOhosChase());
     ohosPlaybackProfileStatus.value = decision.profile.name;
     ohosPlaybackProfileReason.value = decision.reason.name;
   }
@@ -2671,8 +2678,9 @@ class LiveRoomController extends PlayerController
       // 心跳是唯一能证明这代播放器真的活了的信号。
       _confirmOhosReconnect(playerGeneration);
     }
-    if (telemetry.cacheDuration != null) {
-      recordOhosDemuxerCacheDuration(telemetry.cacheDuration);
+    if (telemetry.hasCacheUpdate || telemetry.cacheDuration != null) {
+      recordOhosDemuxerCacheDuration(telemetry.cacheDuration,
+          at: telemetry.cacheSampledAt);
     }
   }
 
