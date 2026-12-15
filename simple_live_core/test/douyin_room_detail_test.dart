@@ -227,6 +227,41 @@ void main() {
     expect(responses.reflowRequestCount, 2);
   });
 
+  test('empty room response falls back to the share page RSC snapshot',
+      () async {
+    responses.reflow = {'status_code': 0, 'data': <String, dynamic>{}};
+    responses.html = _reflowPage({
+      'idStr': '7376429659866598196',
+      'status': 2,
+      'title': '分享页直播',
+      'owner': {
+        'idStr': '1234567890123456789',
+        'webRid': webRid,
+        'nickname': '主播',
+        'signature': '简介',
+        'avatarThumb': {
+          'urlList': ['https://example.com/avatar.jpg']
+        },
+      },
+      'cover': {
+        'urlList': ['https://example.com/cover.jpg']
+      },
+      'roomViewStats': {'displayValue': 123},
+      'streamUrl': <String, dynamic>{},
+    });
+
+    final detail = await site.getRoomDetail(
+      roomId: '7376429659866598196',
+    );
+
+    expect(detail.roomId, webRid);
+    expect(detail.title, '分享页直播');
+    expect(detail.userName, '主播');
+    expect(detail.online, 123);
+    expect(detail.cover, 'https://example.com/cover.jpg');
+    expect(responses.reflowRequestCount, 2);
+  });
+
   for (final statusCode in [444, 1234]) {
     test('business status_code $statusCode is preserved without retry',
         () async {
@@ -418,6 +453,19 @@ String _page(Map info) =>
       }
     }).replaceAll('"', r'\"') +
     r']\n';
+
+String _reflowPage(Map room) {
+  final payload = jsonEncode([
+    r'$',
+    r'$L7',
+    null,
+    {
+      'data': {'room': room}
+    },
+  ]);
+  final encoded = jsonEncode('5:$payload');
+  return '<script>self.__rsc_f.push([1,$encoded])</script>';
+}
 
 class _Responses extends Interceptor {
   Object api = const {};

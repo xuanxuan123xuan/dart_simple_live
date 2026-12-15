@@ -1103,10 +1103,24 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
       );
       room = _roomFromRoomData(roomData);
       if (room == null || room.isEmpty) {
-        throw CoreError(
-          _emptyRoomDataMessage,
-          kind: CoreErrorKind.response,
-        );
+        // The reflow API occasionally returns an empty `data` object on iOS
+        // while the corresponding share page still contains the room snapshot.
+        // Use that page as a last resort before reporting an invalid room.
+        try {
+          final pageData = await _getRoomDataByReflowHtml(roomId);
+          room = _roomFromRoomData(pageData);
+        } catch (error) {
+          if (error is CoreCancelledError) {
+            rethrow;
+          }
+          CoreLog.error(error);
+        }
+        if (room == null || room.isEmpty) {
+          throw CoreError(
+            _emptyRoomDataMessage,
+            kind: CoreErrorKind.response,
+          );
+        }
       }
     }
 
@@ -1597,6 +1611,82 @@ class DouyinSite implements LiveSite, LiveRoomCategoryResolver {
     }
     final room = data["room"];
     return room is Map ? room : null;
+  }
+
+  /// Extracts the room snapshot embedded in the React Server Components
+  /// payload returned by the mobile/share reflow page.
+  Future<Map?> _getRoomDataByReflowHtml(String roomId) async {
+    final headers = Map<String, dynamic>.from(await getRequestHeaders());
+    headers["Referer"] = "https://live.douyin.com/";
+    final html = await HttpClient.instance.getText(
+      "https://webcast.amemv.com/douyin/webcast/reflow/$roomId",
+      header: headers,
+    );
+    final room = _roomFromReflowHtml(html);
+    return room == null ? null : <String, dynamic>{"data": {"room": room}};
+  }
+
+  Map? _roomFromReflowHtml(String html) {
+    final scripts = RegExp(
+      r'self\.__rsc_f\.push\(\[1,"((?:\\.|[^"\\])*)"\]\)',
+      dotAll: true,
+    ).allMatches(html);
+    for (final script in scripts) {
+      try {
+        final encoded = jsonDecode('"${script.group(1)}"');
+        if (encoded is! String) continue;
+        final payloadStart = encoded.indexOf('[');
+        if (payloadStart < 0) continue;
+        final payload = jsonDecode(encoded.substring(payloadStart));
+        final room = _findReflowRoom(payload);
+        if (room != null) {
+          return _normalizeReflowKeys(room);
+        }
+      } catch (_) {
+        // Continue with the other RSC chunks. A page can contain unrelated
+        // chunks before the one carrying the room data.
+      }
+    }
+    return null;
+  }
+
+  Map? _findReflowRoom(dynamic value) {
+    if (value is Map) {
+      final data = value["data"];
+      if (data is Map && data["room"] is Map) {
+        return data["room"] as Map;
+      }
+      for (final child in value.values) {
+        final room = _findReflowRoom(child);
+        if (room != null) return room;
+      }
+    } else if (value is Iterable) {
+      for (final child in value) {
+        final room = _findReflowRoom(child);
+        if (room != null) return room;
+      }
+    }
+    return null;
+  }
+
+  Map _normalizeReflowKeys(Map value) {
+    return value.map((key, child) {
+      final normalizedKey = key is String
+          ? key.replaceAllMapped(
+              RegExp(r'([a-z0-9])([A-Z])'),
+              (match) => '${match.group(1)}_${match.group(2)!.toLowerCase()}',
+            )
+          : key;
+      return MapEntry(normalizedKey, _normalizeReflowValue(child));
+    });
+  }
+
+  dynamic _normalizeReflowValue(dynamic value) {
+    if (value is Map) return _normalizeReflowKeys(value);
+    if (value is List) {
+      return value.map(_normalizeReflowValue).toList(growable: false);
+    }
+    return value;
   }
 
   @override
