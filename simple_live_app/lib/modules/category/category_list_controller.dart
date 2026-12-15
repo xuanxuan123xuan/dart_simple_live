@@ -8,14 +8,20 @@ import 'package:simple_live_core/simple_live_core.dart';
 class CategoryListController extends BasePageController<AppLiveCategory> {
   final Site site;
   bool _hasLoadedOnce = false;
-  StreamSubscription<List<LiveCategory>>? _kuaishouUpdates;
+  StreamSubscription<List<LiveCategory>>? _categoryUpdates;
   CategoryListController(this.site) {
     final liveSite = site.liveSite;
-    if (liveSite is KuaishouSite) {
-      _kuaishouUpdates = liveSite.categoryUpdates.listen((categories) {
-        list.assignAll(categories.map(AppLiveCategory.fromLiveCategory));
-      });
+    if (liveSite is RefreshableCategories) {
+      _categoryUpdates = liveSite.categoryUpdates.listen(_applyCategories);
     }
+  }
+
+  void _applyCategories(List<LiveCategory> categories) {
+    if (isClosed) return;
+    _hasLoadedOnce = true;
+    pageError.value = false;
+    pageEmpty.value = categories.isEmpty;
+    list.assignAll(categories.map(AppLiveCategory.fromLiveCategory));
   }
 
   @override
@@ -36,13 +42,14 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
 
   @override
   Future refreshData() async {
-    if (!_hasLoadedOnce || site.liveSite is! KuaishouSite) {
+    final provider = site.liveSite;
+    if (!_hasLoadedOnce || provider is! RefreshableCategories) {
       return super.refreshData();
     }
+    if (loadding) return;
     try {
       loadding = true;
-      final result = await (site.liveSite as KuaishouSite).refreshCategories();
-      list.assignAll(result.map(AppLiveCategory.fromLiveCategory));
+      _applyCategories(await provider.refreshCategories());
     } catch (error) {
       handleError(error, showPageError: list.isEmpty);
     } finally {
@@ -53,7 +60,7 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
 
   @override
   void onClose() {
-    _kuaishouUpdates?.cancel();
+    _categoryUpdates?.cancel();
     super.onClose();
   }
 }
@@ -64,6 +71,7 @@ class AppLiveCategory extends LiveCategory {
     required super.id,
     required super.name,
     required super.children,
+    super.pic,
   }) {
     showAll.value = children.length < 19;
   }
@@ -75,6 +83,7 @@ class AppLiveCategory extends LiveCategory {
       children: item.children,
       id: item.id,
       name: item.name,
+      pic: item.pic,
     );
   }
 }

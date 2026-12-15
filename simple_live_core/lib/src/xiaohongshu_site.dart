@@ -4,7 +4,6 @@ import 'package:simple_live_core/src/common/core_cancellation.dart';
 import 'package:simple_live_core/src/common/core_error.dart';
 import 'package:simple_live_core/src/common/http_client.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
-import 'package:simple_live_core/src/interface/live_site.dart';
 import 'package:simple_live_core/src/model/live_category.dart';
 import 'package:simple_live_core/src/model/live_category_result.dart';
 import 'package:simple_live_core/src/model/live_play_quality.dart';
@@ -13,6 +12,8 @@ import 'package:simple_live_core/src/model/live_room_detail.dart';
 import 'package:simple_live_core/src/model/live_search_result.dart';
 import 'package:simple_live_core/src/model/live_contribution_rank.dart';
 import 'package:simple_live_core/src/model/live_message.dart';
+import 'interface/refreshable_categories.dart';
+import 'xiaohongshu_category_cache.dart';
 import 'xiaohongshu_danmaku.dart';
 import 'xiaohongshu_discovery_client.dart';
 
@@ -106,11 +107,20 @@ class XiaohongshuRoomSnapshot {
   }
 }
 
-class XiaohongshuSite implements LiveSite {
-  XiaohongshuSite({this.requestBridge}) {
+class XiaohongshuSite implements RefreshableCategories {
+  XiaohongshuSite({
+    this.requestBridge,
+    CategorySnapshotStore? categorySnapshotStore,
+    DateTime Function()? now,
+  }) {
     discovery = XiaohongshuDiscoveryClient(
       request: _requestDiscovery,
       isAvailable: () => discoveryRequestBridge != null,
+    );
+    _categories = XiaohongshuCategoryCache(
+      discovery.getCategories,
+      categorySnapshotStore,
+      now ?? DateTime.now,
     );
   }
 
@@ -317,8 +327,22 @@ class XiaohongshuSite implements LiveSite {
         headers: {..._headers(), 'Referer': detail.url});
   }
 
+  late final XiaohongshuCategoryCache _categories;
+
   @override
-  Future<List<LiveCategory>> getCategores() => discovery.getCategories();
+  Future<List<LiveCategory>> getCategores() => _categories.read();
+
+  @override
+  Future<List<LiveCategory>> refreshCategories() => _categories.refresh();
+
+  @override
+  Stream<List<LiveCategory>> get categoryUpdates => _categories.updates;
+
+  Future<({List<LiveCategory> categories, int maxAgeSeconds})>
+      categoriesForRelay() async {
+    final categories = await _categories.read(waitForRefresh: true);
+    return (categories: categories, maxAgeSeconds: _categories.remainingSeconds);
+  }
 
   @override
   Future<LiveCategoryResult> getRecommendRooms({int page = 1}) =>

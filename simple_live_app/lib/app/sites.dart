@@ -33,14 +33,20 @@ class Sites {
       id: Constant.kXiaohongshu,
       logo: "assets/images/xiaohongshu.png",
       name: "小红书直播",
-      liveSite: XiaohongshuSite(),
+      liveSite: XiaohongshuSite(
+        categorySnapshotStore: const _CategorySnapshotStore(
+          LocalStorageService.kXiaohongshuCategorySnapshot,
+        ),
+      ),
     ),
     Constant.kKuaishou: Site(
       id: Constant.kKuaishou,
       logo: "assets/images/kuaishou.png",
       name: "快手直播",
       liveSite: KuaishouSite(
-        categorySnapshotStore: _KuaishouCategorySnapshotStore(),
+        categorySnapshotStore: const _CategorySnapshotStore(
+          LocalStorageService.kKuaishouCategorySnapshot,
+        ),
       ),
     ),
   };
@@ -52,11 +58,14 @@ class Sites {
   }
 }
 
-class _KuaishouCategorySnapshotStore implements KuaishouCategorySnapshotStore {
+class _CategorySnapshotStore implements CategorySnapshotStore, KuaishouCategorySnapshotStore {
+  const _CategorySnapshotStore(this.key);
+  final String key;
+
   @override
   Future<Map<String, dynamic>?> read() async {
     final value = LocalStorageService.instance.getValue<dynamic>(
-      LocalStorageService.kKuaishouCategorySnapshot,
+      key,
       null,
     );
     return value is Map ? Map<String, dynamic>.from(value) : null;
@@ -65,7 +74,7 @@ class _KuaishouCategorySnapshotStore implements KuaishouCategorySnapshotStore {
   @override
   Future<void> write(Map<String, dynamic> snapshot) async {
     await LocalStorageService.instance.setValue(
-      LocalStorageService.kKuaishouCategorySnapshot,
+      key,
       snapshot,
     );
   }

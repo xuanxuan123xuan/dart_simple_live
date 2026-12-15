@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'interface/refreshable_categories.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:dio/dio.dart';
@@ -211,7 +212,7 @@ class KuaishouRequestTrace {
   }
 }
 
-class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
+class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver, RefreshableCategories {
   static const int _liveSearchPageSize = 20;
   static const String userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
@@ -302,6 +303,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
   final StreamController<List<LiveCategory>> _categoryUpdates =
       StreamController<List<LiveCategory>>.broadcast();
   Future<List<LiveCategory>>? _categoryRefreshInFlight;
+  @override
   Stream<List<LiveCategory>> get categoryUpdates => _categoryUpdates.stream;
 
   void cancelScope(String scopeId) {
@@ -965,6 +967,7 @@ class KuaishouSite extends LiveSite implements LiveRoomCategoryResolver {
     return refreshCategories();
   }
 
+  @override
   Future<List<LiveCategory>> refreshCategories() async {
     final pending = _categoryRefreshInFlight;
     if (pending != null) return pending;
