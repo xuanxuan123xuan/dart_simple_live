@@ -172,7 +172,8 @@ void main() {
       'data': {'room': null},
     },
   }.entries) {
-    test('${entry.key} response recovers when the retry has a room', () async {
+    test('${entry.key} response recovers when the retry has a room',
+        () async {
       responses.reflowSequence.addAll([
         entry.value,
         _endedRoomResponse(webRid, includeStatusCode: false),
@@ -200,7 +201,8 @@ void main() {
     expect(detail.roomId, webRid);
     expect(
       responses.requests
-          .singleWhere((request) => request.uri.path.contains('/reflow/info/'))
+          .singleWhere((request) =>
+              request.uri.path.contains('/reflow/info/'))
           .uri
           .queryParameters['sec_user_id'],
       'sec_user_for_test',
@@ -222,6 +224,41 @@ void main() {
       ),
     );
 
+    expect(responses.reflowRequestCount, 2);
+  });
+
+  test('empty room response falls back to the share page RSC snapshot',
+      () async {
+    responses.reflow = {'status_code': 0, 'data': <String, dynamic>{}};
+    responses.html = _reflowPage({
+      'idStr': '7376429659866598196',
+      'status': 2,
+      'title': '分享页直播',
+      'owner': {
+        'idStr': '1234567890123456789',
+        'webRid': webRid,
+        'nickname': '主播',
+        'signature': '简介',
+        'avatarThumb': {
+          'urlList': ['https://example.com/avatar.jpg']
+        },
+      },
+      'cover': {
+        'urlList': ['https://example.com/cover.jpg']
+      },
+      'roomViewStats': {'displayValue': 123},
+      'streamUrl': <String, dynamic>{},
+    });
+
+    final detail = await site.getRoomDetail(
+      roomId: '7376429659866598196',
+    );
+
+    expect(detail.roomId, webRid);
+    expect(detail.title, '分享页直播');
+    expect(detail.userName, '主播');
+    expect(detail.online, 123);
+    expect(detail.cover, 'https://example.com/cover.jpg');
     expect(responses.reflowRequestCount, 2);
   });
 
@@ -378,8 +415,7 @@ void main() {
 Map<String, dynamic> _endedRoomResponse(
   String webRid, {
   bool includeStatusCode = true,
-}) =>
-    {
+}) => {
       if (includeStatusCode) 'status_code': 0,
       'data': {
         'room': {
@@ -417,6 +453,19 @@ String _page(Map info) =>
       }
     }).replaceAll('"', r'\"') +
     r']\n';
+
+String _reflowPage(Map room) {
+  final payload = jsonEncode([
+    r'$',
+    r'$L7',
+    null,
+    {
+      'data': {'room': room}
+    },
+  ]);
+  final encoded = jsonEncode('5:$payload');
+  return '<script>self.__rsc_f.push([1,$encoded])</script>';
+}
 
 class _Responses extends Interceptor {
   Object api = const {};
@@ -468,8 +517,9 @@ class _Responses extends Interceptor {
         );
         return;
       }
-      final payload =
-          reflowSequence.isNotEmpty ? reflowSequence.removeAt(0) : reflow;
+      final payload = reflowSequence.isNotEmpty
+          ? reflowSequence.removeAt(0)
+          : reflow;
       handler.resolve(
         Response<dynamic>(
           requestOptions: options,
