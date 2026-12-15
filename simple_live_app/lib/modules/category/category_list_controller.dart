@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/modules/category/local_category_icon.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class CategoryListController extends BasePageController<AppLiveCategory> {
@@ -26,7 +28,8 @@ class CategoryListController extends BasePageController<AppLiveCategory> {
 
   @override
   Future<List<AppLiveCategory>> getData(int page, int pageSize) async {
-    var result = await site.liveSite.getCategores();
+    final result = await site.liveSite.getCategores();
+    if (site.id == Constant.kBiliBili) categoryImages.rememberBilibili(result);
     _hasLoadedOnce = true;
     return result.map((e) => AppLiveCategory.fromLiveCategory(e)).toList();
   }

@@ -9,6 +9,7 @@ export 'src/douyu_site.dart';
 export 'src/common/douyu_cookie_helper.dart';
 export 'src/common/douyu_passport.dart';
 export 'src/douyin_site.dart';
+export 'src/douyin_partition_images.dart' show bilibiliCategoryImage;
 export 'src/kuaishou_site.dart';
 export 'src/xiaohongshu_danmaku.dart';
 export 'src/xiaohongshu_site.dart';

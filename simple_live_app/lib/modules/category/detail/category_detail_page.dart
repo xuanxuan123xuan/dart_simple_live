@@ -9,7 +9,6 @@ import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/live_room_card.dart';
 import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
-import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
 import 'package:simple_live_app/widgets/glass/ohos_glass_surface.dart';
@@ -93,7 +92,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
           return _buildChildTile(
             context,
             name: "全部",
-            pic: controller.subCategory.pic,
+            category: controller.subCategory,
             icon: Icons.grid_view_rounded,
             onTap: () {
               AppNavigator.toCategoryDetail(
@@ -114,8 +113,8 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
         return _buildChildTile(
           context,
           name: child.name,
-          pic: child.pic,
-          icon: usesLocalCategoryIcon(controller.site.id)
+          category: child,
+          icon: usesMappedCategoryIcon(controller.site.id)
               ? localCategoryIcon(child.name)
               : Icons.dashboard_customize_rounded,
           onTap: () {
@@ -143,25 +142,22 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
   Widget _buildChildTile(
     BuildContext context, {
     required String name,
-    required String? pic,
+    required LiveSubCategory category,
     required IconData icon,
     required VoidCallback onTap,
   }) {
-    final image = (pic ?? "").trim();
     return ShadowCard(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       onTap: onTap,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          image.isNotEmpty && !usesLocalCategoryIcon(controller.site.id)
-              ? NetImage(
-                  image,
-                  width: 40,
-                  height: 40,
-                  borderRadius: 8,
-                )
-              : _buildFallbackIcon(context, icon),
+          CategoryTileImage(
+            siteId: controller.site.id,
+            name: category.name,
+            pic: category.pic,
+            fallback: _buildFallbackIcon(context, icon),
+          ),
           AppStyle.vGap4,
           Text(
             name,

@@ -9,7 +9,6 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
-import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/shadow_card.dart';
 import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
 import 'package:simple_live_app/widgets/status/app_error_widget.dart';
@@ -129,7 +128,6 @@ class CategoryListView extends StatelessWidget {
   }
 
   Widget buildSubCategory(BuildContext context, LiveSubCategory item) {
-    final pic = (item.pic ?? "").trim();
     return ShadowCard(
       backgroundColor: Colors.transparent,
       onTap: () {
@@ -138,14 +136,12 @@ class CategoryListView extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          pic.isNotEmpty && !usesLocalCategoryIcon(controller.site.id)
-              ? NetImage(
-                  pic,
-                  width: 40,
-                  height: 40,
-                  borderRadius: 8,
-                )
-              : _buildFallbackCategoryIcon(context, item),
+          CategoryTileImage(
+            siteId: controller.site.id,
+            name: item.name,
+            pic: item.pic,
+            fallback: _buildFallbackCategoryIcon(context, item),
+          ),
           AppStyle.vGap4,
           Text(
             item.name,
@@ -162,7 +158,7 @@ class CategoryListView extends StatelessWidget {
     BuildContext context,
     LiveSubCategory item,
   ) {
-    final icon = usesLocalCategoryIcon(controller.site.id)
+    final icon = usesMappedCategoryIcon(controller.site.id)
         ? localCategoryIcon(item.name)
         : Icons.dashboard_customize_rounded;
     final color = Theme.of(context).colorScheme.primary;
