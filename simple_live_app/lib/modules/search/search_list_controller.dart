@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -25,9 +24,10 @@ class SearchListController extends BasePageController<Object> {
   int _queryVersion = 0;
   int? _loadingVersion;
   CoreCancellationToken? _activeCancellation;
-  final Set<String> _seenRoomIds = <String>{};
+  final Set<String> _seenSearchKeys = <String>{};
   LiveSearchMetadata? searchMetadata;
   final RxBool paginationUnavailable = false.obs;
+  final RxBool canConfigureDouyinCookie = false.obs;
 
   @override
   void onInit() {
@@ -112,6 +112,7 @@ class SearchListController extends BasePageController<Object> {
     _activeCancellation = cancellation;
     pageError.value = false;
     pageEmpty.value = false;
+    canConfigureDouyinCookie.value = false;
     pageLoadding.value = page == 1;
 
     try {
@@ -138,8 +139,7 @@ class SearchListController extends BasePageController<Object> {
       if (!_isCurrent(version)) {
         return;
       }
-      final isHuya = site.id == Constant.kHuya;
-      final uniqueItems = isHuya ? _deduplicateHuyaItems(items) : items;
+      final uniqueItems = _filterDuplicateItems(items, mode);
       if (page == 1) {
         list.assignAll(uniqueItems);
         searchMetadata = metadata;
@@ -148,8 +148,7 @@ class SearchListController extends BasePageController<Object> {
       }
       paginationUnavailable.value =
           metadata.continuation == SearchContinuation.unknown;
-      if (metadata.continuation == SearchContinuation.more &&
-          (isHuya || uniqueItems.isNotEmpty)) {
+      if (metadata.continuation == SearchContinuation.more) {
         currentPage = page + 1;
         canLoadMore.value = true;
       } else {
@@ -162,6 +161,8 @@ class SearchListController extends BasePageController<Object> {
       return;
     } catch (error) {
       if (_isCurrent(version)) {
+        canConfigureDouyinCookie.value =
+            site.id == "douyin" && error is DouyinSearchAuthError;
         handleError(error, showPageError: page == 1);
       }
     } finally {
@@ -180,23 +181,32 @@ class SearchListController extends BasePageController<Object> {
     canLoadMore.value = false;
     pageError.value = false;
     pageEmpty.value = false;
+    canConfigureDouyinCookie.value = false;
     searchMetadata = null;
     paginationUnavailable.value = false;
-    _seenRoomIds.clear();
+    _seenSearchKeys.clear();
     list.clear();
   }
 
-  List<Object> _deduplicateHuyaItems(List<Object> items) {
-    // Each controller has one site and clear() resets the IDs for each query
-    // or search mode.
-    return items.where((item) {
+  List<Object> _filterDuplicateItems(List<Object> items, int mode) {
+    final uniqueItems = <Object>[];
+    for (final item in items) {
       final roomId = switch (item) {
         LiveRoomItem value => value.roomId.trim(),
         LiveAnchorItem value => value.roomId.trim(),
         _ => "",
       };
-      return roomId.isEmpty || _seenRoomIds.add(roomId);
-    }).toList();
+      if (roomId.isEmpty) {
+        uniqueItems.add(item);
+        continue;
+      }
+      final type = mode == 1 ? "anchor" : "room";
+      final key = "${site.id}:$type:$roomId";
+      if (_seenSearchKeys.add(key)) {
+        uniqueItems.add(item);
+      }
+    }
+    return uniqueItems;
   }
 
   bool _isCurrent(int version) => !isClosed && version == _queryVersion;

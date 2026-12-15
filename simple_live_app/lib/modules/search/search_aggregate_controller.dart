@@ -79,10 +79,9 @@ class SearchAggregateController extends GetxController {
           cancellation: cancellation,
         ),
     ];
-    final completedBeforeDeadline = await Future.any<bool>(<Future<bool>>[
-      Future.wait(searches).then((_) => true),
-      Future<void>.delayed(timeout).then((_) => false),
-    ]);
+    final completedBeforeDeadline = await Future.wait(searches)
+        .then((_) => true)
+        .timeout(timeout, onTimeout: () => false);
 
     if (!_isCurrent(version)) {
       return;

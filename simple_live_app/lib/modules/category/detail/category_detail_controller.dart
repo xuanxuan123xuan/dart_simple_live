@@ -20,8 +20,12 @@ class CategoryDetailController extends BasePageController<LiveRoomItem> {
   Future<List<LiveRoomItem>> getData(int page, int pageSize) async {
     var result = await site.liveSite.getCategoryRooms(subCategory, page: page);
     _hasMore = result.hasMore;
+    final seen = <String>{
+      if (page > 1) ...list.map((item) => item.roomId),
+      if (excludedRoomId != null) excludedRoomId!,
+    };
     return result.items
-        .where((item) => item.roomId != excludedRoomId)
+        .where((item) => item.roomId.isEmpty || seen.add(item.roomId))
         .toList();
   }
 

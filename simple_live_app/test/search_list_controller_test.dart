@@ -107,71 +107,73 @@ void main() {
     }
   });
 
-  for (final mode in [0, 1]) {
-    final type = mode == 0 ? 'rooms' : 'anchors';
-    test('deduplicates Huya $type and follows pagination across empty pages',
-        () async {
-      const pages = {
-        1: ['101', ' 101 ', '102'],
-        2: ['102', '101'],
-        3: <String>[],
-        4: ['101', '103', '103'],
-      };
-      final fake = _FakeLiveSite(
-        rooms: (_, page) async => LiveSearchRoomResult(
-          hasMore: page < 4,
-          items: [
-            for (final id in pages[page]!)
-              LiveRoomItem(roomId: id, title: id, cover: '', userName: id),
-          ],
-        ),
-        anchors: (_, page) async => LiveSearchAnchorResult(
-          hasMore: page < 4,
-          items: [
-            for (final id in pages[page]!)
-              LiveAnchorItem(
-                roomId: id,
-                avatar: '',
-                userName: id,
-                liveStatus: true,
-              ),
-          ],
-        ),
-      );
-      final tag = 'huya-$type';
-      final controller = _putController(fake, tag, siteId: 'huya');
-      addTearDown(() => Get.delete<SearchListController>(tag: tag, force: true));
-      List<String> resultIds() => mode == 0
-          ? _roomIds(controller)
-          : controller.list
-              .cast<LiveAnchorItem>()
-              .map((item) => item.roomId)
-              .toList();
+  for (final siteId in ['huya', 'douyin', 'bilibili']) {
+    for (final mode in [0, 1]) {
+      final type = mode == 0 ? 'rooms' : 'anchors';
+      test('deduplicates $siteId $type and follows pagination across empty pages',
+          () async {
+        const pages = {
+          1: ['101', ' 101 ', '102'],
+          2: ['102', '101'],
+          3: <String>[],
+          4: ['101', '103', '103'],
+        };
+        final fake = _FakeLiveSite(
+          rooms: (_, page) async => LiveSearchRoomResult(
+            hasMore: page < 4,
+            items: [
+              for (final id in pages[page]!)
+                LiveRoomItem(roomId: id, title: id, cover: '', userName: id),
+            ],
+          ),
+          anchors: (_, page) async => LiveSearchAnchorResult(
+            hasMore: page < 4,
+            items: [
+              for (final id in pages[page]!)
+                LiveAnchorItem(
+                  roomId: id,
+                  avatar: '',
+                  userName: id,
+                  liveStatus: true,
+                ),
+            ],
+          ),
+        );
+        final tag = '$siteId-$type';
+        final controller = _putController(fake, tag, siteId: siteId);
+        addTearDown(() => Get.delete<SearchListController>(tag: tag, force: true));
+        List<String> resultIds() => mode == 0
+            ? _roomIds(controller)
+            : controller.list
+                .cast<LiveAnchorItem>()
+                .map((item) => item.roomId)
+                .toList();
 
-      await controller.search(query: 'keyword', mode: mode);
-      expect(resultIds(), ['101', '102']);
-      for (final nextPage in [2, 3]) {
-        await controller.loadData();
+        await controller.search(query: 'keyword', mode: mode);
         expect(resultIds(), ['101', '102']);
-        expect(controller.canLoadMore.value, isTrue);
-        expect(controller.currentPage, nextPage + 1);
-      }
+        for (final nextPage in [2, 3]) {
+          await controller.loadData();
+          expect(resultIds(), ['101', '102']);
+          expect(controller.canLoadMore.value, isTrue);
+          expect(controller.currentPage, nextPage + 1);
+        }
 
-      await controller.loadData();
-      expect(resultIds(), ['101', '102', '103']);
-      expect(controller.canLoadMore.value, isFalse);
-      await controller.loadData();
-      expect(fake.calls, [
-        for (final page in [1, 2, 3, 4])
-          if (mode == 0)
-            _SearchCall.rooms('keyword', page)
-          else
-            _SearchCall.anchors('keyword', page),
-      ]);
+        await controller.loadData();
+        expect(resultIds(), ['101', '102', '103']);
+        expect(controller.canLoadMore.value, isFalse);
+        await controller.loadData();
+        expect(fake.calls, [
+          for (final page in [1, 2, 3, 4])
+            if (mode == 0)
+              _SearchCall.rooms('keyword', page)
+            else
+              _SearchCall.anchors('keyword', page),
+        ]);
 
-      await controller.refreshData();
-      expect(resultIds(), ['101', '102']);
-    });
+        await controller.refreshData();
+        expect(resultIds(), ['101', '102']);
+      });
+    }
   }
 
   test('does not request when the keyword is empty', () async {

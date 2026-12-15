@@ -1,4 +1,3 @@
-import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:flutter/material.dart';
 
 import 'package:get/get.dart';
@@ -41,16 +40,13 @@ class SearchListView extends StatelessWidget {
               controller.site.id == Constant.kXiaohongshu &&
                   controller.searchMetadata?.origin == SearchOrigin.fallback;
           final unavailableNotice = keywordUnavailable
-              ? const XiaohongshuLinkOnlyNotice(
-                  title: '小红书直播关键词搜索暂不可用',
-                  errorMessage: '把小红书直播分享链接粘贴到上方搜索框，回车即可进入',
-                )
+              ? const Center(child: Text('小红书直播关键词搜索暂不可用'))
               : null;
           final headerSlivers = <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topClearance)),
             if (controller.site.id == "douyin" &&
                 controller.searchMode.value == 1 &&
-                !controller.pageEmpty.value)
+                !controller.pageEmpty.value && !controller.pageError.value)
               const SliverToBoxAdapter(child: DouyinAnchorSearchNotice()),
           ];
           return Column(
@@ -62,6 +58,12 @@ class SearchListView extends StatelessWidget {
                         padding: AppStyle.edgeInsetsA12,
                         headerSlivers: headerSlivers,
                         firstRefresh: false,
+                        errorActionLabel: controller.canConfigureDouyinCookie.value
+                            ? '配置抖音账号'
+                            : null,
+                        onErrorAction: controller.canConfigureDouyinCookie.value
+                            ? AppNavigator.toDouyinCookieConfig
+                            : null,
                         mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
                         crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
                         crossAxisCount: roomLayout.crossAxisCount,
@@ -78,6 +80,12 @@ class SearchListView extends StatelessWidget {
                         pageController: controller,
                         headerSlivers: headerSlivers,
                         firstRefresh: false,
+                        errorActionLabel: controller.canConfigureDouyinCookie.value
+                            ? '配置抖音账号'
+                            : null,
+                        onErrorAction: controller.canConfigureDouyinCookie.value
+                            ? AppNavigator.toDouyinCookieConfig
+                            : null,
                         emptyWidget: unavailableNotice ??
                             (controller.site.id == "douyin"
                                 ? const DouyinAnchorSearchEmpty()
