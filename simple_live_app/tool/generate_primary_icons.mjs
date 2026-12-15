@@ -1,4 +1,4 @@
-// Generates the HarmonyOS launcher icon and in-app marks.
+// Generates the HarmonyOS launcher and startup icons and in-app marks.
 // Run from simple_live_app with sharp available.
 
 import { readFile, writeFile } from 'node:fs/promises';
@@ -50,6 +50,11 @@ await writePng(
   1024,
   'ohos/entry/src/main/resources/base/media/icon.png',
   { opaque: true },
+);
+await writePng(
+  roundedMaster,
+  144,
+  'ohos/entry/src/main/resources/base/media/start_window_icon.png',
 );
 await writePng(roundedMaster, 512, 'assets/images/logo.png');
 await writePng(darkRoundedMaster, 512, 'assets/images/logo_dark.png');
