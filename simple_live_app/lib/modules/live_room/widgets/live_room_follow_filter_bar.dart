@@ -7,6 +7,70 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 
+class LiveRoomFollowFilterView extends StatefulWidget {
+  const LiveRoomFollowFilterView({
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.listBuilder,
+    super.key,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final IndexedWidgetBuilder listBuilder;
+
+  @override
+  State<LiveRoomFollowFilterView> createState() =>
+      _LiveRoomFollowFilterViewState();
+}
+
+class _LiveRoomFollowFilterViewState extends State<LiveRoomFollowFilterView> {
+  late final _pages = PageController(
+    initialPage: widget.selectedIndex,
+    keepPage: false,
+  );
+
+  @override
+  void didUpdateWidget(LiveRoomFollowFilterView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex) {
+      _pages.animateToPage(
+        widget.selectedIndex,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        LiveRoomFollowFilterBar(
+          selectedIndex: widget.selectedIndex,
+          onSelected: widget.onSelected,
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: PageView.builder(
+            controller: _pages,
+            // 横向手势仍交给外层直播间面板。
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: LiveRoomFollowFilterBar.labels.length,
+            itemBuilder: widget.listBuilder,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class LiveRoomFollowFilterBar extends StatelessWidget {
   const LiveRoomFollowFilterBar({
     required this.selectedIndex,

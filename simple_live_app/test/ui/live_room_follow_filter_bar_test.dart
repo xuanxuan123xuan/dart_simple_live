@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter_bar.dart';
 
 void main() {
-  testWidgets('fallback renders labels and reports selected index', (
+  testWidgets('follow lists slide in both directions below the fixed filter', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(360, 240));
@@ -13,21 +13,15 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: StatefulBuilder(
-          builder: (context, setState) => Column(
-            children: [
-              LiveRoomFollowFilterBar(
-                selectedIndex: selectedIndex,
-                onSelected: (index) {
-                  setState(() => selectedIndex = index);
-                },
-              ),
-              const SizedBox(height: 16),
-              const SizedBox(
-                key: ValueKey('first-follow-user'),
-                height: 48,
-                child: ColoredBox(color: Colors.blue),
-              ),
-            ],
+          builder: (context, setState) => LiveRoomFollowFilterView(
+            selectedIndex: selectedIndex,
+            onSelected: (index) => setState(() => selectedIndex = index),
+            listBuilder: (_, index) => ListView(
+              key: PageStorageKey(index),
+              children: [
+                SizedBox(key: ValueKey('user-$index'), height: 48),
+              ],
+            ),
           ),
         ),
       ),
@@ -37,22 +31,88 @@ void main() {
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('直播中'), findsOneWidget);
     expect(find.text('未开播'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('live-room-follow-filter-fallback')),
-      findsOneWidget,
-    );
-
-    final filterRect = tester.getRect(
-      find.byKey(const ValueKey('live-room-follow-filter-fallback')),
-    );
+    final filter =
+        find.byKey(const ValueKey('live-room-follow-filter-fallback'));
+    final filterRect = tester.getRect(filter);
     expect(filterRect.width, closeTo(344, 0.01));
-    final firstItemRect = tester.getRect(
-      find.byKey(const ValueKey('first-follow-user')),
-    );
-    expect(firstItemRect.top - filterRect.bottom, closeTo(16, 0.01));
+    Rect item(int index) => tester.getRect(find.byKey(ValueKey('user-$index')));
+    expect(item(0).top - filterRect.bottom, closeTo(16, 0.01));
+
+    await tester.tap(find.text('直播中'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(item(0).left, lessThan(0));
+    expect(item(1).left, inExclusiveRange(0, 360));
+    expect(tester.getRect(filter), filterRect);
+    await tester.pumpAndSettle();
+    expect(item(1).left, 0);
+
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(item(0).left, inExclusiveRange(-360, 0));
+    expect(item(1).left, greaterThan(0));
+    await tester.pumpAndSettle();
+    expect(item(0).left, 0);
 
     await tester.tap(find.text('未开播'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(selectedIndex, 2);
+    expect(item(2).left, 0);
+
+    await tester.tap(find.text('全部'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    await tester.tap(find.text('直播中'));
+    await tester.pumpAndSettle();
+    expect(item(1).left, 0);
+  });
+
+  testWidgets('filters keep independent scroll offsets and pull to refresh', (
+    tester,
+  ) async {
+    var selectedIndex = 2;
+    int? refreshed;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) => LiveRoomFollowFilterView(
+            selectedIndex: selectedIndex,
+            onSelected: (index) => setState(() => selectedIndex = index),
+            listBuilder: (_, index) => RefreshIndicator(
+              onRefresh: () async {
+                refreshed = index;
+              },
+              child: ListView(
+                primary: false,
+                key: PageStorageKey(index),
+                children: [
+                  SizedBox(key: ValueKey('list-$index'), height: 1600),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    double top(int index) =>
+        tester.getTopLeft(find.byKey(ValueKey('list-$index'))).dy;
+    final initialTop = top(2);
+    await tester.drag(find.byType(ListView), const Offset(0, -120));
+    await tester.pumpAndSettle();
+    final scrolledTop = top(2);
+    expect(scrolledTop, lessThan(initialTop));
+
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    expect(top(0), initialTop);
+    expect(refreshed, isNull);
+    await tester.drag(find.byType(ListView), const Offset(0, 380));
+    await tester.pumpAndSettle();
+    expect(refreshed, 0);
+
+    await tester.tap(find.text('未开播'));
+    await tester.pumpAndSettle();
+    expect(top(2), scrolledTop);
   });
 }

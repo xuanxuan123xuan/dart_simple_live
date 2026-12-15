@@ -6914,70 +6914,60 @@ class LiveRoomController extends PlayerController
     bool liveOnly = false,
     bool enableHoldPreview = false,
   }) {
-    return Obx(() {
-      final filterMode = liveRoomFollowFilterMode.value;
-      final followUsers = liveOnly
-          ? FollowService.instance.sortFollowUsers(
-              FollowService.instance.liveList,
-            )
-          : _followUsersByFilterMode(filterMode);
-      return Stack(
-        children: [
-          Column(
-            children: [
-              if (!liveOnly)
-                LiveRoomFollowFilterBar(
-                  selectedIndex: filterMode,
-                  onSelected: (index) {
-                    liveRoomFollowFilterMode.value = index;
-                  },
-                ),
-              if (!liveOnly) const SizedBox(height: 16),
-              Expanded(
-                child: LiveRoomScrollFade(
-                  child: RefreshIndicator(
-                    onRefresh: FollowService.instance.loadData,
-                    child: ListView.separated(
-                      key: const PageStorageKey<String>(
-                        "liveRoomFollowUserSelection",
-                      ),
-                      controller: scrollController,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: AppStyle.edgeInsetsA12.copyWith(
-                        top: 0,
-                        bottom: 20,
-                      ),
-                      itemCount: followUsers.length,
-                      separatorBuilder: (_, __) => AppStyle.vGap8,
-                      itemBuilder: (_, i) {
-                        var item = followUsers[i];
-                        return _buildLiveRoomFollowItem(
-                          item: item,
-                          onClose: onClose,
-                          onSelected: onSelected,
-                          enableHoldPreview: enableHoldPreview,
-                        );
-                      },
-                    ),
-                  ),
-                ),
+    Widget buildList(int filterMode) {
+      return Obx(() {
+        final followUsers = _followUsersByFilterMode(filterMode);
+        return LiveRoomScrollFade(
+          child: RefreshIndicator(
+            onRefresh: FollowService.instance.loadData,
+            child: ListView.separated(
+              key: PageStorageKey<String>(
+                "liveRoomFollowUserSelection-$filterMode",
               ),
-            ],
-          ),
-          if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Obx(
-                () => DesktopRefreshButton(
-                  refreshing: FollowService.instance.updating.value,
-                  onPressed: FollowService.instance.loadData,
-                ),
+              // 翻页时两个列表会同时显示，避免共用滚动控制器。
+              controller: filterMode == 0 ? scrollController : null,
+              primary: false,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: AppStyle.edgeInsetsA12.copyWith(top: 0, bottom: 20),
+              itemCount: followUsers.length,
+              separatorBuilder: (_, __) => AppStyle.vGap8,
+              itemBuilder: (_, i) => _buildLiveRoomFollowItem(
+                item: followUsers[i],
+                onClose: onClose,
+                onSelected: onSelected,
+                enableHoldPreview: enableHoldPreview,
               ),
             ),
-        ],
-      );
-    });
+          ),
+        );
+      });
+    }
+
+    return Stack(
+      children: [
+        if (liveOnly)
+          buildList(1)
+        else
+          Obx(
+            () => LiveRoomFollowFilterView(
+              selectedIndex: liveRoomFollowFilterMode.value,
+              onSelected: (index) => liveRoomFollowFilterMode.value = index,
+              listBuilder: (_, index) => buildList(index),
+            ),
+          ),
+        if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: Obx(
+              () => DesktopRefreshButton(
+                refreshing: FollowService.instance.updating.value,
+                onPressed: FollowService.instance.loadData,
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _buildLiveRoomFollowItem({
