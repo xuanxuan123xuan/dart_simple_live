@@ -506,7 +506,9 @@ class KuaishouRequestCoordinator {
 
   Future<void> _waitUninterruptible(Duration duration) {
     final completer = Completer<void>();
-    Timer(duration, completer.complete);
+    // Timer 会舍弃不足一毫秒的部分，向上取整以保证最低请求间隔。
+    final millis = (duration.inMicroseconds + 999) ~/ 1000;
+    Timer(Duration(milliseconds: millis), completer.complete);
     return completer.future;
   }
 

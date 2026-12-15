@@ -123,7 +123,7 @@ class KuaishouDanmaku extends LiveDanmaku {
   }
 
   static const int _kMaxCredentialRetryAttempts = 10;
-  static const Duration _kMaxCredentialRetryDuration = Duration(seconds: 60);
+  static const Duration _kMaxCredentialRetryDuration = Duration(seconds: 180);
   static const int _kMaxCredentialRetryBackoffFactor = 6;
   static const int _kMaxCredentialRefreshAttempts = 3;
   static const Duration _kCooldownPollInterval = Duration(seconds: 5);
@@ -308,6 +308,9 @@ class KuaishouDanmaku extends LiveDanmaku {
   void _pauseCredentialRetry(int generation, DateTime pausedAt) {
     if (generation != _startGeneration) return;
     _credentialPausedAt ??= pausedAt;
+    if (_status != KuaishouDanmakuStatus.waitingForCooldown) {
+      _credentialRetryNotified = false;
+    }
     _setStatus(KuaishouDanmakuStatus.waitingForCooldown);
     _armCredentialRetryTimer(generation, _kCooldownPollInterval);
   }
@@ -327,7 +330,9 @@ class KuaishouDanmaku extends LiveDanmaku {
     _credentialRetryTimer = timer;
     if (!_credentialRetryNotified) {
       _credentialRetryNotified = true;
-      onClose?.call("快手弹幕凭证尚未就绪，正在自动重试");
+      onClose?.call(_status == KuaishouDanmakuStatus.waitingForCooldown
+          ? "快手请求过快，冷却结束后将自动重试弹幕连接"
+          : "快手弹幕凭证尚未就绪，正在自动重试");
     }
   }
 

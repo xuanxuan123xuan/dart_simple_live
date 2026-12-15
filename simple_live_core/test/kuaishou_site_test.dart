@@ -442,7 +442,10 @@ void main() {
           kww: '',
         );
 
-      await site.getFollowLiveStatusState(roomId: 'before-rebuild');
+      await KuaishouRequestTrace.run(
+        KuaishouRequestSource.followStatus,
+        () => site.getRoomDetail(roomId: 'before-rebuild'),
+      );
       final firstDio = site.authenticatedDioIdentityFor('primary');
       final firstJar = site.cookieJarIdentityFor('primary');
       expect(firstDio, isNotNull);
@@ -453,7 +456,10 @@ void main() {
       expect(site.cookieJarIdentityFor('primary'), isNull);
       expect(site.resetAccountDeviceSession('missing'), isFalse);
 
-      await site.getFollowLiveStatusState(roomId: 'after-rebuild');
+      await KuaishouRequestTrace.run(
+        KuaishouRequestSource.followStatus,
+        () => site.getRoomDetail(roomId: 'after-rebuild'),
+      );
       expect(site.authenticatedDioIdentityFor('primary'), isNot(firstDio));
       expect(site.cookieJarIdentityFor('primary'), isNot(firstJar));
       expect(requestCookies, hasLength(2));
@@ -489,8 +495,7 @@ void main() {
   });
 
   group('KuaishouSite follow status', () {
-    test('uses authenticated detail before anonymous public-page parsing',
-        () async {
+    test('reads public status without sending account credentials', () async {
       final anonymousHeaders = <Map<String, dynamic>>[];
       final authenticatedHeaders = <Map<String, dynamic>>[];
       final anonymousDio = Dio()
@@ -539,13 +544,12 @@ void main() {
 
       final state = await site.getFollowLiveStatusState(roomId: 'room-1');
 
-      expect(state, LiveStatusState.live);
-      expect(anonymousHeaders, isEmpty);
-      expect(authenticatedHeaders, hasLength(1));
-      expect(authenticatedHeaders.single['cookie'], contains('secret'));
+      expect(state, LiveStatusState.offline);
+      expect(anonymousHeaders.single['cookie'], isNull);
+      expect(authenticatedHeaders, isEmpty);
     });
 
-    test('follow status falls back to anonymous on ordinary auth parse failure',
+    test('account detail parse failure leaves public status available',
         () async {
       var anonymousRequests = 0;
       var authenticatedRequests = 0;
@@ -610,6 +614,17 @@ void main() {
       );
       HttpClient.instance.dio.interceptors.add(authenticatedPageInterceptor);
       try {
+        await expectLater(
+          KuaishouRequestTrace.run(
+            KuaishouRequestSource.followStatus,
+            () => site.getRoomDetail(roomId: 'fallback-room'),
+          ),
+          throwsA(isA<CoreError>().having(
+            (e) => e.kind,
+            'kind',
+            CoreErrorKind.response,
+          )),
+        );
         final state =
             await site.getFollowLiveStatusState(roomId: 'fallback-room');
 
@@ -891,6 +906,7 @@ void main() {
         late final KuaishouSite site;
         final events = <KuaishouAccountHealthEvent>[];
         site = KuaishouSite(
+          anonymousDio: _noPublicStream(),
           authenticatedDioFactory: createAuthenticatedDio,
           coordinator: KuaishouRequestCoordinator(
             minInterval: Duration.zero,
@@ -1061,6 +1077,128 @@ void main() {
   });
 
   group('KuaishouSite HTTP 200 rate limiting', () {
+    test('only the requested room can trigger verification or cooldown',
+        () async {
+      final html = _kuaishouLivePage(roomId: 'playing').replaceFirst(
+        '"playList":[',
+        '"playList":[{"errorType":{"type":400010,"url":"/u/limited"}},'
+        '{"author":{"id":"challenge"},"errorType":{"type":400002}},',
+      );
+      expect(KuaishouSite.looksLikeChallengePage(html, roomId: 'playing'),
+          isFalse);
+      expect(KuaishouSite.looksLikeChallengePage(html, roomId: 'challenge'),
+          isTrue);
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data: html,
+          ));
+        }));
+      final site = KuaishouSite(anonymousDio: dio)..activateAnonymousMode();
+      expect((await site.getRoomDetail(roomId: 'playing')).status, isTrue);
+      expect(site.coordinator.inCooldown, isFalse);
+      await expectLater(site.getRoomDetail(roomId: 'limited'),
+          throwsA(isA<KuaishouRateLimitError>()));
+      expect(site.coordinator.inCooldown, isTrue);
+    });
+
+    test('public throttle stops queued entries and recovers after cooldown',
+        () async {
+      var now = DateTime.utc(2026, 12, 15);
+      final requests = <String>[];
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          final room = options.uri.pathSegments.last;
+          requests.add(room);
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data: room == 'limited'
+                ? _kuaishouRateLimitedPage(roomId: room)
+                : _kuaishouLivePage(roomId: room),
+          ));
+        }));
+      final site = KuaishouSite(
+        anonymousDio: dio,
+        coordinator: KuaishouRequestCoordinator(
+          nowProvider: () => now,
+          minInterval: Duration.zero,
+          maxJitter: Duration.zero,
+        ),
+        nowProvider: () => now,
+      )..activateAnonymousMode();
+      Future<LiveRoomDetail> enter(String room) => KuaishouRequestTrace.run(
+            KuaishouRequestSource.userEnter,
+            () => site.getRoomDetail(roomId: room),
+          );
+      final until = now.add(const Duration(minutes: 5));
+      final limited = throwsA(isA<KuaishouRateLimitError>()
+          .having((e) => e.statusCode, 'status', 429)
+          .having((e) => e.cooldownUntil, 'until', until)
+          .having((e) => e.rateLimitedSessionKeys, 'accounts', isEmpty));
+
+      await enter('playing');
+      await Future.wait([
+        expectLater(enter('limited'), limited),
+        expectLater(enter('queued'), limited),
+      ]);
+      now = now.add(const Duration(seconds: 20));
+      await expectLater(enter('limited'), limited);
+      expect(await site.getFollowLiveStatusState(roomId: 'follow'),
+          LiveStatusState.unknown);
+      final cached = await enter('playing');
+      expect(await site.getPlayQualites(detail: cached), isNotEmpty);
+      expect(requests, ['playing', 'limited']);
+
+      now = until;
+      expect((await enter('recovered')).status, isTrue);
+      expect(await site.getFollowLiveStatusState(roomId: 'next'),
+          LiveStatusState.live);
+      expect(requests, ['playing', 'limited', 'recovered', 'next']);
+    });
+
+    test('public HTTP 429 does not start an account request', () async {
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.reject(DioException.badResponse(
+            statusCode: 429,
+            requestOptions: options,
+            response:
+                Response<String>(requestOptions: options, statusCode: 429),
+          ));
+        }));
+      final site = KuaishouSite(anonymousDio: dio)
+        ..activateAccountSession(
+          sessionKey: 'primary',
+          cookie: 'kuaishou.live.web_st=test',
+          kww: '',
+        );
+      await expectLater(
+        KuaishouRequestTrace.run(KuaishouRequestSource.userEnter,
+            () => site.getRoomDetail(roomId: 'blocked')),
+        throwsA(isA<KuaishouRateLimitError>()),
+      );
+      expect(site.authenticatedDioIdentityFor('primary'), isNull);
+      expect(site.coordinator.inCooldown, isTrue);
+    });
+
+    test('room text and stream IDs cannot trigger a false limit', () async {
+      final dio = Dio()
+        ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+          handler.resolve(Response<String>(
+            requestOptions: options,
+            statusCode: 200,
+            data:
+                _kuaishouLivePage(roomId: '400010').replaceFirst('主播', '请求过快'),
+          ));
+        }));
+      final site = KuaishouSite(anonymousDio: dio)..activateAnonymousMode();
+      expect((await site.getRoomDetail(roomId: '400010')).status, isTrue);
+      expect(site.coordinator.inCooldown, isFalse);
+    });
+
     test('tries the backup account without starting host-wide cooldown',
         () async {
       var handshakeRequests = 0;
@@ -1084,6 +1222,7 @@ void main() {
           ),
         );
       final site = KuaishouSite(
+        anonymousDio: _noPublicStream(),
         authenticatedDioFactory: () => authenticatedDio,
         coordinator: KuaishouRequestCoordinator(
           minInterval: Duration.zero,
@@ -1137,6 +1276,7 @@ void main() {
           ),
         );
       final site = KuaishouSite(
+        anonymousDio: _noPublicStream(),
         authenticatedDioFactory: () => authenticatedDio,
         coordinator: KuaishouRequestCoordinator(
           minInterval: Duration.zero,
@@ -1170,6 +1310,18 @@ void main() {
 
     test('keeps primary 429 when the fallback account later fails to parse',
         () async {
+      // 握手返回空壳后还会走共享客户端重读房间页，固定两次响应。
+      var pageRequests = 0;
+      final page = InterceptorsWrapper(onRequest: (options, handler) {
+        pageRequests++;
+        handler.resolve(Response<String>(
+          requestOptions: options,
+          statusCode: 200,
+          data: '<html><body>empty shell</body></html>',
+        ));
+      });
+      HttpClient.instance.dio.interceptors.add(page);
+      addTearDown(() => HttpClient.instance.dio.interceptors.remove(page));
       var transportIndex = 0;
       Dio createAuthenticatedDio() {
         final index = transportIndex++;
@@ -1192,6 +1344,7 @@ void main() {
       }
 
       final site = KuaishouSite(
+        anonymousDio: _noPublicStream(),
         authenticatedDioFactory: createAuthenticatedDio,
         coordinator: KuaishouRequestCoordinator(
           minInterval: Duration.zero,
@@ -1225,6 +1378,7 @@ void main() {
       expect(rateLimit.statusCode, 429);
       expect(rateLimit.attemptedSessionKeys, ['primary', 'secondary']);
       expect(rateLimit.rateLimitedSessionKeys, ['primary']);
+      expect(pageRequests, 1);
       expect(site.coordinator.inCooldown, isTrue);
     });
 
@@ -1266,7 +1420,7 @@ void main() {
       await expectLater(
         KuaishouRequestTrace.run(
           KuaishouRequestSource.followStatus,
-          () => site.getFollowLiveStatusState(roomId: 'limited-room'),
+          () => site.getRoomDetail(roomId: 'limited-room'),
           scopeId: 'kuaishou:follow-refresh',
           forceNetwork: true,
         ),
@@ -1381,6 +1535,7 @@ void main() {
       }
 
       final site = KuaishouSite(
+        anonymousDio: _noPublicStream(),
         authenticatedDioFactory: createAuthenticatedDio,
         coordinator: KuaishouRequestCoordinator(
           minInterval: Duration.zero,
@@ -1436,6 +1591,7 @@ void main() {
       }
 
       final site = KuaishouSite(
+        anonymousDio: _noPublicStream(),
         authenticatedDioFactory: createAuthenticatedDio,
         coordinator: KuaishouRequestCoordinator(
           minInterval: Duration.zero,
@@ -1832,7 +1988,12 @@ void main() {
       ]);
     });
 
-    test('parses websocketinfo response through the shared resolver', () async {
+    test('websocketinfo distinguishes missing data, valid data and limits',
+        () async {
+      Map<String, dynamic> response = {
+        'data': {'result': 2}
+      };
+      var requests = 0;
       final dio = Dio()
         ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
           handler.resolve(Response<String>(
@@ -1851,15 +2012,11 @@ void main() {
             handler.next(options);
             return;
           }
+          requests++;
           handler.resolve(Response<Map<String, dynamic>>(
             requestOptions: options,
             statusCode: 200,
-            data: {
-              'data': {
-                'token': 'api-token',
-                'webSocketAddresses': 'wss://api.example/live',
-              },
-            },
+            data: response,
           ));
         },
       );
@@ -1888,13 +2045,48 @@ void main() {
       final args = detail.danmakuData as KuaishouDanmakuArgs;
       expect(args.hasConnectionInfo, isFalse, reason: '匿名页无凭证走迟解析');
 
+      expect(await args.credentialResolver!(), isNull);
+      expect(site.coordinator.inCooldown, isFalse);
+
+      response = {
+        'data': {
+          'token': 'api-token',
+          'webSocketAddresses': 'wss://api.example/live',
+        },
+      };
       final resolved = await args.credentialResolver!();
       expect(resolved, isNotNull);
       expect(resolved!.token, 'api-token');
       expect(resolved.websocketUrls, ['wss://api.example/live']);
+
+      response = {
+        'data': {'result': 400010}
+      };
+      await expectLater(
+        args.credentialResolver!(),
+        throwsA(isA<CoreError>().having((e) => e.statusCode, 'status', 429)),
+      );
+      expect(site.coordinator.inCooldown, isTrue);
+      await expectLater(
+          args.credentialResolver!(), throwsA(isA<KuaishouCooldownError>()));
+      expect(requests, 3);
+      expect(await site.getPlayQualites(detail: detail), isNotEmpty);
     });
   });
 }
+
+// 只模拟游客页缺少播放地址，账号回退测试不依赖线上游客页。
+Dio _noPublicStream() => Dio()
+  ..interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
+    handler.resolve(Response<String>(
+      requestOptions: options,
+      statusCode: 200,
+      data: _kuaishouLivePage(
+        roomId: options.uri.pathSegments.last,
+        includePlayback: false,
+      ),
+    ));
+  }));
 
 String _kuaishouLivePage({
   required String roomId,

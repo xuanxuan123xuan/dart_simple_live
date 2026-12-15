@@ -476,7 +476,42 @@ void main() {
     expect(activeTimers, isEmpty, reason: '预算耗尽后不应再安排重试定时器');
   });
 
-  test('cooldown idle time does not consume the retry duration budget',
+  test('a 429 that starts cooldown preserves the last credential retry',
+      () async {
+    var cooling = false;
+    var calls = 0;
+    final timers = <_FakeTimer>[];
+    final messages = <String>[];
+    final danmaku = KuaishouDanmaku(
+      autoRefreshEmoji: false,
+      maxCredentialRetryAttempts: 1,
+      credentialCooldownCheck: () => cooling,
+      credentialRetryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+    )..onClose = messages.add;
+    addTearDown(danmaku.stop);
+    await danmaku.start(_missingCredentials(resolver: () async {
+      if (++calls == 1) {
+        cooling = true;
+        throw CoreError('请求过快', statusCode: 429);
+      }
+      return null;
+    }));
+    expect(messages.single, contains('冷却'));
+    timers.single.fire();
+    await _flushAsync();
+    expect(calls, 1);
+    cooling = false;
+    timers.last.fire();
+    await _flushAsync();
+    expect(calls, 2);
+    expect(messages.last, contains('停止自动重试'));
+  });
+
+  test('cooldown reports once and pauses the retry duration budget',
       () async {
     final timers = <_FakeTimer>[];
     final closeMessages = <String>[];
@@ -490,7 +525,6 @@ void main() {
         timers.add(timer);
         return timer;
       },
-      maxCredentialRetryDuration: const Duration(seconds: 60),
       credentialCooldownCheck: () => cooldownActive,
       credentialRetryNow: () => now,
     )..onClose = closeMessages.add;
@@ -505,15 +539,21 @@ void main() {
     );
     expect(resolverCalls, 1);
 
-    // 进入冷却并推进时间 120s（> 60s 时长预算）：空转期间应推进 startedAt，
-    // 使冷却时间不计入时长预算，恢复后仍可继续重试。
+    expect(danmaku.maxCredentialRetryDuration, const Duration(seconds: 180));
+    expect(closeMessages.single, contains('正在自动重试'));
+
     cooldownActive = true;
-    now = now.add(const Duration(seconds: 120));
-    final coolingTimer = timers.where((t) => t.isActive).toList().first;
-    coolingTimer.fire();
+    timers.singleWhere((timer) => timer.isActive).fire();
     await _flushAsync();
-    // 冷却空转不发请求。
+    expect(danmaku.status, KuaishouDanmakuStatus.waitingForCooldown);
+    expect(closeMessages, hasLength(2));
+    expect(closeMessages.last, contains('冷却结束后将自动重试'));
+
+    now = now.add(const Duration(seconds: 240));
+    timers.singleWhere((timer) => timer.isActive).fire();
+    await _flushAsync();
     expect(resolverCalls, 1);
+    expect(closeMessages, hasLength(2));
 
     // 冷却结束：恢复重试，不应因时长预算耗尽而停止。
     cooldownActive = false;
