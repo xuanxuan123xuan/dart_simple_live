@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -120,7 +121,7 @@ class _RankPanelState extends State<_RankPanel> {
       final loading = controller.contributionRankLoading.value;
       final error = controller.contributionRankError.value;
 
-      final list = RefreshIndicator(
+      final refreshable = RefreshIndicator(
         onRefresh: () => controller.fetchContributionRank(forceRefresh: true),
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -148,6 +149,7 @@ class _RankPanelState extends State<_RankPanel> {
           ],
         ),
       );
+      final list = LiveRoomScrollFade(child: refreshable);
       if (tabs != null) {
         if (tabs.length == 1) return list;
         return LiveRankSwitcher(

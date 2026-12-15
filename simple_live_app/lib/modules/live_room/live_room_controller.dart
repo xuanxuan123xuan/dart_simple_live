@@ -36,6 +36,7 @@ import 'package:simple_live_app/modules/live_room/live_room_recording_coordinato
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter_bar.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_playback_recovery.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -5764,7 +5765,7 @@ class LiveRoomController extends PlayerController
           onRefresh: loadHistory,
         );
       }
-      return RefreshIndicator(
+      final list = RefreshIndicator(
         onRefresh: loadHistory,
         child: ListView.separated(
           key: const PageStorageKey<String>("liveRoomHistorySelection"),
@@ -5850,6 +5851,7 @@ class LiveRoomController extends PlayerController
           },
         ),
       );
+      return LiveRoomScrollFade(child: list);
     });
   }
 
@@ -6932,29 +6934,31 @@ class LiveRoomController extends PlayerController
                 ),
               if (!liveOnly) const SizedBox(height: 16),
               Expanded(
-                child: RefreshIndicator(
-                  onRefresh: FollowService.instance.loadData,
-                  child: ListView.separated(
-                    key: const PageStorageKey<String>(
-                      "liveRoomFollowUserSelection",
+                child: LiveRoomScrollFade(
+                  child: RefreshIndicator(
+                    onRefresh: FollowService.instance.loadData,
+                    child: ListView.separated(
+                      key: const PageStorageKey<String>(
+                        "liveRoomFollowUserSelection",
+                      ),
+                      controller: scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: AppStyle.edgeInsetsA12.copyWith(
+                        top: 0,
+                        bottom: 20,
+                      ),
+                      itemCount: followUsers.length,
+                      separatorBuilder: (_, __) => AppStyle.vGap8,
+                      itemBuilder: (_, i) {
+                        var item = followUsers[i];
+                        return _buildLiveRoomFollowItem(
+                          item: item,
+                          onClose: onClose,
+                          onSelected: onSelected,
+                          enableHoldPreview: enableHoldPreview,
+                        );
+                      },
                     ),
-                    controller: scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: AppStyle.edgeInsetsA12.copyWith(
-                      top: 0,
-                      bottom: 20,
-                    ),
-                    itemCount: followUsers.length,
-                    separatorBuilder: (_, __) => AppStyle.vGap8,
-                    itemBuilder: (_, i) {
-                      var item = followUsers[i];
-                      return _buildLiveRoomFollowItem(
-                        item: item,
-                        onClose: onClose,
-                        onSelected: onSelected,
-                        enableHoldPreview: enableHoldPreview,
-                      );
-                    },
                   ),
                 ),
               ),

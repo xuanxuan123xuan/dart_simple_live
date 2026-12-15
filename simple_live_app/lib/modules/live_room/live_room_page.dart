@@ -19,6 +19,7 @@ import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
@@ -1517,7 +1518,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           case "chat":
             keys.add(key);
             tabs.add(const Tab(text: "聊天"));
-            pages.add(buildChatList());
+            pages.add(LiveRoomScrollFade(child: buildChatList()));
             break;
           case "super_chat":
             if (!hasSuperChatTab) return;
@@ -1533,7 +1534,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
               ),
             );
-            pages.add(buildSuperChats());
+            pages.add(LiveRoomScrollFade(child: buildSuperChats()));
             break;
           case "follow":
             keys.add(key);
@@ -1571,12 +1572,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
               ),
             );
-            pages.add(buildLiveEventFlow());
+            pages.add(LiveRoomScrollFade(child: buildLiveEventFlow()));
             break;
           case "settings":
             keys.add(key);
             tabs.add(const Tab(text: "设置"));
-            pages.add(buildSettings());
+            pages.add(LiveRoomScrollFade(child: buildSettings()));
             break;
         }
       }
@@ -1587,7 +1588,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       if (tabs.isEmpty) {
         keys.add("chat");
         tabs.add(const Tab(text: "聊天"));
-        pages.add(buildChatList());
+        pages.add(LiveRoomScrollFade(child: buildChatList()));
       }
       String tabLabel(String key) {
         switch (key) {
