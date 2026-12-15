@@ -930,19 +930,12 @@ void showQualitesInfo(LiveRoomController controller) {
         }
         final item = controller.qualites[i - 1];
         final selection = controller.qualityMenuSelection;
-        final isLockedTarget = controller.qualityLocked.value &&
-            controller.lockedQualityName == item.quality;
         return ListTile(
-          // 锁定名称与当前档位不一致时（-2）不选中任何档位。
           selected: selection == i - 1,
           title: Text(
             item.quality,
             style: const TextStyle(fontSize: 14),
           ),
-          subtitle: isLockedTarget
-              ? Text(controller.qualityComparisonInfo ??
-                  (selection == -2 ? "已锁定，实际播放档位待确认" : "手动锁定"))
-              : const Text("手动锁定"),
           minLeadingWidth: 16,
           onTap: () {
             Utils.hideRightDialog();

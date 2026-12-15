@@ -5488,20 +5488,9 @@ class LiveRoomController extends PlayerController
                 }
                 final item = qualites[i - 1];
                 final index = i - 1;
-                final isLockedTarget =
-                    locked && _lockedQualityName.value == item.quality;
-                final String qualitySubtitle;
-                if (isLockedTarget && selection == -2) {
-                  qualitySubtitle = comparison ?? "已锁定，实际播放档位待确认";
-                } else if (isLockedTarget) {
-                  qualitySubtitle = comparison ?? "手动锁定";
-                } else {
-                  qualitySubtitle = "手动锁定";
-                }
                 return RadioListTile(
                   value: index,
                   title: Text(item.quality),
-                  subtitle: Text(qualitySubtitle),
                 );
               },
             ),
