@@ -26,10 +26,8 @@ class IndexedPage extends GetView<IndexedController> {
       child: Builder(
         builder: (context) => Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          // All window sizes use the same floating bottom navigation. The
-          // indexed pages already reserve 96 px at the end of their scroll
-          // views, so initial content stays clear while scrolled content can
-          // travel behind the glass surface.
+          // Pages can scroll behind the floating bar or use SafeArea to
+          // keep their content above it, as MinePage does.
           extendBody: true,
           body: GlassBackgroundSource(
             enabled: glassEnabled,

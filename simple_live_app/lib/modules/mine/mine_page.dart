@@ -132,7 +132,9 @@ class _MinePageState extends State<MinePage> {
             ),
       child: SafeArea(
         child: ListView(
-          padding: AppStyle.edgeInsetsA4.copyWith(bottom: 96),
+          primary: false,
+          // SafeArea already accounts for the floating bottom navigation.
+          padding: AppStyle.edgeInsetsA4.copyWith(bottom: 0),
           children: [
             AppStyle.vGap12,
             GlassSurface(
