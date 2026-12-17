@@ -781,9 +781,23 @@ class _ChatPanelState extends State<_ChatPanel> {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
     final nearBottom = pos.pixels >= pos.maxScrollExtent - 50;
-    if (_followBottom != nearBottom) {
-      _followBottom = nearBottom;
+    // 内容达到上限后移除头部消息会缩短 maxScrollExtent。此时当前位置
+    // 可能被 ScrollPosition 钳制到末尾，不能据此把用户重新判定为跟随底部。
+    if (!nearBottom && _followBottom) {
+      _followBottom = false;
     }
+  }
+
+  bool _onUserScroll(UserScrollNotification notification) {
+    if (!_scrollController.hasClients) return false;
+    final nearBottom = _scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 50;
+    if (notification.direction == ScrollDirection.forward) {
+      _followBottom = false;
+    } else if (notification.direction == ScrollDirection.idle && nearBottom) {
+      _followBottom = true;
+    }
+    return false;
   }
 
   @override
@@ -885,18 +899,23 @@ class _ChatPanelState extends State<_ChatPanel> {
                     );
                   }
                 });
-                return ListView.builder(
-                  controller: _scrollController,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  itemCount: msgs.length,
-                  itemBuilder: (_, i) {
-                    final msg = msgs[i];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: ChatMessageItem(message: msg),
-                    );
-                  },
+                return NotificationListener<UserScrollNotification>(
+                  onNotification: _onUserScroll,
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    itemCount: msgs.length,
+                    itemBuilder: (_, i) {
+                      final msg = msgs[i];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 1),
+                        child: ChatMessageItem(message: msg),
+                      );
+                    },
+                  ),
                 );
               }),
             ),
