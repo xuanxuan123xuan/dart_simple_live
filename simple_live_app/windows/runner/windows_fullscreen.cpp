@@ -45,6 +45,14 @@ void RedrawNonClientArea(HWND window) {
                RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW);
 }
 
+bool SetWindowStyle(HWND window, int index, LONG_PTR style) {
+  // Changing GWL_STYLE can already clear WS_EX_WINDOWEDGE, so a previous
+  // extended style of zero is a valid success result.
+  SetLastError(ERROR_SUCCESS);
+  return SetWindowLongPtr(window, index, style) != 0 ||
+         GetLastError() == ERROR_SUCCESS;
+}
+
 }  // namespace
 
 bool WindowsFullscreenController::Enter(HWND window) {
@@ -54,7 +62,8 @@ bool WindowsFullscreenController::Enter(HWND window) {
 
   WINDOWPLACEMENT placement{};
   placement.length = sizeof(placement);
-  if (!GetWindowPlacement(window, &placement)) {
+  if (!GetWindowPlacement(window, &placement) ||
+      !GetWindowRect(window, &window_rect_)) {
     return false;
   }
   const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
@@ -66,37 +75,38 @@ bool WindowsFullscreenController::Enter(HWND window) {
   placement_ = placement;
   style_ = GetWindowLongPtr(window, GWL_STYLE);
   ex_style_ = GetWindowLongPtr(window, GWL_EXSTYLE);
-  const LONG_PTR fullscreen_style = style_ & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW);
+  const LONG_PTR fullscreen_style =
+      (style_ & ~static_cast<LONG_PTR>(WS_OVERLAPPEDWINDOW)) | WS_POPUP;
+  const LONG_PTR fullscreen_ex_style =
+      ex_style_ & ~(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME |
+                    WS_EX_STATICEDGE);
 
+  // DWM and style changes can send non-client messages synchronously.
+  active_ = true;
   const DwmTransitionState dwm_transition_state =
       DisableDwmTransitions(window);
   previous_dwm_transitions_ = dwm_transition_state.previous_value;
   previous_dwm_transitions_read_ = dwm_transition_state.previous_value_read;
   dwm_transitions_changed_ = dwm_transition_state.changed;
-  SetWindowLongPtr(window, GWL_STYLE, fullscreen_style);
-  SetWindowLongPtr(window, GWL_EXSTYLE, ex_style_);
-
-  // Mark the frame as fullscreen before SetWindowPos sends WM_NCCALCSIZE.
-  // FlutterWindow can then expand the client area during this same transition
-  // instead of allowing one frame with the old non-client border.
-  active_ = true;
-
   const RECT& monitor_rect = monitor_info.rcMonitor;
-  if (!SetWindowPos(window, HWND_TOP, monitor_rect.left, monitor_rect.top,
+  changing_style_ = true;
+  const bool styled = SetWindowStyle(window, GWL_STYLE, fullscreen_style) &&
+      (GetWindowLongPtr(window, GWL_EXSTYLE) == fullscreen_ex_style ||
+       SetWindowStyle(window, GWL_EXSTYLE, fullscreen_ex_style));
+  changing_style_ = false;
+  if (!styled ||
+      !SetWindowPos(window, HWND_TOP, monitor_rect.left, monitor_rect.top,
                     monitor_rect.right - monitor_rect.left,
                     monitor_rect.bottom - monitor_rect.top,
-                    SWP_FRAMECHANGED | SWP_SHOWWINDOW | SWP_NOOWNERZORDER |
-                        SWP_NOACTIVATE | SWP_NOCOPYBITS)) {
-    SetWindowLongPtr(window, GWL_STYLE, style_);
-    SetWindowLongPtr(window, GWL_EXSTYLE, ex_style_);
-    active_ = false;
-    RedrawNonClientArea(window);
-    RestoreDwmTransitions(window, dwm_transition_state);
-    dwm_transitions_changed_ = false;
+                    SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_NOACTIVATE |
+                        SWP_NOCOPYBITS | SWP_NOREDRAW)) {
+    Exit(window);
     return false;
   }
 
-  RedrawNonClientArea(window);
+  // Repaint the Flutter child only once the final bounds are in place.
+  RedrawWindow(window, nullptr, nullptr,
+               RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
   return true;
 }
 
@@ -112,7 +122,6 @@ bool WindowsFullscreenController::CompleteEnter(HWND window) {
   // Let the resized, borderless frame reach DWM before transitions are
   // enabled again. This prevents the previous non-client frame from being
   // presented during the first fullscreen composition.
-  RedrawNonClientArea(window);
   DwmFlush();
   const DwmTransitionState state{
       previous_dwm_transitions_, previous_dwm_transitions_read_,
@@ -127,29 +136,30 @@ bool WindowsFullscreenController::Exit(HWND window) {
     return !active_;
   }
 
-  const DwmTransitionState dwm_transition_state =
-      DisableDwmTransitions(window);
-  if (dwm_transitions_changed_) {
-    const DwmTransitionState enter_state{
-        previous_dwm_transitions_, previous_dwm_transitions_read_,
-        dwm_transitions_changed_};
-    RestoreDwmTransitions(window, enter_state);
-    dwm_transitions_changed_ = false;
-  }
+  // An interrupted entry already has transitions disabled. Preserve the
+  // pre-entry setting instead of saving the temporary disabled value.
+  const DwmTransitionState dwm_transition_state = dwm_transitions_changed_
+      ? DwmTransitionState{previous_dwm_transitions_,
+                           previous_dwm_transitions_read_, true}
+      : DisableDwmTransitions(window);
+  dwm_transitions_changed_ = false;
   // The regular frame is being restored below. Let WM_NCCALCSIZE calculate
   // the normal client area while the placement is applied.
   active_ = false;
   SetWindowLongPtr(window, GWL_STYLE, style_);
   SetWindowLongPtr(window, GWL_EXSTYLE, ex_style_);
-  const bool placement_restored = SetWindowPlacement(window, &placement_) != FALSE;
+  // A maximized window stays maximized throughout. Restore its actual bounds
+  // directly so Windows never resizes the player to the normal rect first.
+  const bool maximized = placement_.showCmd == SW_SHOWMAXIMIZED;
+  const bool placement_restored =
+      maximized || SetWindowPlacement(window, &placement_) != FALSE;
   const bool frame_updated = SetWindowPos(
-      window, nullptr, 0, 0, 0, 0,
-      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER |
-          SWP_NOACTIVATE | SWP_FRAMECHANGED) != FALSE;
+      window, nullptr, window_rect_.left, window_rect_.top,
+      window_rect_.right - window_rect_.left,
+      window_rect_.bottom - window_rect_.top,
+      SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED |
+          (maximized ? 0 : SWP_NOMOVE | SWP_NOSIZE)) != FALSE;
   RedrawNonClientArea(window);
-  if (placement_restored) {
-    ShowWindow(window, placement_.showCmd);
-  }
   RestoreDwmTransitions(window, dwm_transition_state);
   return placement_restored && frame_updated;
 }

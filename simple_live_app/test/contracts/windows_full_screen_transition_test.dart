@@ -44,7 +44,7 @@ void main() {
     expect(runner, contains('windows_fullscreen_.Exit(GetHandle())'));
   });
 
-  test('desktop layout changes only after native fullscreen settles', () {
+  test('desktop fullscreen waits for the native request before completion', () {
     final source = File(
       'lib/modules/live_room/player/player_controller.dart',
     ).readAsStringSync();
@@ -93,8 +93,37 @@ void main() {
     expect(runner, contains('windows_fullscreen_.CompleteEnter(GetHandle())'));
   });
 
+  test('fullscreen guards style changes and repaints only the client', () {
+    final source = File(
+      'windows/runner/windows_fullscreen.cpp',
+    ).readAsStringSync();
+    final enter = source.substring(
+      source.indexOf('bool WindowsFullscreenController::Enter('),
+      source.indexOf('bool WindowsFullscreenController::Exit('),
+    );
+    final guard = enter.indexOf('active_ = true');
+    expect(guard, greaterThanOrEqualTo(0));
+    expect(enter.indexOf('DisableDwmTransitions(window)'), greaterThan(guard));
+    final changing = enter.indexOf('changing_style_ = true');
+    final style = enter.indexOf('SetWindowStyle(');
+    final ready = enter.indexOf('changing_style_ = false');
+    expect(changing, greaterThan(guard));
+    expect(style, greaterThan(changing));
+    expect(ready, greaterThan(style));
+    expect(enter.indexOf('SetWindowPos('), greaterThan(ready));
+    final runner = File('windows/runner/flutter_window.cpp').readAsStringSync();
+    expect(runner, contains('windows_fullscreen_.IsChangingStyle()'));
+    expect(runner, contains('params->rgrc[0] = params->rgrc[2]'));
+    expect(enter, contains('WS_POPUP'));
+    expect(enter, contains('WS_EX_WINDOWEDGE'));
+    expect(enter, contains('SWP_NOREDRAW'));
+    expect(enter, contains('RDW_ALLCHILDREN'));
+    expect(enter, isNot(contains('RDW_FRAME')));
+    expect(enter, isNot(contains('RedrawNonClientArea(')));
+  });
+
   test(
-    'desktop fullscreen completes native transition after the first frame',
+    'Windows completes the transition after the resized player frame',
     () {
       final source = File(
         'lib/modules/live_room/player/player_controller.dart',
@@ -111,11 +140,16 @@ void main() {
       final desktopEnter = enterFullScreen.substring(desktopStart);
       final frame = desktopEnter.indexOf('WidgetsBinding.instance.endOfFrame');
       final complete = desktopEnter.indexOf('completeEnter()');
-      final state = desktopEnter.indexOf('fullScreenState.value = true');
-
+      final liveRoom = File(
+        'lib/modules/live_room/live_room_controller.dart',
+      ).readAsStringSync();
+      final metrics = liveRoom.substring(
+        liveRoom.indexOf('void didChangeMetrics()'),
+        liveRoom.indexOf('void didChangeAppLifecycleState('),
+      );
+      expect(metrics, contains('applyPendingWindowsFullscreen()'));
       expect(frame, greaterThanOrEqualTo(0));
       expect(complete, greaterThan(frame));
-      expect(state, greaterThan(complete));
     },
   );
 }

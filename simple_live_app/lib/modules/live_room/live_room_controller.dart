@@ -7386,6 +7386,7 @@ ${errorStackTrace ?? ""}''');
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
+    applyPendingWindowsFullscreen();
     refreshIosVideoOutputLimit(force: true);
     _markHoldPreviewOverlayNeedsBuild();
   }

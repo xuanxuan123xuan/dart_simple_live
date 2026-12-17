@@ -108,19 +108,26 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
-  // Returning zero for a proposed non-client recalculation keeps the client
-  // area equal to the full window while the native fullscreen transition is
-  // in progress. This prevents one frame of the old title-bar border from
-  // reaching the Flutter child window.
-  if (message == WM_NCCALCSIZE && wparam != FALSE &&
-      windows_fullscreen_.IsActive()) {
-    return 0;
-  }
-  if (windows_fullscreen_.IsActive() && message == WM_NCPAINT) {
-    return 0;
-  }
-  if (windows_fullscreen_.IsActive() && message == WM_NCACTIVATE) {
-    return TRUE;
+  if (windows_fullscreen_.IsActive()) {
+    switch (message) {
+      case WM_WINDOWPOSCHANGING:
+        if (windows_fullscreen_.IsChangingStyle()) {
+          reinterpret_cast<WINDOWPOS*>(lparam)->flags |= SWP_NOREDRAW;
+        }
+        break;
+      case WM_NCCALCSIZE:
+        // Removing the caption can trigger a frame change at the old size.
+        // Keep the old client rect until SetWindowPos supplies monitor bounds.
+        if (wparam && windows_fullscreen_.IsChangingStyle()) {
+          auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+          params->rgrc[0] = params->rgrc[2];
+        }
+        return 0;
+      case WM_NCPAINT:
+        return 0;
+      case WM_NCACTIVATE:
+        return TRUE;
+    }
   }
 
   switch (message) {

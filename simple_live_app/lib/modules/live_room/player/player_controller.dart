@@ -1816,8 +1816,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
             fullScreenState.value = false;
             return;
           }
-          // Let the native Win32 resize reach Flutter before moving the Video
-          // widget into the fullscreen layout.
           await WidgetsBinding.instance.endOfFrame;
           if (Platform.isWindows) {
             final transitionCompleted = await WindowsFullscreenService
@@ -1828,8 +1826,9 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
               fullScreenState.value = false;
               return;
             }
+          } else {
+            fullScreenState.value = true;
           }
-          fullScreenState.value = true;
           Log.d('Desktop fullscreen: enter complete');
         } catch (e, stackTrace) {
           if (Platform.isWindows) {
@@ -2040,19 +2039,38 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     }
   }
 
+  bool? _pendingWindowsFullscreen;
+
+  // Win32 can resize the Flutter view synchronously during SetWindowPos,
+  // before the method channel returns. Apply the layout on that same frame.
+  void applyPendingWindowsFullscreen() {
+    final target = _pendingWindowsFullscreen;
+    if (target != null) {
+      fullScreenState.value = target;
+    }
+  }
+
   Future<bool> _setWindowsFullScreenState(bool value) async {
     if (!Platform.isWindows) {
       await windowManager.setFullScreen(value);
       return value;
     }
 
+    _pendingWindowsFullscreen = value;
     try {
-      return await WindowsFullscreenService.setFullScreen(value)
+      final applied = await WindowsFullscreenService.setFullScreen(value)
           .timeout(const Duration(seconds: 2));
+      // No metrics callback is required if the client size stays the same.
+      if (applied) {
+        applyPendingWindowsFullscreen();
+      }
+      return applied;
     } catch (e, stackTrace) {
       Log.d(
           'Desktop fullscreen: native transition($value) timed out or failed: $e');
       Log.e('Desktop fullscreen: native transition($value) failed', stackTrace);
+    } finally {
+      _pendingWindowsFullscreen = null;
     }
     return false;
   }
