@@ -33,6 +33,7 @@ import 'package:simple_live_app/modules/other/debug_log_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/app_pages.dart';
+import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
@@ -726,6 +727,7 @@ class MyApp extends StatelessWidget {
       MethodChannel("simple_live/desktop_shortcuts");
   static const MethodChannel _appleMenuChannel =
       MethodChannel("simple_live/ios_menu");
+  static final _appleMenu = AppleMenuNavigation();
   static bool _desktopShortcutHandlerBound = false;
   static bool _appleMenuHandlerBound = false;
   static bool? _desktopShortcutCaptureEnabled;
@@ -753,7 +755,7 @@ class MyApp extends StatelessWidget {
       _desktopShortcutHandlerBound = true;
     }
     if ((Platform.isIOS || Platform.isMacOS) && !_appleMenuHandlerBound) {
-      _appleMenuChannel.setMethodCallHandler(_handleAppleMenuMethod);
+      _appleMenuChannel.setMethodCallHandler(_appleMenu.handle);
       _appleMenuHandlerBound = true;
     }
     if (!_appUpdateAutoCheckStarted) {
@@ -816,6 +818,7 @@ class MyApp extends StatelessWidget {
         //debugShowCheckedModeBanner: false,
         navigatorObservers: [
           FlutterSmartDialog.observer,
+          if (Platform.isIOS || Platform.isMacOS) _appleMenu,
           _RouteDiagObserver(),
         ],
         builder: FlutterSmartDialog.init(
@@ -923,38 +926,6 @@ class MyApp extends StatelessWidget {
         ),
       );
     }));
-  }
-
-  static Future<void> _handleAppleMenuMethod(MethodCall call) async {
-    switch (call.method) {
-      case "openHome":
-        Get.offAllNamed(RoutePath.kIndex);
-        break;
-      case "openFollow":
-        Get.toNamed(RoutePath.kFollowUser);
-        break;
-      case "openSearch":
-        Get.toNamed(RoutePath.kSearch);
-        break;
-      case "openHistory":
-        Get.toNamed(RoutePath.kHistory);
-        break;
-      case "openSettings":
-        Get.toNamed(RoutePath.kSettings);
-        break;
-      case "openHelp":
-        Get.toNamed(RoutePath.kHelp);
-        break;
-      case "openAbout":
-        Get.toNamed(RoutePath.kAbout);
-        break;
-      case "openUpdate":
-        Get.toNamed(RoutePath.kAppUpdate);
-        break;
-      case "openProfileBackup":
-        Get.toNamed(RoutePath.kProfileBackup);
-        break;
-    }
   }
 
   static Future<void> _openOhosNotificationTarget(
