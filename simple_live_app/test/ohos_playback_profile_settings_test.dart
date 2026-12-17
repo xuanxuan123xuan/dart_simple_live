@@ -96,7 +96,12 @@ void main() {
 
   test('settings page gates the profile on native capability', () {
     final page =
-        File('lib/modules/settings/other/other_settings_page.dart').readAsStringSync();
+        File('lib/modules/settings/play_settings_page.dart').readAsStringSync();
+    final advanced = File('lib/modules/settings/other/other_settings_page.dart')
+        .readAsStringSync();
+
+    expect(advanced, isNot(contains('播放缓冲策略')));
+    expect(advanced, contains('当前平台暂无可用的高级设置'));
 
     expect(
       page,

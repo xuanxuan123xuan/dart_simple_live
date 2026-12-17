@@ -55,7 +55,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                 Text("平台显示与排序", style: Get.textTheme.titleSmall),
                 const SizedBox(height: 4),
                 Text(
-                  "长按拖动排序。首页、分类和聚合搜索立即生效，关注和历史不受影响。",
+                  "显示和排序立即生效；长按平台行或拖动手柄排序",
                   style: Get.textTheme.bodySmall,
                 ),
               ],

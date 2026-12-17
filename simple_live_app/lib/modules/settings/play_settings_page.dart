@@ -3,11 +3,14 @@ import 'dart:io';
 import 'package:floating/floating.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
+import 'package:simple_live_app/modules/live_room/player/ohos_playback_profile_policy.dart';
 import 'package:simple_live_app/services/ohos_pip_service.dart';
+import 'package:simple_live_app/services/ohos_playback_capabilities_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
@@ -62,8 +65,8 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                   () => Visibility(
                     visible: Platform.isAndroid,
                     child: SettingsSwitch(
-                      title: "兼容模式",
-                      subtitle: "若播放卡顿可尝试打开此选项",
+                      title: "播放器兼容模式",
+                      subtitle: "适用于部分设备出现黑屏、无画面、播放卡顿等问题。启用后使用 MediaCodec 嵌入式渲染。",
                       value: controller.playerCompatMode.value,
                       onChanged: (e) {
                         controller.setPlayerCompatMode(e);
@@ -107,7 +110,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsMenu<LivePlayerLayoutMode>(
                     title: "抖音双屏布局",
-                    subtitle: "自动跟随视频比例，手动选择仅影响抖音",
+                    subtitle: "自动按直播流比例显示，或手动指定方向",
                     value: controller.dualScreenLayoutMode.value,
                     valueMap: {
                       for (final mode in LivePlayerLayoutMode.values)
@@ -142,7 +145,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsSwitch(
                     title: "允许后台继续播放",
-                    subtitle: "听直播始终支持后台与息屏播放；视频播放按此开关，仍可能受系统省电策略限制",
+                    subtitle: "听直播支持后台及息屏；普通视频按此开关执行",
                     value: controller.allowBackgroundPlayback.value,
                     onChanged: (e) {
                       controller.setAllowBackgroundPlayback(e);
@@ -168,6 +171,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                       onChanged: controller.setOhosNetworkFluctuationNotice,
                     ),
                   ),
+                  _OhosPlaybackProfileSection(controller: controller),
                 ],
               ],
             ),
@@ -234,6 +238,23 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                   ),
                 ),
               ],
+            ),
+          ),
+          Padding(
+            padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
+            child: Text(
+              "关注列表长按预览",
+              style: Get.textTheme.titleSmall,
+            ),
+          ),
+          SettingsCard(
+            child: Obx(
+              () => SettingsSwitch(
+                title: "长按预览时播放声音",
+                subtitle: "关闭时预览小窗保持静音，不影响正在观看的直播",
+                value: controller.liveRoomHoldPreviewAudio.value,
+                onChanged: controller.setLiveRoomHoldPreviewAudio,
+              ),
             ),
           ),
           Padding(
@@ -328,6 +349,115 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
         ],
       ),
     );
+  }
+}
+
+class _OhosPlaybackProfileSection extends StatefulWidget {
+  const _OhosPlaybackProfileSection({required this.controller});
+
+  final AppSettingsController controller;
+
+  @override
+  State<_OhosPlaybackProfileSection> createState() =>
+      _OhosPlaybackProfileSectionState();
+}
+
+class _OhosPlaybackProfileSectionState
+    extends State<_OhosPlaybackProfileSection> {
+  late final Future<OhosPlaybackCapabilities> _capabilities =
+      OhosPlaybackCapabilitiesService.instance.getCapabilities(refresh: true);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<OhosPlaybackCapabilities>(
+      future: _capabilities,
+      builder: (context, snapshot) {
+        // Do not expose a preference that the native bridge cannot actually
+        // honor. Capability failures are intentionally fail-closed.
+        if (snapshot.connectionState != ConnectionState.done ||
+            snapshot.data?.lowLatencyExperimentalSupported != true) {
+          return const SizedBox.shrink();
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppStyle.divider,
+            Obx(
+              () => SettingsMenu<String>(
+                title: "播放缓冲策略",
+                subtitle: _subtitleFor(
+                  widget.controller.ohosPlaybackProfile.value,
+                ),
+                value: widget.controller.ohosPlaybackProfile.value,
+                valueMap: const {
+                  AppSettingsController.kOhosPlaybackProfileStable: "稳定",
+                  AppSettingsController
+                      .kOhosPlaybackProfileLowLatencyExperimental: "低延迟（实验）",
+                },
+                onChanged: widget.controller.setOhosPlaybackProfile,
+              ),
+            ),
+            Padding(
+              padding: AppStyle.edgeInsetsH16.copyWith(bottom: 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  "低延迟（实验）仅对 HTTP-FLV 生效，可能增加首帧失败、缓冲和耗电；异常时会在当前播放会话内回退稳定档。实际生效档位以当前播放会话为准。",
+                  style: Get.textTheme.bodySmall?.copyWith(
+                    color: Colors.grey,
+                  ),
+                ),
+              ),
+            ),
+            _buildEffectiveProfileLabel(),
+          ],
+        );
+      },
+    );
+  }
+
+  String _subtitleFor(String profile) {
+    if (profile ==
+        AppSettingsController.kOhosPlaybackProfileLowLatencyExperimental) {
+      return "当前偏好：低延迟（实验）；仅 HTTP-FLV 生效，异常时自动回退稳定档";
+    }
+    return "当前偏好：稳定；优先保证起播和连续播放";
+  }
+
+  Widget _buildEffectiveProfileLabel() {
+    final style = Get.textTheme.bodySmall?.copyWith(color: Colors.grey);
+    final padding = AppStyle.edgeInsetsH16.copyWith(bottom: 8);
+    // 无活动直播间时 LiveRoomController 未注册，builder 读不到任何 Rx，
+    // 此时套 Obx 会抛 improper use 异常，release 下渲染成灰色错误块，故直接给静态文案。
+    if (!Get.isRegistered<LiveRoomController>()) {
+      return Padding(
+        padding: padding,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text("本次会话实际生效：暂无活动播放会话", style: style),
+        ),
+      );
+    }
+    final roomController = Get.find<LiveRoomController>();
+    return Obx(
+      () => Padding(
+        padding: padding,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(_labelFromController(roomController), style: style),
+        ),
+      ),
+    );
+  }
+
+  String _labelFromController(LiveRoomController roomController) {
+    final status = roomController.ohosPlaybackProfileStatus.value;
+    final reason = roomController.ohosPlaybackProfileReason.value;
+    if (reason == OhosPlaybackProfileDecisionReason.sessionFallback.name) {
+      return "本次会话实际生效：稳定（实验档已回退）";
+    }
+    return "本次会话实际生效：$status";
   }
 }
 
