@@ -1,0 +1,120 @@
+import 'package:flutter/material.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+
+class GlassPopupMenuItem<T> {
+  const GlassPopupMenuItem(this.value, this.label, {this.icon});
+
+  final T value;
+  final String label;
+  final IconData? icon;
+}
+
+/// Keeps Flutter's popup route, focus handling and screen-edge constraints.
+class GlassPopupMenu<T> extends StatelessWidget {
+  const GlassPopupMenu({
+    required this.tooltip,
+    required this.items,
+    required this.onSelected,
+    this.selectedValue,
+    this.icon,
+    this.child,
+    super.key,
+  }) : assert(icon == null || child == null);
+
+  final String tooltip;
+  final List<GlassPopupMenuItem<T>> items;
+  final ValueChanged<T> onSelected;
+  final T? selectedValue;
+  final Widget? icon;
+  final Widget? child;
+
+  static const _radius = 16.0;
+  static const _padding = EdgeInsets.all(8);
+
+  @override
+  Widget build(BuildContext context) {
+    // PopupMenuButton subtracts half the vertical padding for icon triggers.
+    final gap = 4.0 + (child == null ? _padding.vertical / 2 : 0);
+    return PopupMenuButton<T>(
+      tooltip: tooltip,
+      padding: _padding,
+      position: PopupMenuPosition.under,
+      offset: Offset(0, gap),
+      color: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 3,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(_radius)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      menuPadding: EdgeInsets.zero,
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        _GlassMenuPanel<T>(items: items, selectedValue: selectedValue),
+      ],
+      icon: icon,
+      child: child,
+    );
+  }
+}
+
+// A single route entry gives the entire menu one clipped backdrop. Each
+// PopupMenuItem still handles its own semantics, keyboard input and pop.
+class _GlassMenuPanel<T> extends PopupMenuEntry<T> {
+  const _GlassMenuPanel({required this.items, required this.selectedValue});
+
+  final List<GlassPopupMenuItem<T>> items;
+  final T? selectedValue;
+
+  @override
+  double get height => items.length * kMinInteractiveDimension + 12;
+
+  @override
+  bool represents(T? value) => items.any((item) => item.value == value);
+
+  @override
+  State<_GlassMenuPanel<T>> createState() => _GlassMenuPanelState<T>();
+}
+
+class _GlassMenuPanelState<T> extends State<_GlassMenuPanel<T>> {
+  @override
+  Widget build(BuildContext context) {
+    return GlassOverlaySurface(
+      radius: GlassPopupMenu._radius,
+      liveBackdrop: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final item in widget.items)
+              PopupMenuItem<T>(
+                value: item.value,
+                child: Semantics(
+                  selected: widget.selectedValue == null
+                      ? null
+                      : item.value == widget.selectedValue,
+                  child: Row(
+                    children: [
+                      if (item.icon != null) ...[
+                        Icon(item.icon, size: 22),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(child: Text(item.label)),
+                      if (item.value == widget.selectedValue) ...[
+                        const SizedBox(width: 12),
+                        Icon(Icons.check_rounded,
+                            size: 20,
+                            color: Theme.of(context).colorScheme.primary),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

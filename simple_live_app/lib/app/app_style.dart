@@ -82,14 +82,6 @@ class AppStyle {
       surfaceTintColor: Colors.transparent,
       elevation: 12,
     ),
-    popupMenuTheme: const PopupMenuThemeData(
-      color: Color(0xB8F8FAFF),
-      surfaceTintColor: Colors.transparent,
-      elevation: 10,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-      ),
-    ),
 
     // radioTheme: RadioThemeData(
     //   fillColor: MaterialStateProperty.all(AppColors.lightColorScheme.primary),
@@ -156,14 +148,6 @@ class AppStyle {
     drawerTheme: const DrawerThemeData(
       surfaceTintColor: Colors.transparent,
       elevation: 12,
-    ),
-    popupMenuTheme: const PopupMenuThemeData(
-      color: Color(0xC414171B),
-      surfaceTintColor: Colors.transparent,
-      elevation: 10,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-      ),
     ),
     // radioTheme: RadioThemeData(
     //   fillColor: MaterialStateProperty.all(AppColors.darkColorScheme.primary),
