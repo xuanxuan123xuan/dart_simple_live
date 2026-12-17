@@ -18,6 +18,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/desktop_startup_args.dart';
+import 'package:simple_live_app/app/desktop_window_bounds.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
@@ -86,6 +87,11 @@ void main(List<String> args) async {
   }
 
   await initializeApplication(args);
+  // GTK shows the window on the first frame. Size it before Flutter lays
+  // out that frame, and avoid a second visible resize on macOS as well.
+  if (Platform.isMacOS || Platform.isLinux) {
+    await _desktopWindowLifecycle.restoreWindowPlacement();
+  }
   runApp(AppGlassController.wrap(const MyApp()));
   unawaited(setupDesktopWindowLifecycle());
 }
@@ -376,7 +382,9 @@ Future<void> setupDesktopWindowLifecycle() async {
   }
   await WidgetsBinding.instance.endOfFrame;
   Log.i("准备显示桌面窗口");
-  await _desktopWindowLifecycle.restoreWindowPlacement();
+  if (Platform.isWindows) {
+    await _desktopWindowLifecycle.restoreWindowPlacement();
+  }
   await windowManager.show();
   await windowManager.focus();
   await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -402,22 +410,36 @@ class _DesktopWindowLifecycle with WindowListener {
         return;
       }
       final settings = AppSettingsController.instance;
-      if (settings.rememberWindowPlacement.value) {
-        final bounds = await _validSavedBounds();
-        if (bounds != null) {
-          await windowManager.setBounds(bounds);
-        } else {
-          await windowManager.center();
-        }
-        if (settings.desktopWindowMaximized) {
-          await windowManager.maximize();
-        }
-      } else {
+      final remember = settings.rememberWindowPlacement.value;
+      final saved = remember ? await _validSavedBounds() : null;
+      if (saved != null) {
+        await windowManager.setBounds(saved);
+      } else if (Platform.isWindows) {
         await windowManager.center();
+      } else {
+        final displays = await screenRetriever.getAllDisplays();
+        final cursor = await screenRetriever.getCursorScreenPoint();
+        final display = displays
+                .where((d) => displayWorkArea(d).contains(cursor))
+                .firstOrNull ??
+            await screenRetriever.getPrimaryDisplay();
+        final area = windowPlacementArea(display, isLinux: Platform.isLinux);
+        await windowManager.setBounds(
+          centeredWindowBounds(area, await windowManager.getSize()),
+        );
+      }
+      if (remember && settings.desktopWindowMaximized) {
+        await windowManager.maximize();
       }
     } catch (e) {
       Log.logPrint(e);
-      await windowManager.center();
+      // Screen discovery can fail for center() too. Keep the native default
+      // in that case so the first frame can still be rendered.
+      try {
+        await windowManager.center();
+      } catch (error) {
+        Log.logPrint(error);
+      }
     } finally {
       _restoring = false;
     }
@@ -430,15 +452,11 @@ class _DesktopWindowLifecycle with WindowListener {
     }
     final displays = await screenRetriever.getAllDisplays();
     for (final display in displays) {
-      final displayRect = Rect.fromLTWH(
-        display.visiblePosition?.dx ?? 0,
-        display.visiblePosition?.dy ?? 0,
-        display.visibleSize?.width ?? display.size.width,
-        display.visibleSize?.height ?? display.size.height,
-      );
-      if (!displayRect.contains(bounds.center)) {
+      if (!displayWorkArea(display).contains(bounds.center)) {
         continue;
       }
+      final displayRect =
+          windowPlacementArea(display, isLinux: Platform.isLinux);
       final width = bounds.width.clamp(280.0, displayRect.width).toDouble();
       final height = bounds.height.clamp(280.0, displayRect.height).toDouble();
 

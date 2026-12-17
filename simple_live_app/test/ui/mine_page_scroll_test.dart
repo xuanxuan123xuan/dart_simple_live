@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/mine_page.dart';
 
 void main() {
@@ -9,12 +10,13 @@ void main() {
     const barHeight = 72.0;
     final view = tester.view;
     view.devicePixelRatio = 1;
-    view.physicalSize = const Size(400, 1000);
+    view.physicalSize = const Size(1280, 800);
     addTearDown(view.resetDevicePixelRatio);
     addTearDown(view.resetPhysicalSize);
 
-    await tester.pumpWidget(const GetMaterialApp(
-      home: Scaffold(
+    await tester.pumpWidget(GetMaterialApp(
+      theme: AppStyle.lightTheme,
+      home: const Scaffold(
         extendBody: true,
         bottomNavigationBar: SizedBox(height: barHeight),
         body: MinePage(),
@@ -25,6 +27,15 @@ void main() {
     final position =
         tester.state<ScrollableState>(find.byType(Scrollable)).position;
     final lastTile = find.widgetWithText(ListTile, '检查更新');
+
+    // The default macOS and Linux content area should show the last option
+    // above the floating navigation without scrolling.
+    expect(position.maxScrollExtent, 0);
+    expect(tester.getBottomLeft(lastTile).dy,
+        lessThanOrEqualTo(view.physicalSize.height - barHeight));
+
+    view.physicalSize = const Size(400, 1000);
+    await tester.pumpAndSettle();
     final fitHeight = tester.getBottomLeft(lastTile).dy + barHeight;
     view.physicalSize = Size(400, fitHeight);
     await tester.pumpAndSettle();
