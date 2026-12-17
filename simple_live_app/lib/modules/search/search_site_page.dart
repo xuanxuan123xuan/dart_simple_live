@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
-import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/search/search_list_controller.dart';
 import 'package:simple_live_app/modules/search/search_list_view.dart';
-import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/modules/search/search_toolbar.dart';
 
 class SearchSiteRouteArgs {
   const SearchSiteRouteArgs({
@@ -67,62 +66,16 @@ class SearchSitePage extends StatelessWidget {
         scrolledUnderElevation: 0,
         forceMaterialTransparency: true,
         titleSpacing: 8,
-        title: GlassSurface(
-          role: GlassSurfaceRole.navigation,
-          radius: 22,
-          liveBackdrop: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: "返回",
-                onPressed: Get.back,
-                icon: const Icon(Icons.arrow_back),
-              ),
-              Obx(
-                () => DropdownButtonHideUnderline(
-                  child: DropdownButton<int>(
-                    value: controller.searchMode.value,
-                    isDense: true,
-                    alignment: Alignment.center,
-                    dropdownColor: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHigh
-                        .withAlpha(226),
-                    padding: EdgeInsets.zero,
-                    iconSize: 16,
-                    items: const [
-                      DropdownMenuItem(value: 0, child: Text("房间")),
-                      DropdownMenuItem(value: 1, child: Text("主播")),
-                    ],
-                    onChanged: (value) => controller.search(mode: value ?? 0),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: controller.searchController,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  textAlignVertical: TextAlignVertical.center,
-                  decoration: const InputDecoration(
-                    hintText: "搜点什么吧",
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onSubmitted: (_) => controller.search(),
-                ),
-              ),
-              IconButton(
-                tooltip: "搜索",
-                onPressed: controller.search,
-                icon: const Icon(Icons.search),
-              ),
-              Padding(
-                padding: AppStyle.edgeInsetsR12,
-                child: Image.asset(args.site.logo, width: 24),
-              ),
-            ],
+        title: Obx(
+          () => SearchToolbar(
+            controller: controller.searchController,
+            mode: controller.searchMode.value,
+            onModeChanged: (value) => controller.search(mode: value),
+            onSearch: controller.search,
+            trailing: Padding(
+              padding: AppStyle.edgeInsetsR12,
+              child: Image.asset(args.site.logo, width: 24),
+            ),
           ),
         ),
       ),

@@ -1,0 +1,47 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_live_app/modules/search/search_toolbar.dart';
+
+void main() {
+  for (final withLogo in [false, true]) {
+    testWidgets('centers the query and switches modes (logo: $withLogo)',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = TextEditingController(text: 'test');
+      addTearDown(controller.dispose);
+      var mode = 0;
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          appBar: AppBar(
+            titleSpacing: 8,
+            title: StatefulBuilder(
+              builder: (_, setState) => SearchToolbar(
+                controller: controller,
+                mode: mode,
+                onModeChanged: (value) => setState(() => mode = value),
+                onSearch: () {},
+                trailing: withLogo ? const SizedBox(width: 36) : null,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final field = find.byType(EditableText);
+      final centerY = tester.getCenter(find.byIcon(Icons.search)).dy;
+      expect(tester.getCenter(field).dy, closeTo(centerY, 1));
+      expect(tester.widget<EditableText>(field).textAlign, TextAlign.center);
+      await tester.tap(find.text('房间'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byIcon(Icons.check_rounded)).dy,
+          greaterThan(tester.getBottomLeft(field).dy));
+      await tester.tap(find.text('主播'));
+      await tester.pumpAndSettle();
+      expect(mode, 1);
+      expect(controller.text, 'test');
+      expect(tester.getCenter(field).dy, closeTo(centerY, 1));
+    });
+  }
+}
