@@ -13,8 +13,9 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
-import 'package:simple_live_app/modules/live_room/widgets/ohos_recording_setting_tile.dart';
+import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
@@ -970,6 +971,10 @@ void showDanmakuSettings(LiveRoomController controller) {
 }
 
 void showPlayerSettings(LiveRoomController controller) {
+  if (!controller.videoPresentationEnabled) {
+    SmartDialog.showToast('请先返回视频');
+    return;
+  }
   if (controller.useBottomSheetPlayerMenus) {
     controller.showPlayerSettingsSheet();
     return;
@@ -983,20 +988,51 @@ void showPlayerSettings(LiveRoomController controller) {
         padding: AppStyle.edgeInsetsV12,
         children: [
           if (Utils.isOhos)
-            OhosRecordingSettingTile(
-              controller: controller,
-              contentPadding: AppStyle.edgeInsetsH16,
+            RecordingMenuTile(
+              recording: controller.recordingCoordinator,
+              unavailableReason: () =>
+                  controller.ohosRecordingUnavailableReason,
+              closeMenu: Utils.hideRightDialog,
             ),
-          if (Utils.isOhos) AppStyle.divider,
+          if (controller.supportsDouyinDualScreenLayout) ...[
+            Padding(
+              padding: AppStyle.edgeInsetsH16.copyWith(top: 8, bottom: 4),
+              child: const Text(
+                "抖音双屏布局",
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            RadioGroup<LivePlayerLayoutMode>(
+              groupValue:
+                  AppSettingsController.instance.dualScreenLayoutMode.value,
+              onChanged: (mode) {
+                if (mode == null) return;
+                AppSettingsController.instance.setDualScreenLayoutMode(mode);
+                controller.updateScaleMode();
+                controller.update();
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final mode in LivePlayerLayoutMode.values)
+                    RadioListTile<LivePlayerLayoutMode>(
+                      value: mode,
+                      contentPadding: AppStyle.edgeInsetsH4,
+                      title: Text(mode.label),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+            ),
+            AppStyle.divider,
+          ],
           Padding(
             padding: AppStyle.edgeInsetsH16,
             child: Text(
-              "播放器设置",
+              "画面尺寸",
               style: Get.textTheme.titleMedium,
             ),
           ),
-          if (controller.supportsDouyinDualScreenLayout)
-            controller.buildDualScreenSetting(),
           RadioGroup<int>(
             groupValue: AppSettingsController.instance.scaleMode.value,
             onChanged: (e) {
