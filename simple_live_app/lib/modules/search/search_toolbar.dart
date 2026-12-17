@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 class SearchToolbar extends StatelessWidget {
@@ -38,37 +39,13 @@ class SearchToolbar extends StatelessWidget {
               onPressed: Get.back,
               icon: const Icon(Icons.arrow_back),
             ),
-            PopupMenuButton<int>(
+            GlassPopupMenu<int>(
               tooltip: '搜索类型',
-              position: PopupMenuPosition.under,
-              offset: const Offset(0, 4),
-              color: colors.surfaceContainerHigh,
-              elevation: 4,
-              shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.all(Radius.circular(18)),
-              ),
-              clipBehavior: Clip.antiAlias,
+              selectedValue: mode,
               onSelected: onModeChanged,
-              itemBuilder: (_) => [
+              items: [
                 for (final (index, label) in _labels.indexed)
-                  PopupMenuItem(
-                    value: index,
-                    child: Semantics(
-                      selected: mode == index,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(label),
-                          if (mode == index)
-                            Icon(
-                              Icons.check_rounded,
-                              size: 20,
-                              color: colors.primary,
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  GlassPopupMenuItem(index, label),
               ],
               child: SizedBox(
                 height: 48,

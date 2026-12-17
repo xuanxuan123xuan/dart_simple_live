@@ -9,6 +9,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -187,14 +188,14 @@ class _RankPanelState extends State<_RankPanel> {
           ),
         ),
         if (total > 0)
-          PopupMenuButton<_RankFilter>(
+          GlassPopupMenu<_RankFilter>(
             tooltip: "筛选榜单",
-            initialValue: _filter,
+            selectedValue: _filter,
             onSelected: (value) => setState(() => _selectedFilter = value),
-            itemBuilder: (_) => [
+            items: [
               for (final option in _RankFilter.values)
                 if (option != _RankFilter.high || _showHighFilter)
-                  PopupMenuItem(value: option, child: Text(option.label)),
+                  GlassPopupMenuItem(option, option.label),
             ],
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),

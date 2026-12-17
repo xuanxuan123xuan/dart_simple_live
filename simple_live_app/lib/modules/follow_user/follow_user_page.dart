@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
-import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
@@ -16,6 +15,7 @@ import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 
@@ -139,55 +139,25 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ),
           ],
-          Obx(
-            () {
-              final glassEnabled =
-                  AppSettingsController.instance.glassMode.value !=
-                      AppGlassMode.off;
-              final theme = Theme.of(context);
-              return PopupMenuButton<String>(
-                tooltip: "更多",
-                color: glassEnabled
-                    ? theme.popupMenuTheme.color
-                    : theme.colorScheme.surfaceContainerHigh,
-                surfaceTintColor: Colors.transparent,
-                onSelected: (value) {
-                  switch (value) {
-                    case "data":
-                      Get.toNamed(
-                        RoutePath.kProfileBackup,
-                        arguments: ProfileBackupController.kFollowDataArgument,
-                      );
-                      break;
-                    case "tags":
-                      showTagsManager(controller);
-                      break;
-                  }
-                },
-                itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: "data",
-                    child: Row(
-                      children: [
-                        Icon(Remix.file_transfer_line),
-                        SizedBox(width: 12),
-                        Text("数据管理"),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: "tags",
-                    child: Row(
-                      children: [
-                        Icon(Remix.price_tag_line),
-                        SizedBox(width: 12),
-                        Text("标签管理"),
-                      ],
-                    ),
-                  ),
-                ],
-                icon: const Icon(Icons.more_vert),
-              );
+          GlassPopupMenu<String>(
+            tooltip: "更多",
+            icon: const Icon(Icons.more_vert),
+            items: const [
+              GlassPopupMenuItem("data", "数据管理", icon: Remix.file_transfer_line),
+              GlassPopupMenuItem("tags", "标签管理", icon: Remix.price_tag_line),
+            ],
+            onSelected: (value) {
+              switch (value) {
+                case "data":
+                  Get.toNamed(
+                    RoutePath.kProfileBackup,
+                    arguments: ProfileBackupController.kFollowDataArgument,
+                  );
+                  break;
+                case "tags":
+                  showTagsManager(controller);
+                  break;
+              }
             },
           ),
         ],
