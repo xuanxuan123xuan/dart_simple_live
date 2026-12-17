@@ -1,6 +1,3 @@
-import 'dart:io';
-
-import 'package:hive/hive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -13,6 +10,19 @@ import 'package:simple_live_app/modules/recordings/recording_session_tile.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+
+class _RecordingSettings extends LocalStorageService {
+  final _values = <Object?, Object?>{};
+
+  @override
+  T getValue<T>(dynamic key, T defaultValue) =>
+      _values.containsKey(key) ? _values[key] as T : defaultValue;
+
+  @override
+  Future<void> setValue<T>(dynamic key, T value) async {
+    _values[key] = value;
+  }
+}
 
 class _RoomRecording extends LiveRoomRecordingCoordinator {
   _RoomRecording()
@@ -121,21 +131,11 @@ void main() {
   });
 
   group('recording dialogs', () {
-    late Directory hiveDirectory;
     late LocalStorageService storage;
-
-    setUpAll(() async {
-      hiveDirectory = await Directory.systemTemp.createTemp(
-        'simple-live-recording-dialogs-',
-      );
-      Hive.init(hiveDirectory.path);
-      storage = LocalStorageService();
-      await storage.init();
-    });
 
     setUp(() {
       Get.testMode = true;
-      Get.put<LocalStorageService>(storage);
+      storage = Get.put<LocalStorageService>(_RecordingSettings());
     });
 
     tearDown(() async {
@@ -143,8 +143,7 @@ void main() {
       Get.reset();
     });
 
-    testWidgets('recording mode chooser uses the glass dialog route',
-        (tester) async {
+    Future<void> openModeChooser(WidgetTester tester) async {
       await tester.pumpWidget(
         GetMaterialApp(
           theme: AppStyle.lightTheme,
@@ -161,6 +160,11 @@ void main() {
 
       await tester.tap(find.text('open recording mode'));
       await tester.pumpAndSettle();
+    }
+
+    testWidgets('recording mode chooser uses the glass dialog route',
+        (tester) async {
+      await openModeChooser(tester);
 
       expect(find.byType(GlassOverlaySurface), findsOneWidget);
       expect(
@@ -168,6 +172,7 @@ void main() {
         findsOneWidget,
       );
 
+      expect(find.text('自动合成弹幕'), findsOneWidget);
       await tester.tap(find.text('视频＋弹幕数据'));
       await tester.tap(find.text('确定'));
       await tester.pumpAndSettle();
@@ -175,7 +180,41 @@ void main() {
         storage.getValue<String>('RecordingMode', ''),
         RecordingMode.videoWithDanmaku.name,
       );
-    });
+    },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        }));
+
+    testWidgets('unsupported danmaku recording modes fall back to video only',
+        (tester) async {
+      await storage.setValue('RecordingMode', RecordingMode.burnDanmaku.name);
+      await openModeChooser(tester);
+
+      expect(find.text('仅视频'), findsOneWidget);
+      expect(find.text('视频＋弹幕数据'), findsNothing);
+      expect(find.text('自动合成弹幕'), findsNothing);
+      final group = tester.widget<RadioGroup<RecordingMode>>(
+        find.byType(RadioGroup<RecordingMode>),
+      );
+      expect(group.groupValue, RecordingMode.videoOnly);
+
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(storage.getValue<String>('RecordingMode', ''), 'videoOnly');
+
+      final recording = _RoomRecording();
+      await expectLater(
+        recording.start(RecordingMode.burnDanmaku),
+        throwsStateError,
+      );
+      await recording.close();
+    },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.android,
+          TargetPlatform.iOS,
+          TargetPlatform.macOS,
+        }));
 
     testWidgets('delete confirmation uses the glass dialog route',
         (tester) async {

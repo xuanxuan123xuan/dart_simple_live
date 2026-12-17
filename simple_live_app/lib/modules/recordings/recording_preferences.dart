@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -10,6 +11,13 @@ import 'package:simple_live_app/services/recording/recording_models.dart';
 
 const _recordingModeKey = 'RecordingMode';
 const _recordingDirectoryKey = 'RecordingDirectory';
+
+// The bundled Android and Apple libmpv builds lack the fingerprint filter.
+List<RecordingMode> get availableRecordingModes =>
+    switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.linux => RecordingMode.values,
+      _ => const [RecordingMode.videoOnly],
+    };
 
 String recordingModeLabel(RecordingMode mode) => switch (mode) {
       RecordingMode.videoOnly => '仅视频',
@@ -26,7 +34,8 @@ String recordingModeDescription(RecordingMode mode) => switch (mode) {
 Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
   final storage = LocalStorageService.instance;
   final saved = storage.getValue<String>(_recordingModeKey, 'videoOnly');
-  var selected = RecordingMode.values.firstWhere(
+  final modes = availableRecordingModes;
+  var selected = modes.firstWhere(
     (mode) => mode.name == saved,
     orElse: () => RecordingMode.videoOnly,
   );
@@ -43,7 +52,7 @@ Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
           },
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: RecordingMode.values.map((mode) {
+            children: modes.map((mode) {
               return RadioListTile<RecordingMode>(
                 contentPadding: EdgeInsets.zero,
                 value: mode,

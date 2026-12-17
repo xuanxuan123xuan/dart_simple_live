@@ -230,6 +230,9 @@ class LiveRoomRecordingCoordinator extends ChangeNotifier {
   }
 
   Future<void> _requestStart(RecordingMode mode) {
+    if (!availableRecordingModes.contains(mode)) {
+      return Future<void>.error(StateError('当前平台仅支持视频录制'));
+    }
     _intentMode = mode;
     _intentRoom = _roomKey;
     final revision = ++_intentRevision;
