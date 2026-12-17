@@ -2,6 +2,7 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private var menuChannel: FlutterMethodChannel?
   private var shortcutChannel: FlutterMethodChannel?
   private var shortcutCaptureEnabled = false
   private var shortcutMonitor: Any?
@@ -16,6 +17,9 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    menuChannel = FlutterMethodChannel(
+      name: "simple_live/ios_menu",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
     configureDesktopShortcuts(binaryMessenger: flutterViewController.engine.binaryMessenger)
 
     super.awakeFromNib()
@@ -25,6 +29,42 @@ class MainFlutterWindow: NSWindow {
     if let shortcutMonitor = shortcutMonitor {
       NSEvent.removeMonitor(shortcutMonitor)
     }
+  }
+
+  @IBAction func openProfileBackup(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openProfileBackup", arguments: nil)
+  }
+
+  @IBAction func openHome(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openHome", arguments: nil)
+  }
+
+  @IBAction func openFollow(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openFollow", arguments: nil)
+  }
+
+  @IBAction func openSearch(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openSearch", arguments: nil)
+  }
+
+  @IBAction func openHistory(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openHistory", arguments: nil)
+  }
+
+  @IBAction func openSettings(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openSettings", arguments: nil)
+  }
+
+  @IBAction func openHelp(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openHelp", arguments: nil)
+  }
+
+  @IBAction func openAbout(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openAbout", arguments: nil)
+  }
+
+  @IBAction func openUpdate(_ sender: NSMenuItem) {
+    menuChannel?.invokeMethod("openUpdate", arguments: nil)
   }
 
   private func configureDesktopShortcuts(binaryMessenger: FlutterBinaryMessenger) {
@@ -52,7 +92,9 @@ class MainFlutterWindow: NSWindow {
       guard let self = self else {
         return event
       }
-      guard let key = self.shortcutKey(for: event) else {
+      // Leave Command combinations to the menu, including ⇧⌘F for search.
+      guard !event.modifierFlags.contains(.command),
+            let key = self.shortcutKey(for: event) else {
         return event
       }
       self.sendShortcutEvent(key)

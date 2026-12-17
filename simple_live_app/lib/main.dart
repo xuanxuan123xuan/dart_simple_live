@@ -706,10 +706,10 @@ void initCoreLog() {
 class MyApp extends StatelessWidget {
   static const MethodChannel _desktopShortcutChannel =
       MethodChannel("simple_live/desktop_shortcuts");
-  static const MethodChannel _iosMenuChannel =
+  static const MethodChannel _appleMenuChannel =
       MethodChannel("simple_live/ios_menu");
   static bool _desktopShortcutHandlerBound = false;
-  static bool _iosMenuHandlerBound = false;
+  static bool _appleMenuHandlerBound = false;
   static bool? _desktopShortcutCaptureEnabled;
   static bool _ohosNotificationNavigationBound = false;
   static bool _appUpdateAutoCheckStarted = false;
@@ -734,9 +734,9 @@ class MyApp extends StatelessWidget {
       FocusManager.instance.addListener(_syncDesktopShortcutCaptureState);
       _desktopShortcutHandlerBound = true;
     }
-    if (Platform.isIOS && !_iosMenuHandlerBound) {
-      _iosMenuChannel.setMethodCallHandler(_handleIosMenuMethod);
-      _iosMenuHandlerBound = true;
+    if ((Platform.isIOS || Platform.isMacOS) && !_appleMenuHandlerBound) {
+      _appleMenuChannel.setMethodCallHandler(_handleAppleMenuMethod);
+      _appleMenuHandlerBound = true;
     }
     if (!_appUpdateAutoCheckStarted) {
       _appUpdateAutoCheckStarted = true;
@@ -907,7 +907,7 @@ class MyApp extends StatelessWidget {
     }));
   }
 
-  static Future<void> _handleIosMenuMethod(MethodCall call) async {
+  static Future<void> _handleAppleMenuMethod(MethodCall call) async {
     switch (call.method) {
       case "openHome":
         Get.offAllNamed(RoutePath.kIndex);
@@ -986,7 +986,8 @@ class MyApp extends StatelessWidget {
 
   Future<void> _handleGlobalShortcut(KeyDownEvent event) async {
     unawaited(_syncDesktopShortcutCaptureState());
-    if (_hasEditableTextFocus) {
+    if (_hasEditableTextFocus ||
+        (Platform.isMacOS && HardwareKeyboard.instance.isMetaPressed)) {
       return;
     }
 
