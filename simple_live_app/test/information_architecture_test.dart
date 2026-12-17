@@ -123,7 +123,7 @@ void main() {
 
   test('empty search page tells users that live links are supported', () {
     final search =
-        File('lib/modules/search/search_page.dart').readAsStringSync();
+        File('lib/modules/search/search_toolbar.dart').readAsStringSync();
     final aggregateView = File(
       'lib/modules/search/search_aggregate_view.dart',
     ).readAsStringSync();

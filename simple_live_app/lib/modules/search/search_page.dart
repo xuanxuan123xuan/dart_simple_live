@@ -6,11 +6,10 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/search/search_aggregate_controller.dart';
 import 'package:simple_live_app/modules/search/search_aggregate_view.dart';
+import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/services/guide_service.dart';
 import 'package:simple_live_app/services/live_room_link_parser.dart';
-import 'package:simple_live_app/app/glass_quality_policy.dart';
-import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({Key? key}) : super(key: key);
@@ -120,70 +119,18 @@ class _SearchPageState extends State<SearchPage> {
         scrolledUnderElevation: 0,
         forceMaterialTransparency: true,
         titleSpacing: 8,
-        title: GlassSurface(
-          role: GlassSurfaceRole.navigation,
-          radius: 22,
-          liveBackdrop: true,
-          child: KeyedSubtree(
+        title: Obx(
+          () => SearchToolbar(
             key: guideKey,
-            child: SizedBox(
-              height: 48,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  IconButton(
-                    tooltip: "返回",
-                    onPressed: Get.back,
-                    icon: const Icon(Icons.arrow_back),
-                  ),
-                  Obx(
-                    () => DropdownButtonHideUnderline(
-                      child: DropdownButton<int>(
-                        value: searchMode.value,
-                        isDense: true,
-                        alignment: Alignment.center,
-                        dropdownColor: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHigh
-                            .withAlpha(250),
-                        padding: EdgeInsets.zero,
-                        iconSize: 16,
-                        items: const [
-                          DropdownMenuItem(value: 0, child: Text("房间")),
-                          DropdownMenuItem(value: 1, child: Text("主播")),
-                        ],
-                        onChanged: (value) {
-                          searchMode.value = value ?? 0;
-                          if (searchController.text.trim().isNotEmpty) {
-                            unawaited(search());
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: searchController,
-                      autofocus: true,
-                      textInputAction: TextInputAction.search,
-                      textAlignVertical: TextAlignVertical.center,
-                      onSubmitted: (_) => unawaited(search()),
-                      decoration: const InputDecoration(
-                        hintText: "搜点什么吧",
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: "搜索",
-                    onPressed: () => unawaited(search()),
-                    icon: const Icon(Icons.search),
-                  ),
-                ],
-              ),
-            ),
+            controller: searchController,
+            mode: searchMode.value,
+            onModeChanged: (value) {
+              searchMode.value = value;
+              if (searchController.text.trim().isNotEmpty) {
+                unawaited(search());
+              }
+            },
+            onSearch: search,
           ),
         ),
       ),

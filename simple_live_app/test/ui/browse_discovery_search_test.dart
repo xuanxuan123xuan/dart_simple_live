@@ -12,6 +12,7 @@ import 'package:simple_live_app/modules/search/search_aggregate_controller.dart'
 import 'package:simple_live_app/modules/search/search_list_controller.dart';
 import 'package:simple_live_app/modules/search/search_list_view.dart';
 import 'package:simple_live_app/modules/search/search_page.dart';
+import 'package:simple_live_app/modules/search/search_site_page.dart';
 import 'package:simple_live_app/routes/account_route_target.dart';
 import 'package:simple_live_app/routes/app_pages.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -20,6 +21,37 @@ import 'package:simple_live_core/simple_live_core.dart';
 
 void main() {
   tearDown(Get.reset);
+
+  testWidgets('single-site search centers the query and opens modes below it',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final args = SearchSiteRouteArgs(
+      site: _site(Constant.kXiaohongshu, XiaohongshuSite()),
+      keyword: 'test',
+      searchMode: 0,
+      scopeId: 'search-toolbar',
+    );
+    final controller = Get.put(
+      SearchListController(args.site, keyword: args.keyword),
+      tag: args.scopeId,
+    );
+    await tester.pumpWidget(GetMaterialApp(home: SearchSitePage(args: args)));
+    await tester.pumpAndSettle();
+
+    final centerY = tester.getCenter(find.byIcon(Icons.search)).dy;
+    final field = find.byType(EditableText);
+    expect(tester.getCenter(field).dy, closeTo(centerY, 1));
+    await tester.tap(find.text('房间'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byIcon(Icons.check_rounded)).dy,
+        greaterThan(tester.getBottomLeft(field).dy));
+    await tester.tap(find.text('主播'));
+    await tester.pumpAndSettle();
+    expect(controller.searchMode.value, 1);
+    expect(controller.keyword, 'test');
+    expect(tester.getCenter(field).dy, closeTo(centerY, 1));
+  });
 
   testWidgets(
       'Xiaohongshu category offers link paste and retries signed discovery',
