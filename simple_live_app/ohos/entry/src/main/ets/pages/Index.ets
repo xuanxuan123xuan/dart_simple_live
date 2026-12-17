@@ -27,6 +27,16 @@ struct Index {
   private pipSurfaceController: XComponentController = new XComponentController()
   @LocalStorageLink('viewId') viewId: string = "";
 
+  @Builder
+  startupLogo() {
+    Image($r('app.media.start_window_icon'))
+      .width('100%')
+      .height('100%')
+      .objectFit(ImageFit.None)
+      .syncLoad(true)
+      .backgroundColor($r('app.color.start_window_background'))
+  }
+
   build() {
     Stack() {
       XComponent({
@@ -39,7 +49,7 @@ struct Index {
         .onLoad(() => {
           PipSurfaceRegistry.register(this.pipSurfaceController)
         })
-      FlutterPage({ viewId: this.viewId })
+      FlutterPage({ viewId: this.viewId, splashScreenView: this.startupLogo })
     }
   }
 

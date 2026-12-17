@@ -53,7 +53,7 @@ await writePng(
 );
 await writePng(
   roundedMaster,
-  144,
+  256,
   'ohos/entry/src/main/resources/base/media/start_window_icon.png',
 );
 await writePng(roundedMaster, 512, 'assets/images/logo.png');

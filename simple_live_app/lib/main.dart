@@ -79,7 +79,27 @@ void main(List<String> args) async {
   });
 
   if (Utils.isOhos) {
-    runApp(OhosBootstrapApp(args: args));
+    // 鸿蒙原生开屏会一直显示到 Flutter 首帧，初始化完成后直接绘制首页。
+    try {
+      await initializeApplication(args);
+    } catch (error) {
+      runApp(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: SelectableText(
+                '应用初始化失败\n\n$error',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ),
+        ),
+      ));
+      return;
+    }
+    runApp(const MyApp());
     return;
   }
 
@@ -156,55 +176,6 @@ Future<void> initializeApplication(List<String> args) async {
     systemNavigationBarColor: Colors.transparent,
   );
   SystemChrome.setSystemUIOverlayStyle(systemUiOverlayStyle);
-}
-
-class OhosBootstrapApp extends StatefulWidget {
-  const OhosBootstrapApp({super.key, required this.args});
-
-  final List<String> args;
-
-  @override
-  State<OhosBootstrapApp> createState() => _OhosBootstrapAppState();
-}
-
-class _OhosBootstrapAppState extends State<OhosBootstrapApp> {
-  late final Future<void> initialization = initializeApplication(widget.args);
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<void>(
-      future: initialization,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.done &&
-            !snapshot.hasError) {
-          return const MyApp();
-        }
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          home: Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: snapshot.hasError
-                    ? SelectableText(
-                        '应用初始化失败\n\n${snapshot.error}',
-                        textAlign: TextAlign.center,
-                      )
-                    : const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 20),
-                          Text('Simple Live 正在初始化'),
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 Future<String?> resolveHivePath(List<String> args) async {
