@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/requests/http_client.dart';
+import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_client.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 
 enum QRStatus {
@@ -15,97 +15,110 @@ enum QRStatus {
 }
 
 class BiliBiliQRLoginController extends GetxController {
+  BiliBiliQRLoginController({BilibiliQrLoginClient? login})
+      : _login = login ?? BilibiliQrLoginClient();
+
+  final BilibiliQrLoginClient _login;
+  CancelToken? _attempt;
+  Timer? _pollTimer;
+
+  final qrcodeUrl = "".obs;
+  final qrStatus = QRStatus.loading.obs;
+
   @override
   void onInit() {
-    loadQRCode();
     super.onInit();
+    unawaited(loadQRCode());
   }
 
-  Timer? timer;
-
-  var qrcodeUrl = "".obs;
-  var qrcodeKey = "";
-
-  /// 二维码状态
-  /// - [0] 加载中
-  /// - [1] 未扫描
-  /// - [2] 已扫描，待确认
-  /// - [3] 二维码已经失效
-  /// - [4] 登录失败
-  Rx<QRStatus> qrStatus = QRStatus.loading.obs;
-
-  void loadQRCode() async {
+  Future<void> loadQRCode() async {
+    cancelLogin();
+    final attempt = _attempt = CancelToken();
+    qrStatus.value = QRStatus.loading;
     try {
-      qrStatus.value = QRStatus.loading;
-
-      var result = await HttpClient.instance.getJson(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
-      );
-      if (result["code"] != 0) {
-        throw result["message"];
+      final challenge = await _login.generate(cancelToken: attempt);
+      if (attempt.isCancelled) {
+        return;
       }
-      qrcodeKey = result["data"]["qrcode_key"];
-      qrcodeUrl.value = result["data"]["url"];
+      qrcodeUrl.value = challenge.url;
       qrStatus.value = QRStatus.unscanned;
-      startPoll();
-    } catch (e) {
-      Log.logPrint(e);
-      SmartDialog.showToast(e.toString());
-      qrStatus.value = QRStatus.failed;
+      _schedulePoll(attempt, challenge.key);
+    } catch (_) {
+      if (!attempt.isCancelled) {
+        cancelLogin();
+        qrStatus.value = QRStatus.failed;
+      }
     }
   }
 
-  void startPoll() {
-    timer = Timer.periodic(
-      const Duration(seconds: 3),
-      (timer) {
-        pollQRStatus();
-      },
-    );
+  void _schedulePoll(CancelToken attempt, String key) {
+    _pollTimer = Timer(const Duration(seconds: 3), () {
+      unawaited(_poll(attempt, key));
+    });
   }
 
-  void pollQRStatus() async {
+  Future<void> _poll(CancelToken attempt, String key) async {
     try {
-      var response = await HttpClient.instance.get(
-        "https://passport.bilibili.com/x/passport-login/web/qrcode/poll",
-        queryParameters: {
-          "qrcode_key": qrcodeKey,
-        },
-      );
-      if (response.data["code"] != 0) {
-        throw response.data["message"];
+      final result = await _login.poll(key, cancelToken: attempt);
+      if (attempt.isCancelled) {
+        return;
       }
-      var data = response.data["data"];
-      var code = data["code"];
-      if (code == 0) {
-        var cookies = <String>[];
-        response.headers["set-cookie"]?.forEach((element) {
-          var cookie = element.split(";")[0];
-          cookies.add(cookie);
-        });
-        if (cookies.isNotEmpty) {
-          var cookieStr = cookies.join(";");
-          Log.i(cookieStr);
-          BiliBiliAccountService.instance.setCookie(cookieStr);
-          await BiliBiliAccountService.instance.loadUserInfo();
-          Get.back();
+      final cookie = result.cookie;
+      if (cookie != null) {
+        final account = BiliBiliAccountService.instance;
+        account.setCookie(cookie);
+        await account.loadUserInfo();
+        if (attempt.isCancelled) {
+          return;
         }
-      } else if (code == 86038) {
-        qrStatus.value = QRStatus.expired;
-        qrcodeKey = "";
-        timer?.cancel();
-      } else if (code == 86090) {
-        qrStatus.value = QRStatus.scanned;
+        cancelLogin();
+        if (account.logined.value) {
+          Get.back();
+        } else {
+          qrStatus.value = QRStatus.failed;
+        }
+        return;
       }
-    } catch (e) {
-      Log.logPrint(e);
-      SmartDialog.showToast(e.toString());
+
+      switch (result.code) {
+        case 86101:
+          break;
+        case 86090:
+          qrStatus.value = QRStatus.scanned;
+        case 86038:
+          cancelLogin();
+          qrStatus.value = QRStatus.expired;
+          return;
+        default:
+          throw const FormatException('Invalid Bilibili QR status');
+      }
+    } on DioException {
+      if (attempt.isCancelled) {
+        return;
+      }
+      SmartDialog.showToast("查询扫码状态失败");
+    } catch (_) {
+      if (!attempt.isCancelled) {
+        cancelLogin();
+        qrStatus.value = QRStatus.failed;
+      }
+      return;
     }
+    _schedulePoll(attempt, key);
+  }
+
+  void cancelLogin() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _attempt?.cancel();
+    _attempt = null;
+    qrcodeUrl.value = "";
   }
 
   @override
   void onClose() {
-    timer?.cancel();
+    cancelLogin();
+    _login.close();
     super.onClose();
   }
 }
