@@ -41,6 +41,7 @@ void main() {
 
     final centerY = tester.getCenter(find.byIcon(Icons.search)).dy;
     final field = find.byType(EditableText);
+    expect(tester.widget<EditableText>(field).textAlign, TextAlign.center);
     expect(tester.getCenter(field).dy, closeTo(centerY, 1));
     await tester.tap(find.text('房间'));
     await tester.pumpAndSettle();
@@ -92,6 +93,7 @@ void main() {
     await tester.tap(find.text('粘贴直播链接'));
     await tester.pumpAndSettle();
     final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.textAlign, TextAlign.center);
     expect(field.controller!.text, 'https://xhslink.com/example');
 
     await tester.tap(find.byTooltip('返回'));
