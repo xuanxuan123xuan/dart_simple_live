@@ -33,6 +33,7 @@ class SearchToolbar extends StatelessWidget {
       child: SizedBox(
         height: 48,
         child: Row(
+          spacing: 4,
           children: [
             IconButton(
               tooltip: "返回",

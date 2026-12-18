@@ -685,6 +685,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   onPressed: controller.refreshCurrentPageStatus,
                   icon: const Icon(Icons.refresh),
                 ),
+                AppStyle.hGap4,
                 IconButton(
                   tooltip: "刷新全部",
                   onPressed: controller.refreshAllStatus,

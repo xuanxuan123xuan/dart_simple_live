@@ -183,6 +183,7 @@ class _RankPanelState extends State<_RankPanel> {
   Widget _buildSummary(BuildContext context, int total, bool loading) {
     final updatedAt = controller.contributionRankUpdatedAt.value;
     return Row(
+      spacing: 4,
       children: [
         Expanded(
           child: Text(

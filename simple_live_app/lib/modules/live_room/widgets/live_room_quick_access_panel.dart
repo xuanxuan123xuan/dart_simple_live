@@ -207,6 +207,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     final diagnostics = _showDiagnostics;
     final canReturn = _canReturnToQuickAccess;
     return Row(
+      spacing: 4,
       children: [
         IconButton(
           tooltip: canReturn ? "返回快捷入口" : "关闭",
