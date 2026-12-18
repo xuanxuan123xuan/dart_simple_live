@@ -1,0 +1,169 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/models/db/follow_user.dart';
+import 'package:simple_live_app/models/db/follow_user_tag.dart';
+import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
+import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
+import 'package:simple_live_app/modules/follow_user/follow_user_page.dart';
+import 'package:simple_live_app/services/follow_service.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+
+class _Settings extends AppSettingsController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
+
+class _FollowService extends FollowService {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+
+  @override
+  Future<void> reorderFollowTags(int from, int to) async {
+    followTagList.insert(to, followTagList.removeAt(from));
+  }
+}
+
+class _Controller extends FollowUserController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+
+  @override
+  void setGroupMode(FollowGroupMode mode) => groupMode.value = mode;
+
+  @override
+  Future<void> saveTag(String input, {FollowUserTag? editing}) async {
+    if (editing == null) {
+      userTagList.add(FollowUserTag(id: input, tag: input, userId: []));
+    } else {
+      userTagList[userTagList.indexOf(editing)] = editing.copyWith(tag: input);
+    }
+  }
+
+  @override
+  Future<void> removeTag(FollowUserTag tag) async {
+    userTagList.remove(tag);
+  }
+}
+
+void main() {
+  late _Controller controller;
+  late FollowService service;
+
+  setUp(() {
+    Get.testMode = true;
+    service = Get.put<FollowService>(_FollowService());
+    controller = _Controller();
+  });
+  tearDown(Get.reset);
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(340, 640);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(GetMaterialApp(
+      home: Scaffold(
+          body: TextButton(
+        onPressed: () => FollowTagManager.show(controller),
+        child: const Text('打开'),
+      )),
+    ));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('follow toolbar opens management and exposes tag filters',
+      (tester) async {
+    Get.put<AppSettingsController>(_Settings());
+    Get.put<FollowUserController>(controller);
+    await controller.saveTag('音乐');
+    await tester.pumpWidget(const GetMaterialApp(home: FollowUserPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('按标签'));
+    await tester.pumpAndSettle();
+    expect(find.text('音乐'), findsOneWidget);
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('标签管理'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FollowTagManager), findsOneWidget);
+    expect(find.text('新建标签'), findsOneWidget);
+  });
+
+  testWidgets('compact empty state and keyboard-safe create and rename',
+      (tester) async {
+    await open(tester);
+    expect(find.textContaining('暂无标签'), findsOneWidget);
+    expect(
+        tester.getSize(find.byType(GlassOverlaySurface)).height, lessThan(280));
+    await tester.tap(find.text('新建标签'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('标签名不能为空'), findsOneWidget);
+    expect(tester.getBottomLeft(find.text('保存')).dy, lessThan(360));
+    await tester.enterText(find.byType(TextField), '游戏');
+    await tester.tap(find.text('保存'));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('游戏'), findsOneWidget);
+    expect(find.textContaining('暂无标签'), findsNothing);
+    await tester.tap(find.byTooltip('编辑标签'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '音乐');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('音乐'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('deletion shows actual membership and requires confirmation',
+      (tester) async {
+    await controller.saveTag('音乐');
+    service.followList.add(FollowUser.fromJson({'id': 'a', 'tag': '音乐'}));
+    await open(tester);
+    expect(find.text('1 人'), findsOneWidget);
+    await tester.tap(find.byTooltip('删除标签'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 位主播'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.userTagList, hasLength(1));
+    await tester.tap(find.byTooltip('删除标签'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('暂无标签'), findsOneWidget);
+  });
+
+  testWidgets('long list stays bounded and reorders from a handle',
+      (tester) async {
+    for (var i = 0; i < 24; i++) {
+      await controller.saveTag('标签$i');
+    }
+    await open(tester);
+    expect(tester.getSize(find.byType(GlassOverlaySurface)).height,
+        lessThanOrEqualTo(448));
+    final drag = await tester
+        .startGesture(tester.getCenter(find.byIcon(Icons.drag_handle).first));
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(0, 9));
+      await tester.pump(const Duration(milliseconds: 32));
+    }
+    await tester.pumpAndSettle();
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(controller.userTagList[1].tag, '标签0');
+    await tester.drag(find.byType(ReorderableListView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('新建标签').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

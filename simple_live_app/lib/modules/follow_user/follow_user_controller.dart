@@ -10,7 +10,6 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
-import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
@@ -27,6 +26,7 @@ import 'package:simple_live_app/services/follow_service.dart';
 enum FollowGroupMode {
   liveStatus,
   platform,
+  tag,
 }
 
 /// Returns the canonical form of a user-defined follow tag name.
@@ -36,7 +36,7 @@ enum FollowGroupMode {
 /// the storage/UI limit.
 String? normalizeFollowUserTagName(String value) {
   final normalized = value.trim();
-  if (normalized.isEmpty || normalized.length > 8) {
+  if (normalized.isEmpty || normalized.characters.length > 8) {
     return null;
   }
   return normalized;
@@ -82,15 +82,8 @@ class FollowUserController extends BasePageController<FollowUser> {
   var currentDisplayPage = 1.obs;
   var totalDisplayPages = 1.obs;
   var paginationEnabled = false.obs;
-  RxList<FollowUserTag> tagList = [
-    FollowUserTag(id: "0", tag: "全部", userId: []),
-    FollowUserTag(id: "1", tag: "直播中", userId: []),
-    FollowUserTag(id: "2", tag: "未开播", userId: []),
-    FollowUserTag(id: "3", tag: "未确认", userId: []),
-  ].obs;
-
-  // 用户自定义标签
-  RxList<FollowUserTag> userTagList = <FollowUserTag>[].obs;
+  final allTag = FollowUserTag(id: "0", tag: "全部", userId: []);
+  RxList<FollowUserTag> get userTagList => FollowService.instance.followTagList;
 
   @override
   void onInit() {
@@ -129,9 +122,10 @@ class FollowUserController extends BasePageController<FollowUser> {
 
   void _restoreGroupSelection() {
     final settings = AppSettingsController.instance;
-    groupMode.value = settings.followGroupMode.value == "platform"
-        ? FollowGroupMode.platform
-        : FollowGroupMode.liveStatus;
+    groupMode.value = FollowGroupMode.values.firstWhereOrNull(
+          (mode) => mode.name == settings.followGroupMode.value,
+        ) ??
+        FollowGroupMode.liveStatus;
     selectedGroupId.value = settings.followSelectedGroupId.value;
   }
 
@@ -142,7 +136,6 @@ class FollowUserController extends BasePageController<FollowUser> {
       updateStatus: forceStatus,
       forceUpdateStatus: forceStatus,
     );
-    updateTagList();
     filterData();
   }
 
@@ -155,16 +148,6 @@ class FollowUserController extends BasePageController<FollowUser> {
     }
     final end = (start + pageSize).clamp(0, items.length).toInt();
     return items.sublist(start, end);
-  }
-
-  void updateTagList() {
-    userTagList.assignAll(FollowService.instance.followTagList);
-    tagList.value = tagList.take(3).toList();
-    for (var i in userTagList) {
-      if (!tagList.contains(i)) {
-        tagList.add(i);
-      }
-    }
   }
 
   void filterData() {
@@ -214,8 +197,9 @@ class FollowUserController extends BasePageController<FollowUser> {
   List<FollowUser> get currentPageTargets => list.toList();
 
   String get currentRefreshScopeKey {
-    final mode =
-        groupMode.value == FollowGroupMode.platform ? "platform" : "live";
+    final mode = groupMode.value == FollowGroupMode.liveStatus
+        ? "live"
+        : groupMode.value.name;
     return "${currentDisplayPage.value}:${selectedGroupId.value}:$mode";
   }
 
@@ -345,6 +329,10 @@ class FollowUserController extends BasePageController<FollowUser> {
         FollowGroupOption(id: "not_live", title: "未开播", liveStatus: 1),
         FollowGroupOption(id: "unknown", title: "未确认", liveStatus: 0),
       ]);
+    } else if (groupMode.value == FollowGroupMode.tag) {
+      options.addAll(userTagList.map(
+        (tag) => FollowGroupOption(id: "tag:${tag.id}", title: tag.tag),
+      ));
     } else {
       final siteIds = FollowService.instance.followList
           .where(_shouldDisplayFollowUser)
@@ -392,9 +380,18 @@ class FollowUserController extends BasePageController<FollowUser> {
       _shouldDisplayFollowUser,
     );
     if (selected == null || selected.id == "all") {
-      selectedGroupId.value = "all";
+      if (selected == null) {
+        selectedGroupId.value = "all";
+        _saveGroupSelection();
+      }
       return FollowService.instance.sortFollowUsers(
         _distinctFollowUsers(source),
+      );
+    }
+    if (groupMode.value == FollowGroupMode.tag) {
+      final name = selected.title;
+      return FollowService.instance.sortFollowUsers(
+        _distinctFollowUsers(source.where((item) => item.tag == name)),
       );
     }
     final liveStatus = selected.liveStatus;
@@ -479,6 +476,7 @@ class FollowUserController extends BasePageController<FollowUser> {
   }
 
   void setGroupMode(FollowGroupMode mode) {
+    currentDisplayPage.value = 1;
     groupMode.value = mode;
     selectedGroupId.value = "all";
     _saveGroupSelection();
@@ -486,6 +484,7 @@ class FollowUserController extends BasePageController<FollowUser> {
   }
 
   void setGroupOption(FollowGroupOption option) {
+    currentDisplayPage.value = 1;
     selectedGroupId.value = option.id;
     _saveGroupSelection();
     filterData();
@@ -493,9 +492,7 @@ class FollowUserController extends BasePageController<FollowUser> {
 
   void _saveGroupSelection() {
     AppSettingsController.instance.setFollowGroupSelection(
-      mode: groupMode.value == FollowGroupMode.platform
-          ? "platform"
-          : "liveStatus",
+      mode: groupMode.value.name,
       groupId: selectedGroupId.value,
     );
   }
@@ -512,17 +509,11 @@ class FollowUserController extends BasePageController<FollowUser> {
         hostId: item.xiaohongshuHostId,
       );
     } else {
-      for (final tag in tagList) {
-        if (tag.userId.remove(item.id)) updateTag(tag);
-      }
+      await _detachTag(item);
       await DBService.instance.deleteFollow(item.id);
     }
     await refreshData(forceStatus: false);
     await OhosFollowWidgetService.syncSnapshot(FollowService.instance.followList);
-  }
-
-  void updateItem(FollowUser item) {
-    FollowService.instance.addFollow(item);
   }
 
   bool isSelectedForMultiRoom(FollowUser item) {
@@ -623,104 +614,56 @@ class FollowUserController extends BasePageController<FollowUser> {
     }
   }
 
-  // 修改item的标签
-  void setItemTag(FollowUser item, FollowUserTag targetTag) {
-    FollowUserTag tarTag = targetTag;
-    FollowUserTag curTag = tagList.firstWhere((tag) => tag.tag == item.tag);
-    // 从当前标签（非全部）删除item 向目标标签(全部包含所有item == 非全部)添加item
-    curTag.userId.remove(item.id);
-    tarTag.userId.addIf(!tarTag.userId.contains(item.id), item.id);
-    // 数据库更新
-    item.tag = tarTag.tag;
-    updateTag(curTag);
-    updateTag(tarTag);
-    updateItem(item);
+  Future<void> _detachTag(FollowUser item) async {
+    final old = userTagList.firstWhereOrNull((tag) => tag.tag == item.tag);
+    if (old == null) return;
+    await FollowService.instance.updateFollowUserTag(
+      old.copyWith(userId: old.userId.where((id) => id != item.id).toList()),
+    );
+  }
+
+  Future<void> setItemTag(FollowUser item, FollowUserTag target) async {
+    if (target.tag == item.tag) return;
+    await _detachTag(item);
+    if (target != allTag) {
+      await FollowService.instance.updateFollowUserTag(
+        target.copyWith(userId: {...target.userId, item.id}.toList()),
+      );
+    }
+    item.tag = target.tag;
+    await FollowService.instance.addFollow(item);
     filterData();
   }
 
   Future<void> removeTag(FollowUserTag tag) async {
-    // 将tag下的所有follow设置为全部
-    for (var i in tag.userId) {
-      var follow = DBService.instance.followBox.get(i);
-      if (follow != null) {
-        follow.tag = "全部";
-        updateItem(follow);
-      }
-    }
-    await FollowService.instance.delFollowUserTag(tag);
-    updateTagList();
-    Log.i('删除tag${tag.tag}');
+    await FollowService.instance.replaceFollowTag(tag);
+    filterData();
   }
 
-  bool addTag(String tag) {
-    final normalizedTag = normalizeFollowUserTagName(tag);
-    if (normalizedTag == null) {
-      SmartDialog.showToast(
-        tag.trim().isEmpty ? "标签名不能为空" : "标签名不能超过8个字符",
-      );
-      return false;
+  String? validateTagName(String input, {FollowUserTag? editing}) {
+    final name = normalizeFollowUserTagName(input);
+    if (name == null) {
+      return input.trim().isEmpty ? "标签名不能为空" : "标签名不能超过8个字符";
     }
-    if (hasDuplicateFollowUserTagName(normalizedTag, tagList)) {
-      SmartDialog.showToast("标签名重复，添加失败");
-      return false;
+    if (name == editing?.tag) return null;
+    if (const {"全部", "直播中", "未开播", "未确认"}.contains(name) ||
+        hasDuplicateFollowUserTagName(name, userTagList,
+            ignoreId: editing?.id)) {
+      return "标签名已存在";
     }
-    FollowService.instance
-        .addFollowUserTag(normalizedTag)
-        .then((value) => updateTagList());
-    return true;
+    return null;
   }
 
-  void updateTag(FollowUserTag followUserTag) {
-    if (followUserTag.tag == '全部') {
-      return;
+  Future<void> saveTag(String input, {FollowUserTag? editing}) async {
+    final error = validateTagName(input, editing: editing);
+    if (error != null) throw ArgumentError(error);
+    final name = input.trim();
+    if (editing == null) {
+      await FollowService.instance.addFollowUserTag(name);
+    } else if (name != editing.tag) {
+      await FollowService.instance.replaceFollowTag(editing, newName: name);
+      filterData();
     }
-    FollowService.instance.updateFollowUserTag(followUserTag);
-  }
-
-  bool updateTagName(FollowUserTag followUserTag, String newTagName) {
-    final normalizedTagName = normalizeFollowUserTagName(newTagName);
-    if (normalizedTagName == null) {
-      SmartDialog.showToast(
-        newTagName.trim().isEmpty ? "标签名不能为空" : "标签名不能超过8个字符",
-      );
-      return false;
-    }
-    // 未操作
-    if (followUserTag.tag == normalizedTagName) {
-      return true;
-    }
-    // 避免重名
-    if (hasDuplicateFollowUserTagName(
-      normalizedTagName,
-      tagList,
-      ignoreId: followUserTag.id,
-    )) {
-      SmartDialog.showToast("标签名重复，修改失败");
-      return false;
-    }
-    final FollowUserTag newTag = followUserTag.copyWith(tag: normalizedTagName);
-    updateTag(newTag);
-    // update item's tag when update tagName
-    for (var i in newTag.userId) {
-      var follow = DBService.instance.followBox.get(i);
-      if (follow != null) {
-        follow.tag = normalizedTagName;
-        updateItem(follow);
-      }
-    }
-    SmartDialog.showToast("标签名修改成功");
-    updateTagList();
-    return true;
-  }
-
-  // 调整标签顺序
-  void updateTagOrder(int oldIndex, int newIndex) {
-    if (newIndex > oldIndex) newIndex -= 1; // 处理索引调整
-    final item = userTagList.removeAt(oldIndex);
-    userTagList.insert(newIndex, item);
-    tagList.value = tagList.take(3).toList();
-    tagList.addAll(userTagList);
-    DBService.instance.updateFollowTagOrder(userTagList);
   }
 
   @override
