@@ -12,20 +12,33 @@ void main() async {
   final mode = await bridge.invokeMethod<String>('mode');
   final video = await bridge.invokeMethod<bool>('video') ?? false;
   final fixedVideo = await bridge.invokeMethod<bool>('fixed') ?? false;
+  final source = await bridge.invokeMethod<String>('source') ?? '';
   if (video) MediaKit.ensureInitialized();
   runApp(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: Probe(native: mode == 'C', video: video, fixedVideo: fixedVideo),
+      home: Probe(
+        native: mode == 'C',
+        video: video,
+        fixedVideo: fixedVideo,
+        source: source,
+      ),
     ),
   );
 }
 
 class Probe extends StatefulWidget {
-  const Probe({super.key, required this.native, this.video = false, this.fixedVideo = false});
+  const Probe({
+    super.key,
+    required this.native,
+    this.video = false,
+    this.fixedVideo = false,
+    this.source = '',
+  });
   final bool native;
   final bool video;
   final bool fixedVideo;
+  final String source;
   @override
   State<Probe> createState() => _ProbeState();
 }
@@ -129,7 +142,11 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
             if (widget.video)
               Expanded(
                 flex: 2,
-                child: StreamProbe(channel: bridge, fixed: widget.fixedVideo),
+                child: StreamProbe(
+                  channel: bridge,
+                  fixed: widget.fixedVideo,
+                  source: widget.source,
+                ),
               ),
             const SizedBox(height: 12),
             Text(

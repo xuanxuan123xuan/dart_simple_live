@@ -27,7 +27,7 @@ xcrun simctl help ui 2>&1 | tee "$out/ui.txt"
 xcrun simctl install "$DUO" "$app"
 if [[ ${1:-} == video ]]; then
   cd "$src"
-  exec bash video.sh "$out" "$bundle"
+  exec bash video.sh "$out" "$bundle" "$app"
 fi
 for mode in A B C; do
   folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)

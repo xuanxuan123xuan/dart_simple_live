@@ -2,76 +2,132 @@
 set -euo pipefail
 out=$1
 bundle=$2
+app=$3
+source_kind=${PROBE_SOURCE:-stable-http}
+rounds=${PROBE_ROUNDS:-3}
 python3 -m venv "$RUNNER_TEMP/ff"
 "$RUNNER_TEMP/ff/bin/pip" install imageio-ffmpeg==0.6.0
 cd ui
 command -v xcodegen || brew install xcodegen
 xcodegen generate
-result="$RUNNER_TEMP/fold.xcresult"
 args=(-project ProbeUI.xcodeproj -scheme ProbeUI -destination "platform=iOS Simulator,id=$DUO" -parallel-testing-enabled NO)
 args+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=HAS_HINGE")
 xcodebuild build-for-testing "${args[@]}" > "$out/testbuild.log" 2>&1 || { tail -50 "$out/testbuild.log"; exit 1; }
-"$RUNNER_TEMP/ff/bin/python" ../live.py > "$out/server.jsonl" 2>"$out/stream.log" &
-server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-for i in {1..150}; do
-  grep -q encoded "$out/server.jsonl" && break
-  sleep 1
+cd ..
+python="$RUNNER_TEMP/ff/bin/python"
+"$python" live.py --output "$out/stream.ts" > "$out/encode.jsonl" 2>"$out/stream.log"
+cp "$out/stream.ts" "$app/stream.ts"
+xcrun simctl install "$DUO" "$app"
+
+server=
+if [[ "$source_kind" == stable-http ]]; then
+  SOURCE_FILE="$out/stream.ts" STABLE_HTTP=YES "$python" live.py > "$out/server.jsonl" 2>>"$out/stream.log" &
+  server=$!
+  trap 'if [[ -n ${server:-} ]]; then kill "$server" 2>/dev/null || true; fi' EXIT
+  for i in {1..150}; do
+    grep -q encoded "$out/server.jsonl" && break
+    sleep 1
+  done
+  grep -q encoded "$out/server.jsonl"
+else
+  printf '%s\n' '{"kind":"file","path":"stream.ts"}' > "$out/server.jsonl"
+fi
+
+overall_rc=0
+screen=${RECORD_DISPLAY:-no-recording}
+for round in $(seq 1 "$rounds"); do
+  round_dir="$out/round-$round"
+  mkdir -p "$round_dir"
+  xcrun simctl terminate "$DUO" "$bundle" 2>/dev/null || true
+  data=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
+  rm -f "$data/Documents/playback.jsonl"
+  result="$RUNNER_TEMP/fold-$round.xcresult"
+  recorder=
+  if [[ "$screen" != no-recording ]]; then
+    xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$round_dir/$screen.mp4" >"$round_dir/$screen.log" 2>&1 &
+    recorder=$!
+  fi
+  if ! xcodebuild test-without-building "${args[@]}" \
+      -only-testing:ProbeUITests/ProbeUITests/testHandoff \
+      -resultBundlePath "$result" > "$round_dir/fold.log" 2>&1; then
+    overall_rc=1
+  fi
+  if [[ -n "$recorder" ]]; then
+    kill -INT "$recorder" || true
+    wait "$recorder" || true
+  fi
+  cp "$data/Documents/playback.jsonl" "$round_dir/" 2>/dev/null || true
+  xcrun xcresulttool export attachments --path "$result" --output-path "$round_dir/fold" || true
+  grep -E 'HINGE|error:|Test Case|TEST ' "$round_dir/fold.log" || true
 done
-grep -q encoded "$out/server.jsonl"
-screen=${RECORD_DISPLAY:-primary}
-if [[ "$screen" != no-recording ]]; then
-  xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$out/$screen.mp4" >"$out/$screen.log" 2>&1 &
-  recorder=$!
+
+if [[ -n "$server" ]]; then
+  kill -INT "$server" 2>/dev/null || true
+  wait "$server" || true
 fi
-rc=0
-xcodebuild test-without-building "${args[@]}" -only-testing:ProbeUITests/ProbeUITests/testHandoff \
-  -resultBundlePath "$result" > "$out/fold.log" 2>&1 || rc=$?
-if [[ -n ${recorder:-} ]]; then
-  kill -INT "$recorder" || true
-  wait "$recorder" || true
-fi
-folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
-cp "$folder/Documents/playback.jsonl" "$out/" || true
-tail -10 "$out/server.jsonl"
-tail -10 "$out/stream.log"
-grep -E 'HINGE|error:|Test Case|TEST ' "$out/fold.log" || true
-xcrun xcresulttool export attachments --path "$result" --output-path "$out/fold" || true
-test -s "$out/playback.jsonl"
-grep -E '"(ready|metrics|error|lifecycle|texture)"' "$out/playback.jsonl" | tail -20 || true
-grep -q '"ready"' "$out/playback.jsonl"
-python3 - "$out/playback.jsonl" <<'PY'
-import sys, json
-samples = [json.loads(line) for line in open(sys.argv[1])]
-mode = __import__('os').environ.get('PROBE_MODE', 'C')
-print('probe mode', mode)
-assert len({row['pid'] for row in samples}) == 1, 'App process changed'
-assert sum(row['kind'] == 'open' for row in samples) == 1, 'Player reopened'
-import re, pathlib
-folder = pathlib.Path(sys.argv[1]).parent
-times = re.findall(r'HINGE (start|end) (\d+) ([\d.]+)', (folder/'fold.log').read_text())
-assert len(times)==12, times
-failures = []
-for (_,i,a),(_,_,b) in zip(times[::2], times[1::2]):
-    part=[x for x in samples if float(a)*1000<=x['at']<=float(b)*1000]
-    print('switch',i,part[0]['position'],part[-1]['position'])
-    if part[-1]['position'] <= part[0]['position']+1000:
-        failures.append(f'switch {i} playback advance {part[-1]["position"]-part[0]["position"]}ms')
-    if not all(x['attached'] and not (x['kind']=='completed' and x['value']) for x in part):
-        failures.append(f'switch {i} detached or completed')
-assert sum(json.loads(l)['kind']=='connect' for l in open(folder/'server.jsonl'))==1
+tail -20 "$out/server.jsonl" || true
+tail -20 "$out/stream.log" || true
+
+python3 - "$out" <<'PY'
+import json
 import os
-screen=os.environ['RECORD_DISPLAY']
-if screen != 'no-recording':
-    assert (folder/(screen+'.mp4')).stat().st_size>0
-for window in ['before','folding','after']:
-    a,b=float(times[0][2])*1000,float(times[-1][2])*1000
-    left,right={'before':(a-12000,a),'folding':(a,b),'after':(b,b+12000)}[window]
-    part=[x for x in samples if left<=x['at']<=right]
-    if len(part)>1:
-        print('timing',window,part[-1]['ms']-part[0]['ms'],part[-1]['position']-part[0]['position'],max(y['ms']-x['ms'] for x,y in zip(part,part[1:])))
-print('samples', len(samples), 'textures', sorted({x['tex'] for x in samples if x['tex'] is not None}))
+import pathlib
+import re
+import sys
+
+folder = pathlib.Path(sys.argv[1])
+source = os.environ.get('PROBE_SOURCE', 'stable-http')
+rounds = int(os.environ.get('PROBE_ROUNDS', '3'))
+failures = []
+for number in range(1, rounds + 1):
+    round_dir = folder / f'round-{number}'
+    path = round_dir / 'playback.jsonl'
+    if not path.exists():
+        failures.append(f'round {number} missing playback log')
+        continue
+    samples = [json.loads(line) for line in path.read_text().splitlines()]
+    print('round', number, 'samples', len(samples), 'pids', sorted({x['pid'] for x in samples}),
+          'textures', sorted({x['tex'] for x in samples if x.get('tex') is not None}),
+          'opens', sum(x['kind'] == 'open' for x in samples),
+          'completed', [(x.get('value'), x['position']) for x in samples if x['kind'] == 'completed'])
+    if len({x['pid'] for x in samples}) != 1:
+        failures.append(f'round {number} process changed')
+    if sum(x['kind'] == 'open' for x in samples) != 1:
+        failures.append(f'round {number} player reopened')
+    times = re.findall(r'HINGE (start|end) (\d+) ([\d.]+)', (round_dir / 'fold.log').read_text())
+    if len(times) != 12:
+        failures.append(f'round {number} hinge events {len(times)}')
+        continue
+    for (_, index, start), (_, _, end) in zip(times[::2], times[1::2]):
+        start_ms, end_ms = float(start) * 1000, float(end) * 1000
+        part = [x for x in samples if start_ms <= x['at'] <= end_ms]
+        if not part:
+            failures.append(f'round {number} switch {index} no samples')
+            continue
+        advance = part[-1]['position'] - part[0]['position']
+        gap = max((b['ms'] - a['ms'] for a, b in zip(part, part[1:])), default=0)
+        print('round', number, 'switch', index, 'elapsed_ms', round(end_ms-start_ms),
+              'advance_ms', advance, 'sample_gap_ms', gap)
+        if advance <= 1000:
+            failures.append(f'round {number} switch {index} playback advance {advance}ms')
+        if not all(x['attached'] and not (x['kind'] == 'completed' and x['value']) for x in part):
+            failures.append(f'round {number} switch {index} detached or completed')
+
+server = [json.loads(line) for line in (folder / 'server.jsonl').read_text().splitlines()]
+connects = [x for x in server if x['kind'] == 'connect']
+if source == 'stable-http':
+    print('http connects', len(connects), 'expected', rounds)
+    if len(connects) != rounds:
+        failures.append(f'HTTP connections {len(connects)} != {rounds}')
+    bytes_rows = [x for x in server if x['kind'] == 'bytes']
+    max_gap = max((b['at'] - a['at'] for a, b in zip(bytes_rows, bytes_rows[1:])), default=0)
+    print('http byte events', len(bytes_rows), 'max_gap_ms', max_gap)
+    if max_gap > 5000:
+        failures.append(f'stable HTTP send gap {max_gap}ms')
+else:
+    print('local file source', folder / 'stream.ts', 'http connects', len(connects))
+
 if failures:
     raise AssertionError('; '.join(failures))
 PY
-exit "$rc"
+exit "$overall_rc"

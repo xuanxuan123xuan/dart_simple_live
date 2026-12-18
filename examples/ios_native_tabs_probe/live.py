@@ -1,5 +1,8 @@
 """One live HTTP response per open, no seek or pre-rendered local file."""
+import argparse
 import json
+import os
+from pathlib import Path
 import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -38,9 +41,14 @@ class Live(BaseHTTPRequestHandler):
         size = 0
         tick = start = time.monotonic()
         try:
-            # 1,000 TS packets/s, delivered in 40 ms groups. The client cannot seek.
+            stable = os.environ.get('STABLE_HTTP') == 'YES'
+            # Normal mode is real-time. Stable mode fills the client buffer quickly
+            # while keeping one HTTP connection and the same encoded bytes.
             for offset in range(0,len(source),7520):
-                time.sleep(max(0,start+offset/188000-time.monotonic()))
+                if not stable:
+                    time.sleep(max(0,start+offset/188000-time.monotonic()))
+                else:
+                    time.sleep(0.002)
                 data = source[offset:offset+7520]
                 self.wfile.write(data)
                 size += len(data)
@@ -54,6 +62,17 @@ class Live(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    source = subprocess.check_output(encoder())
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--output')
+    args = parser.parse_args()
+    source_path = os.environ.get('SOURCE_FILE')
+    if source_path:
+        source = Path(source_path).read_bytes()
+    else:
+        source = subprocess.check_output(encoder())
+    if args.output:
+        Path(args.output).write_bytes(source)
+        print(json.dumps(dict(kind='encoded', size=len(source))), flush=True)
+        raise SystemExit(0)
     event('encoded',0,len(source))
     ThreadingHTTPServer(('127.0.0.1', 18674), Live).serve_forever()

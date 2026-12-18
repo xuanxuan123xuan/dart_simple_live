@@ -81,6 +81,17 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
         switch call.method {
         case "video": reply(UserDefaults.standard.bool(forKey: "ProbeVideo"))
         case "fixed": reply(UserDefaults.standard.bool(forKey: "ProbeFixedVideo"))
+        case "source":
+          let kind = UserDefaults.standard.string(forKey: "ProbeSource") ?? "stable-http"
+          if kind == "file" {
+            guard let url = Bundle.main.url(forResource: "stream", withExtension: "ts") else {
+              reply(FlutterError(code: "source", message: "stream.ts missing from app bundle", details: nil))
+              return
+            }
+            reply(url.absoluteString)
+          } else {
+            reply("http://127.0.0.1:18674/live.ts")
+          }
         case "sample":
           var row = call.arguments as? [String: Any] ?? [:]
           row["pid"] = ProcessInfo.processInfo.processIdentifier

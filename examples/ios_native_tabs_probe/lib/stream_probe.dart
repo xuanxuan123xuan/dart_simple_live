@@ -5,8 +5,14 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 class StreamProbe extends StatefulWidget {
-  const StreamProbe({super.key, required this.channel, this.fixed = false});
+  const StreamProbe({
+    super.key,
+    required this.channel,
+    required this.source,
+    this.fixed = false,
+  });
   final MethodChannel channel;
+  final String source;
   final bool fixed;
   @override
   State<StreamProbe> createState() => _StreamProbeState();
@@ -48,7 +54,7 @@ class _StreamProbeState extends State<StreamProbe> with WidgetsBindingObserver {
     });
     log('open');
     player
-        .open(Media('http://127.0.0.1:18674/live.ts'))
+        .open(Media(widget.source))
         .catchError((Object e) => log('error', e.toString()));
   }
 
