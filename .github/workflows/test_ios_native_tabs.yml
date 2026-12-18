@@ -29,9 +29,15 @@ jobs:
           xcrun simctl help io 2>&1 | tee evidence/io.txt
           duo=$(awk -F '[()]' '/iPhone Duo \(/{print $2;exit}' evidence/devices.txt)
           test -n "$duo"
-          xcrun simctl bootstatus "$duo" -b
-          xcrun simctl io "$duo" screenshot evidence/boot.png
+          xcrun simctl boot "$duo"
           echo "DUO=$duo" >> "$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.7'
+          cache: true
+      - name: Compare UIKit, Flutter and overlay
+        working-directory: examples/ios_native_tabs_probe
+        run: bash run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

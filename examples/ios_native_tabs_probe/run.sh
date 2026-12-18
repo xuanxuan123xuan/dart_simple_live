@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+out="$GITHUB_WORKSPACE/evidence"
+src="$PWD"
+flutter create --platforms=ios --project-name tabs_probe --org dev.simplelive --no-pub "$RUNNER_TEMP/tabs_probe"
+cd "$RUNNER_TEMP/tabs_probe"
+cp "$src/lib/main.dart" lib/
+cp "$src/pubspec.yaml" .
+cp "$src/SceneDelegate.swift" ios/Runner/
+plist=ios/Runner/Info.plist
+/usr/libexec/PlistBuddy -c 'Delete :UIMainStoryboardFile' "$plist"
+/usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneStoryboardFile' "$plist"
+flutter pub get
+flutter build ios --simulator --debug --no-pub
+app=build/ios/iphonesimulator/Runner.app
+bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+xcrun simctl bootstatus "$DUO" -b
+xcrun simctl io "$DUO" enumerate | tee "$out/screens.txt"
+xcrun simctl install "$DUO" "$app"
+for mode in A B C; do
+  folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
+  xcrun simctl launch --terminate-running-process --stdout="$out/$mode.log" --stderr="$out/$mode.err" "$DUO" "$bundle" -ProbeMode "$mode" -ProbeAuto YES
+  for i in {1..55}; do
+    if [[ -f "$folder/Documents/$mode.json" ]]; then break; fi
+    sleep 1
+  done
+  sleep 1
+  for screen in 1 3; do
+    xcrun simctl io "$DUO" screenshot --display=$screen "$out/$mode-$screen.png" || true
+  done
+  tail -30 "$out/$mode.err" || true
+  if [[ -f "$folder/Documents/$mode.json" ]]; then
+    cp "$folder/Documents/$mode.json" "$out/"
+    cat "$out/$mode.json"
+    echo
+  else
+    tail -30 "$out/$mode.log"
+  fi
+done
+cd "$out"
+python3 - <<'PY'
+import json
+a,b,c = [json.load(open(m+'.json')) for m in 'ABC']
+assert all(r['count']==100 and r['violations']==0 for r in (a,b,c))
+assert a['bar']==c['bar'] and a['bar'][2]>0 and a['bar'][3]>0
+PY
