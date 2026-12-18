@@ -19,7 +19,7 @@ flutter build ios --simulator --debug --no-pub -v > "$out/build.log" 2>&1 || {
   exit 1
 }
 echo "Built simulator app"
-app=build/ios/iphonesimulator/Runner.app
+app="$PWD/build/ios/iphonesimulator/Runner.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl bootstatus "$DUO" -b
 xcrun simctl io "$DUO" enumerate | tee "$out/screens.txt"
