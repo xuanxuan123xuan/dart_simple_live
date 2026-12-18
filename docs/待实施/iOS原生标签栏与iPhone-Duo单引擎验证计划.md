@@ -1,10 +1,37 @@
 # iOS 原生标签栏与 iPhone Duo 单引擎验证计划
 
-**状态**　待实施 · 2026-12-18 · 尚未创建或运行 Demo
+**状态**　实验验证中 · 2026-12-18 · Demo 已创建并完成多轮 Duo 模拟器验证，尚未接入生产代码
 
 **先做的决定**　能否让 UIKit 管理主标签栏，同时让同一个 Flutter 页面树始终留在窗口中？先用独立 Demo 比较原生、Flutter 和混合三种模式。混合模式通过视觉、生命周期、交互和 Duo 布局验证后，再接入 Simple Live。
 
 **范围**　首页、关注、分类、我的四个主标签。直播间、播放器、弹幕、二级路由继续由 Flutter 管理。保留现有 Flutter 导航作为回退路径。Android、鸿蒙、桌面和 TV 端保持原有行为。
+
+## 当前验证状态
+
+### 已完成的实验
+
+实验工程位于 `examples/ios_native_tabs_probe/`，使用独立 Bundle ID、单个常驻 FlutterEngine 和单个 FlutterViewController。生产 Runner、生产发布工作流和生产导航没有改动。
+
+| 验证项 | 实测结果 | 证据 |
+| --- | --- | --- |
+| UIKit、纯 Flutter、混合原生标签栏三种导航模式 | 通过 100 次程序化切换，三种模式均保持控制器和引擎身份，混合模式得到 Duo 右侧系统栏位 | GitHub Actions run `50216573603` |
+| Duo 内外屏折叠与混合导航 | XCTest 完成 6 次折叠切换，Flutter 没有额外生命周期事件，标签栏点击和 Flutter 详情页流程通过 | GitHub Actions run `50216573603` |
+| media_kit 真实网络视频与折叠 | 录屏轮次中没有检测到异常全屏白帧或白屏，播放器没有重开，纹理 ID 和进程保持稳定 | GitHub Actions run `50233780868` |
+| 混合模式稳定 HTTP 三轮控制 | C 模式完成 3 轮、18 次折叠切换。播放器每轮只打开一次，没有 `completed = true`，Flutter 始终 attached，单次切换播放位置均继续推进 | GitHub Actions run `50294941114` 的 C stable-http 产物 |
+
+### 真实播放对照的当前结论
+
+单次测试中曾观察到折叠期间播放推进变慢，但后续对照显示纯 Flutter 根控制器同样会出现停顿。部分早期失败来自测试流发送阻塞、模拟器调度、App Bundle 重签名、相对路径和 CI 矩阵参数继承问题，已从有效证据中剔除。
+
+当前仍需要完成同一份预编码 TS 的四格多轮对照。四格组合是纯 Flutter加本地文件、纯 Flutter 加稳定 HTTP、混合导航加本地文件、混合导航加稳定 HTTP。每组计划连续 3 轮，每轮 6 次内外屏切换。最新顺序执行任务为 GitHub Actions run `50313217992`，当前等待 `xcode-27` runner。
+
+### 已确认的限制
+
+- 测试使用 iOS 27.3 Duo 模拟器、软件渲染和项目 media_kit 插件。尚未在真实 iPhone Duo、公开平台直播流或生产 App 中验证。
+- 模拟器音频初始化失败，日志为 `Could not open/initialize audio device -> no sound`，音频连续性暂未验证。
+- 录屏和无录屏测试分别用于视觉观察与减少录制干扰。`simctl` 一次只能录制一个显示屏，所有屏幕交接瞬间仍需保留未测标记。
+- file 和 stable HTTP 的最终四格结果必须使用编译期固定的 B/C 和来源参数。不能依赖 XCTest runner 继承 `PROBE_*` 环境变量。
+- 当前结论只支持常驻 Flutter 引擎和播放器未因标签栏切换而重建。它还不能替代真实业务中的后台音频、录制、通知、菜单和 LiveContainer 回归。
 
 ## 1. 现状与风险
 
