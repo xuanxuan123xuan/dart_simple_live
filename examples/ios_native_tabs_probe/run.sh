@@ -11,7 +11,11 @@ plist=ios/Runner/Info.plist
 /usr/libexec/PlistBuddy -c 'Delete :UIMainStoryboardFile' "$plist"
 /usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneStoryboardFile' "$plist"
 flutter pub get
-flutter build ios --simulator --debug --no-pub
+flutter build ios --simulator --debug --no-pub -v > "$out/build.log" 2>&1 || {
+  grep -iE 'error:|exception|failed|status code|crash|fatal' "$out/build.log" | cut -c1-440 | tail -45
+  exit 1
+}
+echo "Built simulator app"
 app=build/ios/iphonesimulator/Runner.app
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl bootstatus "$DUO" -b
@@ -25,7 +29,7 @@ for mode in A B C; do
     sleep 1
   done
   sleep 1
-  for screen in 1 3; do
+  for screen in primary primary-1; do
     xcrun simctl io "$DUO" screenshot --display=$screen "$out/$mode-$screen.png" || true
   done
   tail -30 "$out/$mode.err" || true

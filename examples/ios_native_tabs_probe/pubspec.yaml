@@ -1,4 +1,5 @@
 name: tabs_probe
+version: 0.1.0+1
 publish_to: none
 environment:
   sdk: ^3.10.0
