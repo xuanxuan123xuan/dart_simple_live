@@ -112,7 +112,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
     _animationController = AnimationController(
       vsync: this,
       duration: Duration(seconds: _option.duration),
-    );
+    )..addListener(_advanceScroll);
 
     _staticAnimationController = AnimationController(
       vsync: this,
@@ -269,10 +269,14 @@ class _DanmakuScreenState extends State<DanmakuScreen>
         break;
       case DanmakuItemType.scroll:
       case DanmakuItemType.special:
+        if (content.type == DanmakuItemType.special &&
+            _specialDanmakuItems.length == 1) {
+          setState(() {});
+        }
         if (!_animationController.isAnimating &&
             (_scrollDanmakuItems.isNotEmpty ||
                 _specialDanmakuItems.isNotEmpty)) {
-          _animationController.repeat();
+          _startAnimation();
         }
         break;
     }
@@ -296,6 +300,27 @@ class _DanmakuScreenState extends State<DanmakuScreen>
       } else {
         _batchNeedsStaticRepaint = false;
       }
+    }
+  }
+
+  Duration _lastFrameTime = Duration.zero;
+
+  void _startAnimation() {
+    _lastFrameTime = Duration.zero;
+    _animationController.repeat();
+  }
+
+  // Advance once per vsync, even when the video texture causes extra paints.
+  // lastElapsedDuration stays monotonic across animation repeat boundaries.
+  void _advanceScroll() {
+    final elapsed = _animationController.lastElapsedDuration;
+    if (elapsed == null) return;
+    final delta = (elapsed - _lastFrameTime).inMicroseconds;
+    _lastFrameTime = elapsed;
+    if (delta <= 0 || _scrollDanmakuItems.isEmpty) return;
+    final fraction = delta / _animationController.duration!.inMicroseconds;
+    for (final item in _scrollDanmakuItems) {
+      item.xPosition -= fraction * (_viewWidth + item.width);
     }
   }
 
@@ -326,7 +351,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
       });
       if (!_animationController.isAnimating &&
           (_scrollDanmakuItems.isNotEmpty || _specialDanmakuItems.isNotEmpty)) {
-        _animationController.repeat();
+        _startAnimation();
       }
       _startTick();
     }
@@ -387,7 +412,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
     }
     if (needRestart &&
         (_scrollDanmakuItems.isNotEmpty || _specialDanmakuItems.isNotEmpty)) {
-      _animationController.repeat();
+      _startAnimation();
     }
     setState(() {});
   }
@@ -538,13 +563,11 @@ class _DanmakuScreenState extends State<DanmakuScreen>
 
   // 基于Stopwatch的计时器同步
   void _startTick() async {
-    if (_cleanupLoopRunning || !_running || !_hasDanmakuItems) {
-      return;
-    }
-    _cleanupLoopRunning = true;
+    if (!_running || !_hasDanmakuItems) return;
+    // A clear or pause may stop the clock while the cleanup task is asleep.
     _stopwatch.start();
-
-    final staticDuration = _option.duration * 1000;
+    if (_cleanupLoopRunning) return;
+    _cleanupLoopRunning = true;
 
     try {
       while (_running && mounted && _hasDanmakuItems) {
@@ -559,6 +582,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
           if (track.isEmpty) _scrollItemsByTrack.remove(item.yPosition);
           return true;
         });
+        final staticDuration = _option.duration * 1000;
         final previousStaticCount =
             _topDanmakuItems.length + _bottomDanmakuItems.length;
         _topDanmakuItems.removeWhere(
@@ -567,6 +591,7 @@ class _DanmakuScreenState extends State<DanmakuScreen>
         _bottomDanmakuItems.removeWhere(
           (item) => (_tick - item.creationTime) >= staticDuration,
         );
+        final hadSpecial = _specialDanmakuItems.isNotEmpty;
         _specialDanmakuItems.removeWhere(
           (item) =>
               (_tick - item.creationTime) >=
@@ -579,7 +604,8 @@ class _DanmakuScreenState extends State<DanmakuScreen>
         }
         final staticCount =
             _topDanmakuItems.length + _bottomDanmakuItems.length;
-        if (staticCount != previousStaticCount && mounted) {
+        if (staticCount != previousStaticCount ||
+            (hadSpecial && _specialDanmakuItems.isEmpty)) {
           setState(() {});
         }
       }
@@ -656,27 +682,19 @@ class _DanmakuScreenState extends State<DanmakuScreen>
               child: Stack(
                 children: [
                   RepaintBoundary(
-                    child: AnimatedBuilder(
-                      animation: _animationController,
-                      builder: (context, child) {
-                        return CustomPaint(
-                          painter: ScrollDanmakuPainter(
-                            _animationController.value,
-                            _scrollDanmakuItems,
-                            _option.duration,
-                            _option.fontSize,
-                            _option.fontWeight,
-                            _option.fontFamily,
-                            _option.emojiScale,
-                            _option.showStroke,
-                            _danmakuHeight,
-                            _running,
-                            _tick,
-                            _emojiCache.images,
-                          ),
-                          child: Container(),
-                        );
-                      },
+                    child: CustomPaint(
+                      willChange: true,
+                      painter: ScrollDanmakuPainter(
+                        _scrollDanmakuItems,
+                        _option.fontSize,
+                        _option.fontWeight,
+                        _option.fontFamily,
+                        _option.emojiScale,
+                        _option.showStroke,
+                        _emojiCache.images,
+                        repaint: _animationController,
+                      ),
+                      child: const SizedBox.expand(),
                     ),
                   ),
                   RepaintBoundary(
@@ -704,25 +722,26 @@ class _DanmakuScreenState extends State<DanmakuScreen>
                       },
                     ),
                   ),
-                  RepaintBoundary(
-                    child: AnimatedBuilder(
-                      animation: _animationController, // 与滚动弹幕共用控制器
-                      builder: (context, child) {
-                        return CustomPaint(
-                          painter: SpecialDanmakuPainter(
-                            _animationController.value,
-                            _specialDanmakuItems,
-                            _option.fontSize,
-                            _option.fontWeight,
-                            _option.fontFamily,
-                            _running,
-                            _tick,
-                          ),
-                          child: Container(),
-                        );
-                      },
+                  if (_specialDanmakuItems.isNotEmpty)
+                    RepaintBoundary(
+                      child: AnimatedBuilder(
+                        animation: _animationController, // 与滚动弹幕共用控制器
+                        builder: (context, child) {
+                          return CustomPaint(
+                            painter: SpecialDanmakuPainter(
+                              _animationController.value,
+                              _specialDanmakuItems,
+                              _option.fontSize,
+                              _option.fontWeight,
+                              _option.fontFamily,
+                              _running,
+                              _tick,
+                            ),
+                            child: Container(),
+                          );
+                        },
+                      ),
                     ),
-                  ),
                   if (widget.captureController != null)
                     Positioned.fill(
                       child: IgnorePointer(

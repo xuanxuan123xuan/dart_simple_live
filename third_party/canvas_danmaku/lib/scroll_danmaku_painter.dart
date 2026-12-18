@@ -4,51 +4,33 @@ import 'models/danmaku_item.dart';
 import '/utils/utils.dart';
 
 class ScrollDanmakuPainter extends CustomPainter {
-  final double progress;
   final List<DanmakuItem> scrollDanmakuItems;
-  final int danmakuDurationInSeconds;
   final double fontSize;
   final int fontWeight;
   final String? fontFamily;
   final double emojiScale;
   final bool showStroke;
-  final double danmakuHeight;
-  final bool running;
-  final int tick;
   final Map<String, ui.Image> emojiImageCache;
 
-  final double totalDuration;
   final Paint selfSendPaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1.5
     ..color = Colors.green;
 
   ScrollDanmakuPainter(
-    this.progress,
     this.scrollDanmakuItems,
-    this.danmakuDurationInSeconds,
     this.fontSize,
     this.fontWeight,
     this.fontFamily,
     this.emojiScale,
     this.showStroke,
-    this.danmakuHeight,
-    this.running,
-    this.tick,
-    this.emojiImageCache,
-  ) : totalDuration = danmakuDurationInSeconds * 1000;
+    this.emojiImageCache, {
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final startPosition = size.width;
-
-    for (var item in scrollDanmakuItems) {
-      item.lastDrawTick ??= item.creationTime;
-      final endPosition = -item.width;
-      final distance = startPosition - endPosition;
-      item.xPosition = item.xPosition +
-          (((item.lastDrawTick! - tick) / totalDuration) * distance);
-
+    for (final item in scrollDanmakuItems) {
       if (item.xPosition < -item.width || item.xPosition > size.width) {
         continue;
       }
@@ -100,7 +82,6 @@ class ScrollDanmakuPainter extends CustomPainter {
         emojiScale,
         fontFamily,
       );
-      item.lastDrawTick = tick;
     }
   }
 
