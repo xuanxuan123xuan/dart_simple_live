@@ -724,116 +724,128 @@ void main() {
   testWidgets('multi-room danmaku keeps emoji images and text order',
       (tester) async {
     final harness = _DanmakuRoomHarness(smooth: false);
-    addTearDown(harness.dispose);
+    try {
+      harness.player.handleDanmakuMessage(
+        _chatMessage(
+          '送你礼物',
+          spans: const [
+            LiveMessageSpan.text('送你'),
+            LiveMessageSpan.image(
+              'https://cdn.example/a.png',
+              fallbackText: '[a]',
+            ),
+            LiveMessageSpan.text('礼物'),
+          ],
+          imageUrls: const ['https://cdn.example/a.png'],
+        ),
+      );
 
-    harness.player.handleDanmakuMessage(
-      _chatMessage(
-        '送你礼物',
-        spans: const [
-          LiveMessageSpan.text('送你'),
-          LiveMessageSpan.image(
-            'https://cdn.example/a.png',
-            fallbackText: '[a]',
-          ),
-          LiveMessageSpan.text('礼物'),
-        ],
-        imageUrls: const ['https://cdn.example/a.png'],
-      ),
-    );
-
-    expect(harness.recorder.items, hasLength(1));
-    final item = harness.recorder.items.single;
-    expect(item.text, '送你礼物');
-    expect(item.color, const Color.fromARGB(255, 255, 255, 255));
-    expect(
-      item.parts!.map((part) => part.text ?? part.imageUrl),
-      ['送你', 'https://cdn.example/a.png', '礼物'],
-    );
-    expect(item.imageUrls, isNull);
+      expect(harness.recorder.items, hasLength(1));
+      final item = harness.recorder.items.single;
+      expect(item.text, '送你礼物');
+      expect(item.color, const Color.fromARGB(255, 255, 255, 255));
+      expect(
+        item.parts!.map((part) => part.text ?? part.imageUrl),
+        ['送你', 'https://cdn.example/a.png', '礼物'],
+      );
+      expect(item.imageUrls, isNull);
+    } finally {
+      await harness.dispose();
+    }
   });
 
   testWidgets('multi-room danmaku falls back to imageUrls without spans',
       (tester) async {
     final harness = _DanmakuRoomHarness(smooth: false);
-    addTearDown(harness.dispose);
+    try {
+      harness.player.handleDanmakuMessage(
+        _chatMessage(
+          '表情弹幕',
+          imageUrls: const ['https://cdn.example/b.png'],
+        ),
+      );
 
-    harness.player.handleDanmakuMessage(
-      _chatMessage(
-        '表情弹幕',
-        imageUrls: const ['https://cdn.example/b.png'],
-      ),
-    );
-
-    final item = harness.recorder.items.single;
-    expect(item.parts, isNull);
-    expect(item.imageUrls, ['https://cdn.example/b.png']);
+      final item = harness.recorder.items.single;
+      expect(item.parts, isNull);
+      expect(item.imageUrls, ['https://cdn.example/b.png']);
+    } finally {
+      await harness.dispose();
+    }
   });
 
   testWidgets('multi-room smooth mode batches danmaku per frame',
       (tester) async {
     final harness = _DanmakuRoomHarness(smooth: true);
-    addTearDown(harness.dispose);
+    try {
+      for (var index = 0; index < 10; index++) {
+        harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      }
+      expect(harness.recorder.items, isEmpty);
 
-    for (var index = 0; index < 10; index++) {
-      harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      await tester.pump();
+      expect(harness.recorder.items, hasLength(4));
+      await tester.pump();
+      expect(harness.recorder.items, hasLength(8));
+      await tester.pump();
+      expect(harness.recorder.items, hasLength(10));
+      expect(
+        harness.recorder.items.map((item) => item.text),
+        [for (var index = 0; index < 10; index++) '消息$index'],
+      );
+    } finally {
+      await harness.dispose();
     }
-    expect(harness.recorder.items, isEmpty);
-
-    await tester.pump();
-    expect(harness.recorder.items, hasLength(4));
-    await tester.pump();
-    expect(harness.recorder.items, hasLength(8));
-    await tester.pump();
-    expect(harness.recorder.items, hasLength(10));
-    expect(
-      harness.recorder.items.map((item) => item.text),
-      [for (var index = 0; index < 10; index++) '消息$index'],
-    );
   });
 
   testWidgets('multi-room realtime mode sends danmaku immediately',
       (tester) async {
     final harness = _DanmakuRoomHarness(smooth: false);
-    addTearDown(harness.dispose);
+    try {
+      harness.player.handleDanmakuMessage(_chatMessage('立即显示'));
 
-    harness.player.handleDanmakuMessage(_chatMessage('立即显示'));
-
-    expect(harness.recorder.items, hasLength(1));
-    expect(harness.recorder.items.single.text, '立即显示');
+      expect(harness.recorder.items, hasLength(1));
+      expect(harness.recorder.items.single.text, '立即显示');
+    } finally {
+      await harness.dispose();
+    }
   });
 
   testWidgets('stopping a room drops its queued danmaku', (tester) async {
     final harness = _DanmakuRoomHarness(smooth: true);
-    addTearDown(harness.dispose);
+    try {
+      for (var index = 0; index < 10; index++) {
+        harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      }
+      await harness.player.setDanmakuActive(false);
+      await tester.pump(const Duration(milliseconds: 200));
 
-    for (var index = 0; index < 10; index++) {
-      harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      expect(harness.recorder.items, isEmpty);
+      expect(harness.player.showDanmakuState.value, isFalse);
+    } finally {
+      await harness.dispose();
     }
-    await harness.player.setDanmakuActive(false);
-    await tester.pump(const Duration(milliseconds: 200));
-
-    expect(harness.recorder.items, isEmpty);
-    expect(harness.player.showDanmakuState.value, isFalse);
   });
 
   testWidgets('a new room generation drops the previous danmaku queue',
       (tester) async {
     final harness = _DanmakuRoomHarness(smooth: true);
-    addTearDown(harness.dispose);
+    try {
+      for (var index = 0; index < 10; index++) {
+        harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      }
+      harness.player.markLoadScheduled();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(harness.recorder.items, isEmpty);
 
-    for (var index = 0; index < 10; index++) {
-      harness.player.handleDanmakuMessage(_chatMessage('消息$index'));
+      // Messages from the previous connection must not reach the new canvas.
+      harness.player.handleDanmakuMessage(
+        _chatMessage('旧连接'),
+        generation: 0,
+      );
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(harness.recorder.items, isEmpty);
+    } finally {
+      await harness.dispose();
     }
-    harness.player.markLoadScheduled();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(harness.recorder.items, isEmpty);
-
-    // Messages from the previous connection must not reach the new canvas.
-    harness.player.handleDanmakuMessage(
-      _chatMessage('旧连接'),
-      generation: 0,
-    );
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(harness.recorder.items, isEmpty);
   });
 }
