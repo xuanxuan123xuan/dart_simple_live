@@ -1799,7 +1799,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               notificationPredicate: (notification) {
                 if (notification.depth != 0) return false;
                 controller.scrollListener();
-                return true;
+                return _isDesktop ||
+                    !controller.scrollController.followingMessages;
               },
               thickness: 4,
               radius: const Radius.circular(4),

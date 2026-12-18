@@ -746,7 +746,7 @@ class LiveRoomController extends PlayerController
   }
 
   /// 聊天列表滚动控制器
-  final ScrollController scrollController = ScrollController();
+  final scrollController = ChatScrollController();
 
   /// 直播间右侧关注列表滚动控制器
   final ScrollController liveRoomFollowScrollController = ScrollController();
@@ -3629,12 +3629,8 @@ class LiveRoomController extends PlayerController
 
   /// 聊天列表滚动到底部
   void chatScrollToBottom() {
-    if (scrollController.hasClients) {
-      // 用户手动上拉过时，不再自动滚到底部。
-      if (disableAutoScroll.value) {
-        return;
-      }
-      scrollController.jumpTo(scrollController.position.maxScrollExtent);
+    if (!disableAutoScroll.value) {
+      scrollController.jumpToLatest();
     }
   }
 
@@ -3646,10 +3642,7 @@ class LiveRoomController extends PlayerController
         return;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!scrollController.hasClients) {
-          return;
-        }
-        scrollController.jumpTo(scrollController.position.maxScrollExtent);
+        scrollController.jumpToLatest();
       });
     });
   }

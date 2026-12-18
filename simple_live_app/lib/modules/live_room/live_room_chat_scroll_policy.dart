@@ -1,4 +1,22 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+class ChatScrollController extends ScrollController {
+  bool _followingMessages = false;
+  bool get followingMessages => _followingMessages;
+
+  void jumpToLatest() {
+    if (!hasClients) return;
+    // jumpTo 同步发出滚动通知。若它打断了手势或惯性滚动，仍需让
+    // 滚动条收到结束通知，启动淡出计时。
+    _followingMessages = !position.isScrollingNotifier.value;
+    try {
+      jumpTo(position.maxScrollExtent);
+    } finally {
+      _followingMessages = false;
+    }
+  }
+}
 
 bool updateChatAutoScrollDisabled({
   required bool currentlyDisabled,
