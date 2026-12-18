@@ -26,8 +26,17 @@ final class ProbeUITests: XCTestCase {
       #else
       XCUIDevice.shared.orientation = open ? .landscapeLeft : .portrait
       #endif
-      sleep(3)
-      let size = app.windows.firstMatch.frame.size
+      var size = app.windows.firstMatch.frame.size
+      let target = open
+      let deadline = Date().addingTimeInterval(5)
+      while Date() < deadline {
+        let expanded = min(size.width, size.height) > min(closed.width, closed.height)
+        if expanded == target { break }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        size = app.windows.firstMatch.frame.size
+      }
+      sleep(2)
+      size = app.windows.firstMatch.frame.size
       print("HINGE end \(i) \(Date().timeIntervalSince1970) frame=\(size)")
       #if HAS_HINGE
       XCTAssertEqual(min(size.width, size.height) > min(closed.width, closed.height), open)
