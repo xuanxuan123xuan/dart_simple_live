@@ -340,7 +340,7 @@ Future initWindow() async {
   await windowManager.ensureInitialized();
   Log.i("桌面窗口初始化");
   WindowOptions windowOptions = const WindowOptions(
-    minimumSize: Size(280, 280),
+    minimumSize: Size.square(desktopMinWindowSide),
     title: "Simple Live",
   );
   await windowManager.waitUntilReadyToShow(windowOptions);
@@ -404,6 +404,17 @@ class _DesktopWindowLifecycle with WindowListener {
     try {
       final startupBounds = DesktopStartupArgs.startupWindowBounds;
       if (startupBounds != null) {
+        final scale = DesktopStartupArgs.startupWindowScale;
+        if (Platform.isWindows && scale != null) {
+          final initialScale = windowManager.getDevicePixelRatio();
+          if (initialScale != scale) {
+            // 先跨屏触发 WM_DPICHANGED，再按目标屏 DPI 应用最终尺寸。
+            await windowManager.setBounds(
+              scaleWindowRect(startupBounds, scale / initialScale),
+            );
+            await WidgetsBinding.instance.endOfFrame;
+          }
+        }
         if (DesktopStartupArgs.startupFramelessTile) {
           await _applyFramelessTileChrome();
         }

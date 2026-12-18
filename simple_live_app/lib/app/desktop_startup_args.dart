@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:simple_live_app/app/desktop_window_bounds.dart';
 
 class DesktopStartupArgs {
   static const secondaryInstanceArg = "--simple-live-secondary-instance";
@@ -11,6 +12,7 @@ class DesktopStartupArgs {
   static const windowTopArg = "--simple-live-window-top";
   static const windowWidthArg = "--simple-live-window-width";
   static const windowHeightArg = "--simple-live-window-height";
+  static const windowScaleArg = "--simple-live-window-scale";
   static const collapseChatArg = "--simple-live-collapse-chat";
   static const framelessTileArg = "--simple-live-frameless-tile";
 
@@ -48,10 +50,18 @@ class DesktopStartupArgs {
     if (left == null || top == null || width == null || height == null) {
       return null;
     }
-    if (width < 280 || height < 280) {
+    final bounds = Rect.fromLTWH(left, top, width, height);
+    if (!bounds.isFinite ||
+        width < desktopMinWindowSide ||
+        height < desktopMinWindowSide) {
       return null;
     }
-    return Rect.fromLTWH(left, top, width, height);
+    return bounds;
+  }
+
+  static double? get startupWindowScale {
+    final scale = double.tryParse(_argValue(windowScaleArg) ?? "");
+    return scale != null && scale.isFinite && scale > 0 ? scale : null;
   }
 
   static bool get startupCollapseChat => _args.contains(collapseChatArg);

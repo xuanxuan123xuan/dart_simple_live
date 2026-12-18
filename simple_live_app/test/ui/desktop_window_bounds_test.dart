@@ -3,9 +3,90 @@ import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:screen_retriever/screen_retriever.dart';
+import 'package:simple_live_app/app/desktop_startup_args.dart';
 import 'package:simple_live_app/app/desktop_window_bounds.dart';
 
 void main() {
+  test('mixed DPI uses the screen containing most of the source window', () {
+    const primary = Display(id: 'a', size: Size(1920, 1080), scaleFactor: 1);
+    const other = Display(
+      id: 'b',
+      visiblePosition: Offset(1280, 0),
+      size: Size(1440, 900),
+      scaleFactor: 1.5,
+    );
+    const window = Rect.fromLTWH(1340, 20, 500, 400);
+    expect(displayForWindow([primary, other], window, windowsPixelRatio: 1.5),
+        other);
+    expect(displayForWindow([other, primary], window, windowsPixelRatio: 1),
+        primary);
+    expect(
+        displayForWindow(
+            [primary, other], const Rect.fromLTWH(-500, 0, 300, 300)),
+        isNull);
+  });
+
+  test('a tall display stacks windows and keeps the negative monitor origin',
+      () {
+    const area = Rect.fromLTWH(-800, 28, 800, 1200);
+    final tiles = desktopRoomGrid(area, 2, 2);
+    expect(tiles, [
+      const Rect.fromLTRB(-798, 30, -2, 627),
+      const Rect.fromLTRB(-798, 629, -2, 1226),
+    ]);
+  });
+
+  test('odd dimensions share rounded edges and preserve requested spacing', () {
+    const area = Rect.fromLTWH(10, 20, 1365, 721);
+    for (final gap in [0, 1, 2, 24]) {
+      final tiles = desktopRoomGrid(area, 4, gap);
+      expect(tiles, hasLength(4));
+      expect(tiles[1].left - tiles.first.right, gap);
+      expect(tiles[2].top - tiles.first.bottom, gap);
+      expect(tiles.last.right, area.right - gap);
+      expect(tiles.last.bottom, area.bottom - gap);
+    }
+  });
+
+  test('reduces margins only when necessary, never launches rejected bounds',
+      () {
+    const area = Rect.fromLTWH(0, 0, 1024, 560);
+    final tiles = desktopRoomGrid(area, 4, 24);
+    expect(tiles, hasLength(4));
+    expect(tiles.last.height, desktopMinWindowSide);
+    expect(desktopRoomGrid(area, 7, 2), isEmpty);
+    expect(desktopRoomGrid(const Rect.fromLTWH(0, 0, 559, 559), 2, 0), isEmpty);
+    expect(desktopRoomGrid(const Rect.fromLTWH(0, 0, 1600, 620), 8, 2),
+        hasLength(8));
+  });
+
+  test('grid tiles round-trip through secondary startup without overlap', () {
+    addTearDown(() => DesktopStartupArgs.initialize([]));
+    const area = Rect.fromLTWH(-1537, 20, 1537, 833);
+    for (var count = 2; count <= 10; count++) {
+      final tiles = desktopRoomGrid(area, count, 2);
+      expect(tiles, hasLength(count));
+      for (final (i, rect) in tiles.indexed) {
+        expect(area.intersect(rect), rect);
+        expect(tiles.take(i).any(rect.overlaps), isFalse);
+        DesktopStartupArgs.initialize([
+          DesktopStartupArgs.windowLeftArg,
+          rect.left.round().toString(),
+          DesktopStartupArgs.windowTopArg,
+          rect.top.round().toString(),
+          DesktopStartupArgs.windowWidthArg,
+          rect.width.round().toString(),
+          DesktopStartupArgs.windowHeightArg,
+          rect.height.round().toString(),
+          DesktopStartupArgs.windowScaleArg,
+          '1.25',
+        ]);
+        expect(DesktopStartupArgs.startupWindowBounds, rect);
+        expect(DesktopStartupArgs.startupWindowScale, 1.25);
+      }
+    }
+  });
+
   test('macOS content view and Linux start with a 1280x800 client area', () {
     final xib = File('macos/Runner/Base.lproj/MainMenu.xib').readAsStringSync();
     final window =

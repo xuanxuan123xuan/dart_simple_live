@@ -1,12 +1,13 @@
 import 'dart:io';
-import 'dart:math' as math;
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/desktop_startup_args.dart';
+import 'package:simple_live_app/app/desktop_window_bounds.dart';
+import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
+import 'package:window_manager/window_manager.dart';
 
 class DesktopMultiWindowService {
   const DesktopMultiWindowService._();
@@ -22,8 +23,27 @@ class DesktopMultiWindowService {
       return false;
     }
     final executable = Platform.resolvedExecutable;
-    final bounds = await _resolveGridBounds(rooms.length);
+    final Display display;
+    try {
+      final displays = await screenRetriever.getAllDisplays();
+      display = displayForWindow(
+            displays,
+            await windowManager.getBounds(),
+            windowsPixelRatio:
+                Platform.isWindows ? windowManager.getDevicePixelRatio() : null,
+          ) ??
+          await screenRetriever.getPrimaryDisplay();
+    } catch (error, stack) {
+      Log.e('读取多开窗口工作区失败：$error', stack);
+      SmartDialog.showToast("无法获取屏幕尺寸，本次改为同屏播放");
+      return false;
+    }
     final gap = AppSettingsController.instance.effectiveMultiRoomGap;
+    final bounds = desktopRoomGrid(displayWorkArea(display), rooms.length, gap);
+    if (bounds.isEmpty) {
+      SmartDialog.showToast("屏幕放不下 ${rooms.length} 个独立窗口，本次改为同屏播放");
+      return false;
+    }
     for (var i = 0; i < rooms.length; i += 1) {
       final room = rooms[i];
       final rect = bounds[i];
@@ -41,6 +61,10 @@ class DesktopMultiWindowService {
         rect.width.round().toString(),
         DesktopStartupArgs.windowHeightArg,
         rect.height.round().toString(),
+        if (Platform.isWindows && display.scaleFactor != null) ...[
+          DesktopStartupArgs.windowScaleArg,
+          display.scaleFactor.toString(),
+        ],
       ];
       if (AppSettingsController.instance.multiRoomCollapseChat.value) {
         args.add(DesktopStartupArgs.collapseChatArg);
@@ -81,33 +105,5 @@ class DesktopMultiWindowService {
     SmartDialog.showToast(
       closed > 0 ? "已关闭 $closed 个多开窗口" : "多开窗口已全部关闭",
     );
-  }
-
-  static Future<List<Rect>> _resolveGridBounds(int count) async {
-    final displays = await screenRetriever.getAllDisplays();
-    final display = displays.isNotEmpty ? displays.first : null;
-    final origin = display?.visiblePosition ?? Offset.zero;
-    final size = display?.visibleSize ?? display?.size ?? const Size(1280, 720);
-    final safeWidth = math.max(size.width, 560.0);
-    final safeHeight = math.max(size.height, 360.0);
-    final columns = count <= 1 ? 1 : (count <= 4 ? 2 : 3);
-    final rows = (count / columns).ceil();
-    final gap = AppSettingsController.instance.effectiveMultiRoomGap.toDouble();
-    final cellWidth = (safeWidth - gap * (columns + 1)) / columns;
-    final cellHeight = (safeHeight - gap * (rows + 1)) / rows;
-    final result = <Rect>[];
-    for (var i = 0; i < count; i += 1) {
-      final column = i % columns;
-      final row = i ~/ columns;
-      result.add(
-        Rect.fromLTWH(
-          origin.dx + gap + column * (cellWidth + gap),
-          origin.dy + gap + row * (cellHeight + gap),
-          cellWidth,
-          cellHeight,
-        ),
-      );
-    }
-    return result;
   }
 }
