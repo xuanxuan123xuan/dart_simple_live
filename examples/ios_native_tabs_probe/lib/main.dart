@@ -11,19 +11,21 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final mode = await bridge.invokeMethod<String>('mode');
   final video = await bridge.invokeMethod<bool>('video') ?? false;
+  final fixedVideo = await bridge.invokeMethod<bool>('fixed') ?? false;
   if (video) MediaKit.ensureInitialized();
   runApp(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: Probe(native: mode == 'C', video: video),
+      home: Probe(native: mode == 'C', video: video, fixedVideo: fixedVideo),
     ),
   );
 }
 
 class Probe extends StatefulWidget {
-  const Probe({super.key, required this.native, this.video = false});
+  const Probe({super.key, required this.native, this.video = false, this.fixedVideo = false});
   final bool native;
   final bool video;
+  final bool fixedVideo;
   @override
   State<Probe> createState() => _ProbeState();
 }
@@ -125,7 +127,10 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
         child: Column(
           children: [
             if (widget.video)
-              const Expanded(flex: 2, child: StreamProbe(channel: bridge)),
+              Expanded(
+                flex: 2,
+                child: StreamProbe(channel: bridge, fixed: widget.fixedVideo),
+              ),
             const SizedBox(height: 12),
             Text(
               '${widget.native ? "C" : "B"}  /  ${labels[index]}',

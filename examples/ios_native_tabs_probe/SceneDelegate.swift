@@ -80,6 +80,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
         guard let self else { reply(FlutterMethodNotImplemented); return }
         switch call.method {
         case "video": reply(UserDefaults.standard.bool(forKey: "ProbeVideo"))
+        case "fixed": reply(UserDefaults.standard.bool(forKey: "ProbeFixedVideo"))
         case "sample":
           var row = call.arguments as? [String: Any] ?? [:]
           row["pid"] = ProcessInfo.processInfo.processIdentifier

@@ -9,8 +9,10 @@ final class ProbeUITests: XCTestCase {
     #endif
     let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")
     let mode = ProcessInfo.processInfo.environment["PROBE_MODE"] ?? "C"
-    app.launchArguments = ["-ProbeMode", mode, "-ProbeAuto", "NO", "-ProbeVideo", "YES"]
-    print("PROBE mode=\(mode)")
+    let layout = ProcessInfo.processInfo.environment["PROBE_LAYOUT"] ?? "dynamic"
+    let fixed = layout == "fixed" ? "YES" : "NO"
+    app.launchArguments = ["-ProbeMode", mode, "-ProbeAuto", "NO", "-ProbeVideo", "YES", "-ProbeFixedVideo", fixed]
+    print("PROBE mode=\(mode) layout=\(layout)")
     app.launch()
     let started = app.staticTexts["Video playing"].waitForExistence(timeout: 35)
     XCTAssertTrue(started, app.debugDescription)

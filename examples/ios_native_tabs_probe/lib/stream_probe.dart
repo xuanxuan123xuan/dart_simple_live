@@ -5,8 +5,9 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 class StreamProbe extends StatefulWidget {
-  const StreamProbe({super.key, required this.channel});
+  const StreamProbe({super.key, required this.channel, this.fixed = false});
   final MethodChannel channel;
+  final bool fixed;
   @override
   State<StreamProbe> createState() => _StreamProbeState();
 }
@@ -89,25 +90,28 @@ class _StreamProbeState extends State<StreamProbe> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Text(
-        ready ? 'Video playing' : 'Starting stream',
-        style: const TextStyle(color: Colors.white),
-      ),
-      Expanded(
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Video(
-              controller: controller,
-              controls: NoVideoControls,
-              pauseUponEnteringBackgroundMode: true,
-              resumeUponEnteringForegroundMode: true,
-            ),
+  Widget build(BuildContext context) {
+    final video = Video(
+      controller: controller,
+      controls: NoVideoControls,
+      pauseUponEnteringBackgroundMode: true,
+      resumeUponEnteringForegroundMode: true,
+    );
+    final viewport = widget.fixed
+        ? SizedBox(width: 640, height: 360, child: video)
+        : AspectRatio(aspectRatio: 16 / 9, child: video);
+    return Column(
+      children: [
+        Text(
+          ready ? 'Video playing' : 'Starting stream',
+          style: const TextStyle(color: Colors.white),
+        ),
+        Expanded(
+          child: Center(
+            child: viewport,
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }

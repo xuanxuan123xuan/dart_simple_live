@@ -51,11 +51,14 @@ import re, pathlib
 folder = pathlib.Path(sys.argv[1]).parent
 times = re.findall(r'HINGE (start|end) (\d+) ([\d.]+)', (folder/'fold.log').read_text())
 assert len(times)==12, times
+failures = []
 for (_,i,a),(_,_,b) in zip(times[::2], times[1::2]):
     part=[x for x in samples if float(a)*1000<=x['at']<=float(b)*1000]
     print('switch',i,part[0]['position'],part[-1]['position'])
-    assert part[-1]['position'] > part[0]['position']+1000, 'Playback stalled'
-    assert all(x['attached'] and not (x['kind']=='completed' and x['value']) for x in part)
+    if part[-1]['position'] <= part[0]['position']+1000:
+        failures.append(f'switch {i} playback advance {part[-1]["position"]-part[0]["position"]}ms')
+    if not all(x['attached'] and not (x['kind']=='completed' and x['value']) for x in part):
+        failures.append(f'switch {i} detached or completed')
 assert sum(json.loads(l)['kind']=='connect' for l in open(folder/'server.jsonl'))==1
 import os
 screen=os.environ['RECORD_DISPLAY']
@@ -68,5 +71,7 @@ for window in ['before','folding','after']:
     if len(part)>1:
         print('timing',window,part[-1]['ms']-part[0]['ms'],part[-1]['position']-part[0]['position'],max(y['ms']-x['ms'] for x,y in zip(part,part[1:])))
 print('samples', len(samples), 'textures', sorted({x['tex'] for x in samples if x['tex'] is not None}))
+if failures:
+    raise AssertionError('; '.join(failures))
 PY
 exit "$rc"

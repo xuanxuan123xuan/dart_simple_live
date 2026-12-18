@@ -20,11 +20,13 @@ jobs:
       matrix:
         screen: ["${{ inputs.display || 'no-recording' }}"]
         mode: [B, C]
+        layout: [dynamic, fixed]
     runs-on: xcode-27
     timeout-minutes: 55
     env:
       RECORD_DISPLAY: ${{ matrix.screen }}
       PROBE_MODE: ${{ matrix.mode }}
+      PROBE_LAYOUT: ${{ matrix.layout }}
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
@@ -66,6 +68,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-evidence-${{ matrix.mode }}-${{ matrix.screen }}
+          name: simulator-evidence-${{ matrix.mode }}-${{ matrix.layout }}-${{ matrix.screen }}
           path: evidence/
           retention-days: 7
