@@ -82,6 +82,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
         case "video": reply(UserDefaults.standard.bool(forKey: "ProbeVideo"))
         case "sample":
           var row = call.arguments as? [String: Any] ?? [:]
+          row["pid"] = ProcessInfo.processInfo.processIdentifier
           row["attached"] = self.flutter?.view.window === self.window &&
             self.engine?.viewController === self.flutter
           let bounds = self.window?.bounds ?? .zero

@@ -10,7 +10,6 @@ final class ProbeUITests: XCTestCase {
     let started = app.staticTexts["Video playing"].waitForExistence(timeout: 35)
     XCTAssertTrue(started, app.debugDescription)
     let closed = app.windows.firstMatch.frame.size
-    let pid = app.processID
     func capture(_ name: String) {
       let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
       shot.name = name
@@ -27,7 +26,6 @@ final class ProbeUITests: XCTestCase {
       print("HINGE end \(i) \(Date().timeIntervalSince1970) angle=\(hinge.angle) frame=\(size)")
       capture("switch-\(i)")
       XCTAssertEqual(size != closed, open)
-      XCTAssertEqual(app.processID, pid)
       XCTAssertEqual(app.state, .runningForeground)
     }
     sleep(2)

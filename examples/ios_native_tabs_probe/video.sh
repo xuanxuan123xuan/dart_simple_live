@@ -32,4 +32,10 @@ xcrun xcresulttool export attachments --path "$result" --output-path "$out/fold"
 test -s "$out/playback.jsonl"
 grep -E '"(ready|metrics|error|lifecycle|texture)"' "$out/playback.jsonl" | tail -20 || true
 grep -q '"ready"' "$out/playback.jsonl"
+python3 - "$out/playback.jsonl" <<'PY'
+import sys, json
+samples = [json.loads(line) for line in open(sys.argv[1])]
+assert len({row['pid'] for row in samples}) == 1, 'App process changed'
+assert sum(row['kind'] == 'open' for row in samples) == 1, 'Player reopened'
+PY
 exit "$rc"
