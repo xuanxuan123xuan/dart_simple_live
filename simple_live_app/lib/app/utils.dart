@@ -298,7 +298,7 @@ class Utils {
     await openNext();
   }
 
-  static Future showBottomSheet({
+  static Future<T?> showBottomSheet<T>({
     required String title,
     required Widget child,
     double maxWidth = 600,
@@ -308,7 +308,7 @@ class Utils {
     final context = Get.context;
     if (context == null) return null;
     final navigator = Navigator.of(context, rootNavigator: true);
-    final route = _RightSideSheetRoute(
+    final route = _RightSideSheetRoute<T>(
       title: title,
       child: child,
       maxWidth: maxWidth,
@@ -318,7 +318,7 @@ class Utils {
     // 前 1000ms 禁用 barrier 点击（拦截 LiveContainer/iOS26 触摸穿透），
     // 与右侧弹窗同一套防护。
     route.scheduleBarrierEnable();
-    return navigator.push<void>(route);
+    return navigator.push<T>(route);
   }
 
   /// 通用底部弹窗（替代 showModalBottomSheet），带 barrier 1000ms 防穿透窗口。
@@ -380,11 +380,11 @@ class Utils {
     required Widget child,
     double bottom = 12,
   }) {
+    // 外层 SafeArea 已消费的底部安全区不要重复计入。
     return SafeArea(
       top: false,
-      bottom: false,
       child: Padding(
-        padding: AppStyle.bottomSheetPadding(bottom: bottom),
+        padding: EdgeInsets.only(bottom: bottom),
         child: child,
       ),
     );
@@ -403,9 +403,12 @@ class Utils {
     String cancel = '',
     TextValidate? validate,
   }) async {
-    final TextEditingController textEditingController =
-        TextEditingController(text: content);
-    var result = await showDialogSafe<String>(
+    var text = content;
+    void submit() {
+      if (validate == null || validate(text)) Get.back(result: text);
+    }
+
+    return showDialogSafe<String>(
       context: Get.context!,
       // 键盘避让：输入框弹键盘时对话框上移，不再溢出。
       isScrollControlled: true,
@@ -414,8 +417,10 @@ class Utils {
         scrollable: true,
         content: Padding(
           padding: AppStyle.edgeInsetsT12,
-          child: TextField(
-            controller: textEditingController,
+          child: TextFormField(
+            initialValue: content,
+            onChanged: (value) => text = value,
+            onFieldSubmitted: (_) => submit(),
             decoration: InputDecoration(
               border: const OutlineInputBorder(),
               //prefixText: title,
@@ -431,24 +436,15 @@ class Utils {
         actions: [
           TextButton(
             onPressed: Get.back,
-            child: const Text("取消"),
+            child: Text(cancel.isEmpty ? "取消" : cancel),
           ),
           TextButton(
-            onPressed: () {
-              if (validate != null && !validate(textEditingController.text)) {
-                return;
-              }
-
-              Get.back(result: textEditingController.text);
-            },
-            child: const Text("确定"),
+            onPressed: submit,
+            child: Text(confirm.isEmpty ? "确定" : confirm),
           ),
         ],
       ),
-      // barrierColor:
-      //     Get.isDarkMode ? Colors.grey.withOpacity(.3) : Colors.black38,
     );
-    return result;
   }
 
   static Future<T?> showOptionDialog<T>(
@@ -944,7 +940,7 @@ class _RightSideDialogRoute extends PopupRoute<void> {
 
 /// 底部弹窗（替代 showModalBottomSheet），带 barrier 1000ms 防穿透窗口。
 /// 视觉与 showModalBottomSheet 一致（底部圆角、maxWidth 约束、SafeArea）。
-class _RightSideSheetRoute extends PopupRoute<void> {
+class _RightSideSheetRoute<T> extends PopupRoute<T> {
   _RightSideSheetRoute({
     required this.title,
     required this.child,
@@ -994,9 +990,7 @@ class _RightSideSheetRoute extends PopupRoute<void> {
   ) {
     final mediaQuery = MediaQuery.of(context);
     final heightFactor = maxHeightFactor;
-    final maxHeight = heightFactor == null
-        ? double.infinity
-        : mediaQuery.size.height * heightFactor;
+    final maxHeight = mediaQuery.size.height * (heightFactor ?? .85);
     // 弹窗居中且受 maxWidth 限制，两侧留白各占剩余宽度的一半；只有留白不足
     // 时才需要让开安全区（横屏导航条/挖孔）。
     final sheetWidth =
@@ -1164,56 +1158,63 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     );
     final useGlassSurface = !Utils.isOhos &&
         (backgroundColor == null || backgroundColor == Colors.transparent);
-    final contentTheme = useGlassSurface
-        ? Theme.of(context).copyWith(
-            dialogTheme: const DialogThemeData(
-              backgroundColor: Colors.transparent,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-            ),
-          )
-        : Theme.of(context);
+    final theme = Theme.of(context);
+    var dialogTheme = theme.dialogTheme;
+    if (useGlassSurface) {
+      dialogTheme = dialogTheme.copyWith(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+      );
+    }
+    if (isCenteredDialog && mediaQuery.size.height < 480) {
+      // 小屏横屏时提前缩小留白，避免键盘弹出时边距动画挤压操作按钮。
+      dialogTheme = dialogTheme.copyWith(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+      );
+    }
+    final contentTheme = theme.copyWith(dialogTheme: dialogTheme);
     final panelContent = Material(
       type: MaterialType.transparency,
       child: Padding(
         padding: insets.asPadding,
-        child: MediaQuery.removePadding(
-          context: context,
-          removeLeft: true,
-          removeRight: true,
-          child: SafeArea(
-            top: useSafeArea,
-            bottom: useSafeArea,
-            left: false,
-            right: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (showDragHandle)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8, bottom: 4),
-                    child: Center(
-                      child: Container(
-                        width: 32,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: Colors.grey,
-                          borderRadius: BorderRadius.circular(2),
+        child: Builder(
+            builder: (innerContext) => MediaQuery.removePadding(
+                  context: innerContext,
+                  removeLeft: true,
+                  removeRight: true,
+                  child: SafeArea(
+                    top: useSafeArea,
+                    bottom: useSafeArea,
+                    left: false,
+                    right: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (showDragHandle)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 4),
+                            child: Center(
+                              child: Container(
+                                width: 32,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: Colors.grey,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          ),
+                        Flexible(
+                          child: Theme(
+                            data: contentTheme,
+                            child: Builder(builder: builder),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                // 居中弹窗也要收到有限高度，否则内部滚动区会按全文高度展开。
-                Flexible(
-                  child: Theme(
-                    data: contentTheme,
-                    child: Builder(builder: builder),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+                )),
       ),
     );
     final panel = useGlassSurface
@@ -1238,7 +1239,7 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
             ),
             child: panelContent,
           );
-    return Align(
+    final aligned = Align(
       alignment: alignment,
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -1246,6 +1247,22 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
           maxHeight: maxHeight,
         ),
         child: panel,
+      ),
+    );
+    if (!isCenteredDialog && !isScrollControlled) return aligned;
+    // 将键盘间距放在玻璃层外面，避免 Dialog 再次叠加 viewInsets。
+    return Padding(
+      padding: EdgeInsets.only(bottom: mediaQuery.viewInsets.bottom),
+      child: MediaQuery.removeViewInsets(
+        context: context,
+        removeBottom: true,
+        child: SafeArea(
+          top: isCenteredDialog,
+          bottom: isCenteredDialog,
+          left: false,
+          right: false,
+          child: aligned,
+        ),
       ),
     );
   }

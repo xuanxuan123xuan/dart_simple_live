@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
@@ -18,7 +17,7 @@ class SyncScanQRControlelr extends BaseController {
   StreamSubscription<Barcode>? barcodeStreamSubscription;
   final ohosScanning = false.obs;
   final ohosError = ''.obs;
-  bool pause = false;
+  bool _handlingCode = false;
 
   @override
   void onReady() {
@@ -40,10 +39,13 @@ class SyncScanQRControlelr extends BaseController {
         ohosError.value = '未识别到二维码内容';
         return;
       }
-      await _handleCode(code);
+      final completed = await _handleCode(code);
+      if (!completed && !isClosed) {
+        ohosError.value = '已取消地址选择，请重新扫码';
+      }
     } on PlatformException catch (e) {
       if (e.code == 'scan_cancelled') {
-        Get.back();
+        if (!isClosed) Get.back();
         return;
       }
       ohosError.value = '扫码失败：${e.message ?? e.code}';
@@ -57,63 +59,73 @@ class SyncScanQRControlelr extends BaseController {
   void onQRViewCreated(QRViewController controller) {
     qrController = controller;
     barcodeStreamSubscription =
-        qrController!.scannedDataStream.listen((scanData) async {
+        controller.scannedDataStream.listen((scanData) async {
       Log.d(scanData.toString());
-      if (pause) {
+      final code = scanData.code?.trim();
+      if (_handlingCode || code == null || code.isEmpty) {
         return;
       }
-      pause = true;
-      // 扫码成功后暂停摄像头
-      await controller.pauseCamera();
-      var code = scanData.code ?? "";
-      // 处理扫码结果
-      if (code.isEmpty) {
-        pause = false;
-        await controller.resumeCamera();
-        return;
+      _handlingCode = true;
+      var completed = false;
+      try {
+        await controller.pauseCamera();
+        completed = await _handleCode(code);
+      } catch (e) {
+        Log.e('处理同步二维码失败：$e', StackTrace.current);
+      } finally {
+        if (!completed && !isClosed && identical(qrController, controller)) {
+          try {
+            await controller.resumeCamera();
+          } catch (e) {
+            Log.e('恢复扫码相机失败：$e', StackTrace.current);
+          } finally {
+            _handlingCode = false;
+          }
+        }
       }
-
-      await _handleCode(code);
     });
   }
 
-  Future<void> _handleCode(String code) async {
+  Future<bool> _handleCode(String code) async {
+    if (isClosed) return false;
+    code = code.trim();
     // 如果是远程同步房间号
-    if (code.trim().length == SignalRService.kRoomIdLength) {
+    if (code.length == SignalRService.kRoomIdLength) {
       Get.offAndToNamed(
         RoutePath.kRemoteSyncRoom,
-        arguments: code.trim().toUpperCase(),
+        arguments: code.toUpperCase(),
       );
-      return;
+      return true;
     }
-    var addressList = code.split(";");
-    if (addressList.length >= 2) {
-      await showPickerAddress(addressList);
-    } else {
-      Get.back(result: code);
-    }
+    final addressList = code
+        .split(';')
+        .map((address) => address.trim())
+        .where((address) => address.isNotEmpty)
+        .toList();
+    final address = addressList.length > 1
+        ? await showPickerAddress(addressList)
+        : addressList.firstOrNull;
+    if (address == null || isClosed) return false;
+    Get.back(result: address);
+    return true;
   }
 
-  Future<void> showPickerAddress(List<String> addressList) async {
-    SmartDialog.showToast("扫描到多个地址，请选择一个连接");
-    var address = await Utils.showBottomSheet(
+  Future<String?> showPickerAddress(List<String> addressList) {
+    return Utils.showBottomSheet<String>(
       title: '请选择地址',
       child: ListView.builder(
         shrinkWrap: true,
-        itemBuilder: (_, i) {
+        itemBuilder: (context, i) {
           return ListTile(
             title: Text(addressList[i]),
             onTap: () {
-              Get.back(result: addressList[i]);
+              Navigator.of(context).pop(addressList[i]);
             },
           );
         },
         itemCount: addressList.length,
       ),
     );
-    if (address != null && address.isNotEmpty) {
-      Get.back(result: address);
-    }
   }
 
   @override

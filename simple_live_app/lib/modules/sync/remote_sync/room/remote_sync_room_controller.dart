@@ -602,27 +602,29 @@ class RemoteSyncRoomController extends BaseController {
     }
     Utils.showBottomSheet(
       title: "房间信息",
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          QrImageView(
-            data: currentRoomId.value,
-            version: QrVersions.auto,
-            backgroundColor: Colors.white,
-            padding: AppStyle.edgeInsetsA12,
-            size: 200,
-          ),
-          AppStyle.vGap24,
-          Text(
-            currentRoomId.value,
-            textAlign: TextAlign.center,
-            style: Get.textTheme.titleLarge,
-          ),
-          const Text(
-            "请使用其他Simple Live客户端扫描上方二维码\n建立连接后可选择需要同步的数据",
-            textAlign: TextAlign.center,
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            QrImageView(
+              data: currentRoomId.value,
+              version: QrVersions.auto,
+              backgroundColor: Colors.white,
+              padding: AppStyle.edgeInsetsA12,
+              size: 200,
+            ),
+            AppStyle.vGap24,
+            Text(
+              currentRoomId.value,
+              textAlign: TextAlign.center,
+              style: Get.textTheme.titleLarge,
+            ),
+            const Text(
+              "请使用其他Simple Live客户端扫描上方二维码\n建立连接后可选择需要同步的数据",
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
       ),
     );
   }

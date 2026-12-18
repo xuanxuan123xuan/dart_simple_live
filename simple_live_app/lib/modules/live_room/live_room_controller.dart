@@ -64,9 +64,9 @@ import 'package:simple_live_app/services/ohos_document_service.dart';
 import 'package:simple_live_app/services/ohos_pip_service.dart';
 import 'package:simple_live_app/services/recording/ohos_mpv_recording_bridge.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
-import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -5949,10 +5949,13 @@ class LiveRoomController extends PlayerController
     fetchContributionRank(forceRefresh: true);
     Utils.showBottomSheet(
       title: contributionRankTitle,
-      child: SizedBox(
-        height: Get.height * 0.75,
+      maxHeightFactor: .75,
+      child: Obx(() => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: contributionRanks.isEmpty ? 300 : double.infinity,
+        ),
         child: LiveContributionRankPanel(controller: this),
-      ),
+      )),
     );
   }
 
@@ -7039,6 +7042,10 @@ class LiveRoomController extends PlayerController
         return FollowService.instance.sortFollowUsers(
           FollowService.instance.notLiveList,
         );
+      case 3:
+        return FollowService.instance.sortFollowUsers(
+          FollowService.instance.unknownList,
+        );
       default:
         return FollowService.instance.sortFollowUsers(
           FollowService.instance.followList,
@@ -7052,91 +7059,96 @@ class LiveRoomController extends PlayerController
     ValueChanged<FollowUser>? onSelected,
     bool liveOnly = false,
     bool enableHoldPreview = false,
+    bool shrinkWrap = false,
   }) {
-    const options = LiveRoomFollowFilter.labels;
-    Widget buildList(int index) {
+    final selectedTagId = ''.obs;
+    Widget buildList(int filterMode) {
       return Obx(() {
-        final followUsers = _followUsersByFilterMode(index);
+        final tag = FollowService.instance.followTagList
+            .firstWhereOrNull((t) => t.id == selectedTagId.value);
+        final users = _followUsersByFilterMode(filterMode);
+        final followUsers = tag == null
+            ? users
+            : users.where((user) => user.tag == tag.tag).toList();
         return LiveRoomScrollFade(
           child: RefreshIndicator(
             onRefresh: FollowService.instance.loadData,
             child: ListView.separated(
-              key: PageStorageKey<String>('liveRoomFollowUserSelection-$index'),
-              // 横滑时相邻页面会同时挂载，避免复用同一个滚动控制器。
-              controller: index == 0 || liveOnly || !Utils.isOhos
-                  ? scrollController
-                  : null,
+              key: PageStorageKey<String>(
+                "liveRoomFollowUserSelection-$filterMode-${tag?.id ?? ''}",
+              ),
+              shrinkWrap: shrinkWrap,
+              // 翻页时两个列表会同时显示，避免共用滚动控制器。
+              controller: filterMode == 0 || liveOnly ? scrollController : null,
               primary: false,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: AppStyle.edgeInsetsA12.copyWith(bottom: 20),
-              itemCount: followUsers.length,
+              padding: AppStyle.edgeInsetsA12.copyWith(top: 0, bottom: 20),
+              itemCount: max(1, followUsers.length),
               separatorBuilder: (_, __) => AppStyle.vGap8,
-              itemBuilder: (_, i) => _buildLiveRoomFollowItem(
-                item: followUsers[i],
-                onClose: onClose,
-                onSelected: onSelected,
-                enableHoldPreview: enableHoldPreview,
-              ),
+              itemBuilder: (_, i) => followUsers.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(child: Text('当前筛选下暂无主播')),
+                    )
+                  : _buildLiveRoomFollowItem(
+                      item: followUsers[i],
+                      onClose: onClose,
+                      onSelected: onSelected,
+                      enableHoldPreview: enableHoldPreview,
+                    ),
             ),
           ),
         );
       });
     }
 
-    if (Utils.isOhos) {
-      if (liveOnly) return buildList(1);
-      return Obx(() => LiveRoomFollowPages(
-            selectedIndex: liveRoomFollowFilterMode.value,
-            onChanged: (index) => liveRoomFollowFilterMode.value = index,
-            listBuilder: (_, index) => buildList(index),
-          ));
-    }
-    return Obx(() {
-      final filterMode = liveRoomFollowFilterMode.value;
-      return Stack(
-        children: [
-          Column(
-            children: [
-              if (!liveOnly)
-                Padding(
-                  padding: AppStyle.edgeInsetsA12.copyWith(bottom: 0),
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: List.generate(options.length, (index) {
-                        return Padding(
-                          padding: EdgeInsets.only(
-                            right: index == options.length - 1 ? 0 : 12,
-                          ),
-                          child: FilterButton(
-                            text: options[index],
-                            selected: filterMode == index,
-                            onTap: () {
-                              liveRoomFollowFilterMode.value = index;
-                            },
-                          ),
-                        );
-                      }),
+    return Stack(
+      children: [
+        if (liveOnly)
+          buildList(1)
+        else
+          Obx(() {
+            final tags = FollowService.instance.followTagList.toList();
+            final selected =
+                tags.firstWhereOrNull((tag) => tag.id == selectedTagId.value);
+            return LiveRoomFollowPages(
+              selectedIndex: liveRoomFollowFilterMode.value,
+              onChanged: (index) => liveRoomFollowFilterMode.value = index,
+              listBuilder: (_, index) => buildList(index),
+              shrinkWrap: shrinkWrap,
+              tagMenu: tags.isEmpty
+                  ? null
+                  : GlassPopupMenu<String>(
+                      tooltip:
+                          selected == null ? '按标签筛选' : '当前标签：${selected.tag}',
+                      selectedValue: selected?.id ?? '',
+                      icon: Icon(
+                          selected == null ? Icons.label_outline : Icons.label,
+                          color: selected == null
+                              ? null
+                              : Get.theme.colorScheme.primary),
+                      items: [
+                        const GlassPopupMenuItem('', '全部标签'),
+                        for (final tag in tags)
+                          GlassPopupMenuItem(tag.id, tag.tag),
+                      ],
+                      onSelected: (id) => selectedTagId.value = id,
                     ),
-                  ),
-                ),
-              Expanded(child: buildList(liveOnly ? 1 : filterMode)),
-            ],
-          ),
-          if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
-            Positioned(
-              right: 12,
-              bottom: 12,
-              child: Obx(
-                () => DesktopRefreshButton(
-                  refreshing: FollowService.instance.updating.value,
-                  onPressed: FollowService.instance.loadData,
-                ),
+            );
+          }),
+        if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
+          Positioned(
+            right: 12,
+            bottom: 12,
+            child: Obx(
+              () => DesktopRefreshButton(
+                refreshing: FollowService.instance.updating.value,
+                onPressed: FollowService.instance.loadData,
               ),
             ),
-        ],
-      );
-    });
+          ),
+      ],
+    );
   }
 
   Widget _buildLiveRoomFollowItem({
@@ -7365,7 +7377,9 @@ class LiveRoomController extends PlayerController
   void showFollowUserSheet() {
     Utils.showBottomSheet(
       title: "关注列表",
+      maxHeightFactor: .75,
       child: buildFollowUserSelection(
+        shrinkWrap: true,
         onClose: Get.back,
         enableHoldPreview: true,
       ),

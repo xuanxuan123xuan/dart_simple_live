@@ -2042,6 +2042,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       builder: (context) => Utils.bottomSheetSafeArea(
         child: ListView(
           shrinkWrap: true,
+          padding: EdgeInsets.zero,
           children: [
             Obx(() {
               if (controller.ohosListeningPlayer == null) {

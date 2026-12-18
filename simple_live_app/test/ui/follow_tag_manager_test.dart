@@ -45,6 +45,11 @@ class _Controller extends FollowUserController {
   }
 
   @override
+  Future<void> setItemTag(FollowUser item, FollowUserTag target) async {
+    item.tag = target.tag;
+  }
+
+  @override
   Future<void> removeTag(FollowUserTag tag) async {
     userTagList.remove(tag);
   }
@@ -165,5 +170,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('新建标签').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'picker keeps changes pending until save and selects newly created tags',
+      (tester) async {
+    final user = FollowUser.fromJson({'id': 'u'});
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    final manager = FollowTagManager(controller: controller);
+    manager.pickFor(user);
+    await tester.pumpAndSettle();
+    expect(
+        tester.getSize(find.byType(GlassOverlaySurface)).height, lessThan(260));
+    await tester.tap(find.text('新建标签'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '体育');
+    await tester.tap(find.text('保存').last);
+    await tester.pumpAndSettle();
+    expect(user.tag, '全部');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(user.tag, '体育');
+    manager.pickFor(user);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(user.tag, '体育');
   });
 }

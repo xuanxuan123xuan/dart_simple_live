@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/danmu_shield_preset.dart';
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_controller.dart';
+import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_input_dialog.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
@@ -136,6 +137,8 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
               title: "编辑关键词",
               initialValue: item,
               hintText: "请输入关键词或正则表达式",
+              emptyMessage: "请输入关键词",
+              failureMessage: "更新关键词失败",
               onConfirm: (value) => controller.edit(item, value),
             ),
             onRemove: controller.remove,
@@ -242,19 +245,23 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
           );
         }),
         AppStyle.vGap12,
-        Obx(
-          () => _buildShieldChips(
+        Obx(() {
+          final siteId = controller.currentUserSiteId;
+          return _buildShieldChips(
             items: controller.currentUserShieldValues,
             onEdit: (item) => _showEditValueDialog(
               title: "编辑用户名",
               initialValue: item,
               hintText: "请输入要屏蔽的用户名",
-              onConfirm: (value) => controller.editUser(item, value),
+              emptyMessage: "请输入用户名",
+              failureMessage: "更新用户名失败",
+              onConfirm: (value) =>
+                  controller.editUser(item, value, siteId: siteId),
             ),
             onRemove: (item) => controller.removeUser(item),
             emptyText: "当前分组还没有屏蔽用户名",
-          ),
-        ),
+          );
+        }),
         AppStyle.vGap8,
         Align(
           alignment: Alignment.centerRight,
@@ -300,7 +307,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
         ),
         AppStyle.vGap4,
         Text(
-          "如果你先把当前关键词或用户分组调整好，再点某个预设的“编辑保存”，就能直接覆盖原预设内容。",
+          "调整关键词或用户分组后，点“编辑保存”更新预设。覆盖同名预设前会请你确认。",
           style: Get.textTheme.bodySmall,
         ),
         AppStyle.vGap12,
@@ -357,7 +364,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
             child: const Text("启用"),
           ),
           TextButton(
-            onPressed: () => _showEditPresetDialog(preset.name),
+            onPressed: () => _showSavePresetDialog(preset.name),
             child: const Text("编辑保存"),
           ),
           TextButton(
@@ -426,40 +433,19 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     required String title,
     required String initialValue,
     required String hintText,
-    required ValueChanged<String> onConfirm,
+    required String emptyMessage,
+    required String failureMessage,
+    required Future<bool> Function(String) onConfirm,
   }) {
-    final textController = TextEditingController(text: initialValue);
-    Utils.showDialogSafe<dynamic>(
+    Utils.showDialogSafe<void>(
       context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: textController,
-          autofocus: true,
-          decoration: InputDecoration(
-            border: const OutlineInputBorder(),
-            hintText: hintText,
-          ),
-          onSubmitted: (_) {
-            final value = textController.text;
-            Get.back();
-            onConfirm(value);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: const Text("取消"),
-          ),
-          FilledButton(
-            onPressed: () {
-              final value = textController.text;
-              Get.back();
-              onConfirm(value);
-            },
-            child: const Text("保存"),
-          ),
-        ],
+      builder: (_) => DanmuShieldInputDialog(
+        title: title,
+        initialValue: initialValue,
+        hintText: hintText,
+        emptyMessage: emptyMessage,
+        failureMessage: failureMessage,
+        onSubmit: onConfirm,
       ),
     );
   }
@@ -478,86 +464,19 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     );
   }
 
-  void _showSavePresetDialog() {
-    final textController = TextEditingController();
-    Utils.showDialogSafe<dynamic>(
+  void _showSavePresetDialog([String? originalName]) {
+    final editing = originalName != null;
+    Utils.showDialogSafe<void>(
       context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("保存屏蔽预设"),
-        content: TextField(
-          controller: textController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: "输入一个预设名称",
-          ),
-          onSubmitted: (_) async {
-            final name = textController.text;
-            Get.back();
-            await controller.savePreset(name);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: const Text("取消"),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final name = textController.text;
-              Get.back();
-              await controller.savePreset(name);
-            },
-            child: const Text("保存"),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showEditPresetDialog(String name) {
-    final textController = TextEditingController(text: name);
-    Utils.showDialogSafe<dynamic>(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("编辑并覆盖预设"),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              "会用当前页面里的关键词和用户分组，覆盖这个预设。",
-            ),
-            AppStyle.vGap12,
-            TextField(
-              controller: textController,
-              autofocus: true,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: "预设名称",
-              ),
-              onSubmitted: (_) async {
-                final nextName = textController.text;
-                Get.back();
-                await controller.editPreset(name, nextName);
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: const Text("取消"),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final nextName = textController.text;
-              Get.back();
-              await controller.editPreset(name, nextName);
-            },
-            child: const Text("覆盖保存"),
-          ),
-        ],
+      builder: (_) => DanmuShieldInputDialog(
+        title: editing ? "编辑屏蔽预设" : "保存屏蔽预设",
+        description: editing ? "保存后，预设会使用当前的关键词和用户分组。" : null,
+        initialValue: originalName ?? '',
+        hintText: "输入一个预设名称",
+        emptyMessage: "请输入预设名称",
+        failureMessage: editing ? "更新屏蔽预设失败" : "保存屏蔽预设失败",
+        onSubmit: (name) =>
+            controller.savePreset(name, originalName: originalName),
       ),
     );
   }

@@ -138,6 +138,57 @@ void main() {
     Get.back<void>();
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+      'a multiline editor scrolls above a landscape keyboard and returns text',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(700, 360);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    final result = Utils.showDialogSafe<String>(
+      context: Get.context!,
+      builder: (context) => AlertDialog(
+        title: const Text('编辑'),
+        content: const TextField(minLines: 8, maxLines: 12),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context, 'saved'),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 185);
+    await tester.pumpAndSettle();
+    expect(
+        MediaQuery.viewInsetsOf(tester.element(find.byType(TextField))).bottom,
+        0);
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('保存')).dy, lessThanOrEqualTo(175));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(await result, 'saved');
+  });
+
+  testWidgets('typed sheet returns a selection and ignores early barrier taps',
+      (tester) async {
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    final result = Utils.showBottomSheet<String>(
+      title: '选择',
+      child: TextButton(
+          onPressed: () => Get.back(result: 'selected'),
+          child: const Text('选项')),
+    );
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('选项'), findsOneWidget);
+    await tester.tap(find.text('选项'));
+    await tester.pumpAndSettle();
+    expect(await result, 'selected');
+  });
 }
 
 void unawaitedSheet(Future<dynamic> future) {

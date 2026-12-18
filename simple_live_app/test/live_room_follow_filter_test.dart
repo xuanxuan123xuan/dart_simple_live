@@ -120,4 +120,31 @@ void main() {
       expectRoundedWithoutShadows();
     }
   });
+
+  testWidgets('sheet fits one item and can filter unconfirmed streams',
+      (tester) async {
+    var selected = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+      body: Align(
+        alignment: Alignment.bottomCenter,
+        child: StatefulBuilder(
+            builder: (context, setState) => LiveRoomFollowPages(
+                  selectedIndex: selected,
+                  onChanged: (value) => setState(() => selected = value),
+                  shrinkWrap: true,
+                  tagMenu: const Icon(Icons.label),
+                  listBuilder: (_, index) =>
+                      ListView(shrinkWrap: true, children: [
+                    SizedBox(height: 60, child: Text('结果 $index')),
+                  ]),
+                )),
+      ),
+    )));
+    expect(tester.getSize(find.byType(LiveRoomFollowPages)).height, lessThan(140));
+    await tester.tap(find.text('未确认'));
+    await tester.pumpAndSettle();
+    expect(find.text('结果 3'), findsOneWidget);
+    expect(find.byIcon(Icons.label), findsOneWidget);
+  });
 }

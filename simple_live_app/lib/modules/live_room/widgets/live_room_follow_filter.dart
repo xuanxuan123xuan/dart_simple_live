@@ -8,11 +8,15 @@ class LiveRoomFollowPages extends StatefulWidget {
     required this.selectedIndex,
     required this.onChanged,
     required this.listBuilder,
+    this.shrinkWrap = false,
+    this.tagMenu,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onChanged;
   final IndexedWidgetBuilder listBuilder;
+  final bool shrinkWrap;
+  final Widget? tagMenu;
 
   @override
   State<LiveRoomFollowPages> createState() => _LiveRoomFollowPagesState();
@@ -49,23 +53,34 @@ class _LiveRoomFollowPagesState extends State<LiveRoomFollowPages>
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: widget.shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: LiveRoomFollowFilter(
-            selectedIndex: widget.selectedIndex,
-            onChanged: _tabs.animateTo,
-          ),
-        ),
-        Expanded(
-          child: TabBarView(
-            controller: _tabs,
+          child: Row(
             children: [
-              for (var i = 0; i < _tabs.length; i++)
-                widget.listBuilder(context, i),
+              Expanded(
+                child: LiveRoomFollowFilter(
+                  selectedIndex: widget.selectedIndex,
+                  onChanged: _tabs.animateTo,
+                ),
+              ),
+              if (widget.tagMenu != null) widget.tagMenu!,
             ],
           ),
         ),
+        if (widget.shrinkWrap)
+          Flexible(child: widget.listBuilder(context, widget.selectedIndex))
+        else
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: [
+                for (var i = 0; i < _tabs.length; i++)
+                  widget.listBuilder(context, i),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -78,7 +93,7 @@ class LiveRoomFollowFilter extends StatelessWidget {
     required this.onChanged,
   });
 
-  static const labels = ['全部', '直播中', '未开播'];
+  static const labels = ['全部', '直播中', '未开播', '未确认'];
 
   final int selectedIndex;
   final ValueChanged<int> onChanged;

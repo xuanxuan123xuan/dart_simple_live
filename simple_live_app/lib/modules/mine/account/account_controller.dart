@@ -64,8 +64,9 @@ class AccountController extends GetxController {
   void bilibiliLogin() {
     Utils.showBottomSheet(
       title: "登录哔哩哔哩",
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           Visibility(
             visible: Platform.isAndroid || Platform.isIOS || Utils.isOhos,
@@ -120,9 +121,10 @@ class AccountController extends GetxController {
 
   void douyuTap() {
     Utils.showBottomSheet(
-      title: '斗鱼账号',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      title: "斗鱼账号",
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           if (Utils.isOhos || Platform.isAndroid || Platform.isIOS)
             ListTile(
@@ -343,8 +345,9 @@ class AccountController extends GetxController {
     final hasCookie = DouyinAccountService.instance.hasCookie.value;
     Utils.showBottomSheet(
       title: "抖音账号",
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
             ListTile(
@@ -444,8 +447,9 @@ class AccountController extends GetxController {
     final hasCookie = session.isConfigured;
     Utils.showBottomSheet(
       title: "快手${getKuaishouSlotName(slot)}",
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: EdgeInsets.zero,
         children: [
           if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
             ListTile(

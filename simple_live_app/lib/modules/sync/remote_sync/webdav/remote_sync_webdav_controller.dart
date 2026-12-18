@@ -25,10 +25,31 @@ Archive _decodeWebDavBackupArchive(List<int> data) {
   return zipDecoder.decodeBytes(data);
 }
 
+enum WebDAVRestoreItem {
+  settings('应用设置'),
+  follows('关注列表和标签'),
+  histories('播放历史'),
+  shields('弹幕屏蔽规则和预设'),
+  bilibili('哔哩哔哩账号', siteId: Constant.kBiliBili),
+  douyin('抖音账号', siteId: Constant.kDouyin),
+  kuaishou('快手账号池', siteId: Constant.kKuaishou),
+  douyu('斗鱼账号', siteId: Constant.kDouyu),
+  xiaohongshu('小红书账号', siteId: Constant.kXiaohongshu);
+
+  const WebDAVRestoreItem(this.label, {this.siteId});
+
+  final String label;
+  final String? siteId;
+}
+
 class RemoteSyncWebDAVController extends BaseController {
   // ui
   var passwordVisible = true.obs;
-  // ui-用户选择是否同步
+  final restoreItems = WebDAVRestoreItem.values.toSet().obs;
+  bool _recovering = false;
+  final lastRecoverSummary = ''.obs;
+
+  // 上传范围独立于本次恢复选择。
   var isSyncFollows = true.obs;
   var isSyncHistories = true.obs;
   var isSyncBlockWord = true.obs;
@@ -51,15 +72,29 @@ class RemoteSyncWebDAVController extends BaseController {
   var lastRecoverTime = "--".obs;
   var lastUploadTime = "--".obs;
 
-  final _userFollowJsonName = 'SimpleLive_follows.json';
-  final _userHistoriesJsonName = 'SimpleLive_histories.json';
-  final _userBlockedWordJsonName = 'SimpleLive_blocked_word.json';
-  static const _legacyAccountFiles = {
-    SyncAccountType.bilibili: 'SimpleLive_bilibili_account.json',
-    SyncAccountType.douyin: 'SimpleLive_douyin_account.json',
+  static const _userFollowJsonName = 'SimpleLive_follows.json';
+  static const _userHistoriesJsonName = 'SimpleLive_histories.json';
+  static const _userBlockedWordJsonName = 'SimpleLive_blocked_word.json';
+  static const _userBilibiliAccountJsonName =
+      'SimpleLive_bilibili_account.json';
+  static const _userDouyinAccountJsonName = 'SimpleLive_douyin_account.json';
+  static const _userSettingsJsonName = 'SimpleLive_Settings.json';
+  static const _userTagsJsonName = 'SimpleLive_Tags.json';
+
+  static const _legacyRestoreItems = {
+    _userFollowJsonName: WebDAVRestoreItem.follows,
+    _userTagsJsonName: WebDAVRestoreItem.follows,
+    _userHistoriesJsonName: WebDAVRestoreItem.histories,
+    _userBlockedWordJsonName: WebDAVRestoreItem.shields,
+    _userBilibiliAccountJsonName: WebDAVRestoreItem.bilibili,
+    _userDouyinAccountJsonName: WebDAVRestoreItem.douyin,
+    _userSettingsJsonName: WebDAVRestoreItem.settings,
   };
-  final _userSettingsJsonName = 'SimpleLive_Settings.json';
-  final _userTagsJsonName = 'SimpleLive_Tags.json';
+
+  static const _legacyAccountFiles = {
+    SyncAccountType.bilibili: _userBilibiliAccountJsonName,
+    SyncAccountType.douyin: _userDouyinAccountJsonName,
+  };
   static const _profileJsonNames = [
     'SimpleLive_Profile_v4.json',
     'SimpleLive_Profile_v3.json',
@@ -246,7 +281,48 @@ class RemoteSyncWebDAVController extends BaseController {
   }
 
   // webDAV恢复到本地
-  void doWebDAVRecovery() async {
+  static ProfileImportOptions restoreProfileOptions(
+      Set<WebDAVRestoreItem> selection) {
+    final sites =
+        selection.map((item) => item.siteId).whereType<String>().toSet();
+    final shields = selection.contains(WebDAVRestoreItem.shields);
+    return ProfileImportOptions(
+      settings: selection.contains(WebDAVRestoreItem.settings),
+      accounts: sites.isNotEmpty,
+      verifyBilibili: true,
+      accountSiteIds: sites,
+      follows: selection.contains(WebDAVRestoreItem.follows),
+      histories: selection.contains(WebDAVRestoreItem.histories),
+      shields: shields,
+      shieldPresets: shields,
+    );
+  }
+
+  static bool shouldRestoreLegacyFile(
+          String name, Set<WebDAVRestoreItem> selection) =>
+      selection.contains(_legacyRestoreItems[name]);
+
+  Future<void> doWebDAVRecovery() async {
+    if (_recovering || restoreItems.isEmpty) return;
+    final selection =
+        WebDAVRestoreItem.values.where(restoreItems.contains).toSet();
+    _recovering = true;
+    try {
+      final labels = selection.map((item) => item.label).join('、');
+      final confirmed = await Utils.showAlertDialog(
+        '将从云端备份恢复以下数据，所选范围内的本地数据可能被覆盖。\n\n$labels',
+        title: '确认恢复到本地？',
+        confirm: '确认恢复',
+      );
+      if (confirmed && !isClosed) {
+        await _recoverFromWebDAV(selection);
+      }
+    } finally {
+      _recovering = false;
+    }
+  }
+
+  Future<void> _recoverFromWebDAV(Set<WebDAVRestoreItem> selection) async {
     SyncProgressDialog.show(const SyncProgress(stage: "正在下载备份"));
     try {
       final tempDir = await getTemporaryDirectory();
@@ -266,8 +342,8 @@ class RemoteSyncWebDAVController extends BaseController {
       final data = await downloadFile.readAsBytes();
       final archive = _decodeWebDavBackupArchive(data);
       await restoreBackupArchive(archive,
-          onProgress: SyncProgressDialog.update);
-      SmartDialog.showToast('同步完成');
+          selection: selection, onProgress: SyncProgressDialog.update);
+      SmartDialog.showToast('同步完成：${lastRecoverSummary.value}');
       DateTime recoverTime = DateTime.now();
       lastRecoverTime.value = Utils.parseTime(recoverTime);
       LocalStorageService.instance.setValue(
@@ -291,12 +367,21 @@ class RemoteSyncWebDAVController extends BaseController {
 
   Future<void> restoreBackupArchive(
     Archive archive, {
+    Set<WebDAVRestoreItem>? selection,
     SyncProgressCallback? onProgress,
   }) async {
-    final selected = _selectedAccountSiteIds;
-    final follows = isSyncFollows.value;
-    final histories = isSyncHistories.value;
-    final shields = isSyncBlockWord.value;
+    final scope = selection ?? {
+      WebDAVRestoreItem.settings,
+      if (isSyncFollows.value) WebDAVRestoreItem.follows,
+      if (isSyncHistories.value) WebDAVRestoreItem.histories,
+      if (isSyncBlockWord.value) WebDAVRestoreItem.shields,
+      for (final item in WebDAVRestoreItem.values)
+        if (_selectedAccountSiteIds.contains(item.siteId)) item,
+    };
+    if (scope.isEmpty) return;
+    final options = restoreProfileOptions(scope);
+    final selected = {...?options.accountSiteIds};
+    final results = <String>[];
     final files = <String, ArchiveFile>{};
     for (final file in archive) {
       if (file.isFile) files.putIfAbsent(file.name, () => file);
@@ -313,17 +398,10 @@ class RemoteSyncWebDAVController extends BaseController {
       final summary = await backup.importInspectedProfile(
         inspection,
         overwrite: true,
-        options: ProfileImportOptions(
-          accounts: selected.isNotEmpty,
-          verifyBilibili: true,
-          accountSiteIds: selected,
-          follows: follows,
-          histories: histories,
-          shields: shields,
-          shieldPresets: shields,
-        ),
+        options: options,
         onProgress: onProgress,
       );
+      results.add(summary.message);
       final included = inspection.payload['included'];
       if (included is Map && included['accounts'] == false) {
         selected.clear();
@@ -345,21 +423,26 @@ class RemoteSyncWebDAVController extends BaseController {
           verifyBilibili: true,
         )) {
           selected.remove(entry.key);
+          results.add(scope.firstWhere((item) => item.siteId == entry.key).label);
         }
       } catch (e) {
         Log.w("WebDAV 旧版账号恢复失败：${e.runtimeType}");
       }
     }
-    if (profile != null) return;
+    if (profile != null) {
+      lastRecoverSummary.value = results.join('；');
+      return;
+    }
 
     final settings = files[_userSettingsJsonName];
-    if (settings != null) {
+    if (settings != null && (options.settings || selected.isNotEmpty)) {
       final raw = _legacyFileData(settings);
       if (raw is Map && raw.isNotEmpty) {
-        await backup.importLegacyProfileMap(
+        final summary = await backup.importLegacyProfileMap(
           {'config': raw},
           overwrite: true,
           options: ProfileImportOptions(
+            settings: options.settings,
             accounts: selected.isNotEmpty,
             verifyBilibili: true,
             accountSiteIds: selected,
@@ -369,9 +452,10 @@ class RemoteSyncWebDAVController extends BaseController {
             shieldPresets: false,
           ),
         );
+        results.add(summary.message);
       }
     }
-    if (follows) {
+    if (options.follows) {
       final tags = files[_userTagsJsonName];
       final users = files[_userFollowJsonName];
       if (tags != null) {
@@ -388,23 +472,32 @@ class RemoteSyncWebDAVController extends BaseController {
           onProgress: onProgress,
         );
       }
-      EventBus.instance.emit(Constant.kUpdateFollow, 0);
+      if (tags != null || users != null) {
+        results.add(WebDAVRestoreItem.follows.label);
+        EventBus.instance.emit(Constant.kUpdateFollow, 0);
+      }
     }
     final history = files[_userHistoriesJsonName];
-    if (histories && history != null) {
+    if (options.histories && history != null) {
       await BulkDataImportService.importHistories(
         _legacyFileData(history),
         onProgress: onProgress,
       );
+      results.add(WebDAVRestoreItem.histories.label);
       EventBus.instance.emit(Constant.kUpdateHistory, 0);
     }
     final shield = files[_userBlockedWordJsonName];
-    if (shields && shield != null) {
+    if (options.shields && shield != null) {
       await BulkDataImportService.importShieldValues(
         _legacyFileData(shield),
         onProgress: onProgress,
       );
+      results.add(WebDAVRestoreItem.shields.label);
     }
+    if (results.isEmpty) {
+      throw const FormatException('备份中没有所选数据');
+    }
+    lastRecoverSummary.value = results.join('；');
   }
 
   Object? _legacyFileData(ArchiveFile file) {

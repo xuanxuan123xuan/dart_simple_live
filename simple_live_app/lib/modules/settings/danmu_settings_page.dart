@@ -32,6 +32,18 @@ class DanmuSettingsPage extends StatelessWidget {
 }
 
 class DanmuSettingsView extends GetView<AppSettingsController> {
+  static const _fontWeightNames = <int, String>{
+    1: '极细',
+    2: '很细',
+    3: '细',
+    4: '正常',
+    5: '小粗',
+    6: '偏粗',
+    7: '粗',
+    8: '很粗',
+    9: '极粗',
+  };
+
   final Function()? onTapDanmuShield;
   final DanmakuController? danmakuController;
   final String? siteId;
@@ -315,7 +327,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
               Obx(
                 () => SettingsNumber(
                   title: "显示区域",
-                  value: (controller.danmuArea.value * 100).toInt(),
+                  value: (controller.danmuArea.value * 100).round(),
                   min: 10,
                   max: 100,
                   step: 10,
@@ -372,7 +384,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
               Obx(
                 () => SettingsNumber(
                   title: "不透明度",
-                  value: (controller.danmuOpacity.value * 100).toInt(),
+                  value: (controller.danmuOpacity.value * 100).round(),
                   min: 10,
                   max: 100,
                   step: 10,
@@ -413,17 +425,8 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   min: 1,
                   max: 9,
                   step: 1,
-                  displayValue: [
-                    "极细",
-                    "很细",
-                    "细",
-                    "正常",
-                    "小粗",
-                    "偏粗",
-                    "粗",
-                    "很粗",
-                    "极粗",
-                  ][controller.danmuFontWeight.value - 1],
+                  valueFormatter: (value) =>
+                      _fontWeightNames[value] ?? '$value',
                   onChanged: (e) {
                     controller.setDanmuFontWeight(e);
                     updatePreviewOption(fontWeight: e);

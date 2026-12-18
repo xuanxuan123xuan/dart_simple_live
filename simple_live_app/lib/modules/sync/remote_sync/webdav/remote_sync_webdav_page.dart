@@ -53,9 +53,9 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                tooltip: '同步选项',
+                                tooltip: '上传选项',
                                 icon: const Icon(Icons.settings),
-                                onPressed: showSetting,
+                                onPressed: showUploadOptions,
                               ),
                               const Icon(Icons.chevron_right),
                             ],
@@ -67,22 +67,13 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                         AppStyle.divider,
                         ListTile(
                           title: const Text("恢复到本地"),
-                          subtitle: Text("上次恢复：${controller.lastRecoverTime}"),
-                          leading: const Icon(Icons.cloud_download_outlined),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.settings),
-                                onPressed: showSetting,
-                              ),
-                              const Icon(Icons.chevron_right),
-                            ],
+                          subtitle: Text(
+                            "选择要恢复的数据\n上次恢复：${controller.lastRecoverTime.value}"
+                            "${controller.lastRecoverSummary.value.isEmpty ? '' : '\n${controller.lastRecoverSummary.value}'}",
                           ),
-                          onTap: () {
-                            controller.doWebDAVRecovery();
-                          },
-                          onLongPress: showSetting,
+                          leading: const Icon(Icons.cloud_download_outlined),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _showRestoreOptions,
                         ),
                       ],
               ),
@@ -93,9 +84,9 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
     );
   }
 
-  void showSetting() {
+  void showUploadOptions() {
     Utils.showBottomSheet(
-      title: '上传与恢复选项',
+      title: '上传选项',
       child: ListView(
         shrinkWrap: true,
         children: [
@@ -103,7 +94,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           Obx(
             () => CheckboxListTile(
               secondary: const Icon(Remix.heart_line),
-              title: const Text("同步关注列表"),
+              title: const Text("上传关注列表"),
               value: controller.isSyncFollows.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncFollows(),
@@ -113,7 +104,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           Obx(
             () => CheckboxListTile(
               secondary: const Icon(Icons.history),
-              title: const Text("同步播放历史记录"),
+              title: const Text("上传播放历史记录"),
               value: controller.isSyncHistories.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncHistories(),
@@ -123,7 +114,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           Obx(
             () => CheckboxListTile(
               secondary: const Icon(Remix.shield_keyhole_line),
-              title: const Text("同步屏蔽字"),
+              title: const Text("上传屏蔽字"),
               value: controller.isSyncBlockWord.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncBlockWord(),
@@ -133,7 +124,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           Obx(
             () => CheckboxListTile(
               secondary: const Icon(Remix.account_circle_line),
-              title: const Text("同步哔哩哔哩账号"),
+              title: const Text("上传哔哩哔哩账号"),
               value: controller.isSyncBilibiliAccount.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncBilibiliAccount(),
@@ -143,16 +134,16 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           Obx(
             () => CheckboxListTile(
               secondary: const Icon(Icons.account_circle_outlined),
-              title: const Text("同步抖音账号"),
+              title: const Text("上传抖音账号"),
               value: controller.isSyncDouyinAccount.value,
               controlAffinity: ListTileControlAffinity.trailing,
               onChanged: (value) => controller.changeIsSyncDouyinAccount(),
             ),
           ),
           for (final (label, selected) in [
-            ('同步快手账号池', controller.isSyncKuaishouAccount),
-            ('同步斗鱼账号', controller.isSyncDouyuAccount),
-            ('同步小红书账号', controller.isSyncXiaohongshuAccount),
+            ('上传快手账号池', controller.isSyncKuaishouAccount),
+            ('上传斗鱼账号', controller.isSyncDouyuAccount),
+            ('上传小红书账号', controller.isSyncXiaohongshuAccount),
           ]) ...[
             AppStyle.divider,
             Obx(
@@ -169,5 +160,72 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
         ],
       ),
     );
+  }
+
+  Future<void> _showRestoreOptions() async {
+    final webDAVController = controller;
+    final selection = webDAVController.restoreItems;
+    final proceed = await Utils.showBottomSheet<bool>(
+      title: '选择恢复范围',
+      child: Builder(
+        builder: (sheetContext) => Obx(
+          () => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  primary: false,
+                  children: [
+                    CheckboxListTile(
+                      title: const Text('全选'),
+                      value:
+                          selection.length == WebDAVRestoreItem.values.length,
+                      onChanged: (checked) {
+                        if (checked == true) {
+                          selection.addAll(WebDAVRestoreItem.values);
+                        } else {
+                          selection.clear();
+                        }
+                      },
+                    ),
+                    AppStyle.divider,
+                    for (final item in WebDAVRestoreItem.values)
+                      CheckboxListTile(
+                        title: Text(item.label),
+                        value: selection.contains(item),
+                        onChanged: (checked) {
+                          if (checked == true) {
+                            selection.add(item);
+                          } else {
+                            selection.remove(item);
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: AppStyle.edgeInsetsA12,
+                child: FilledButton(
+                  onPressed: selection.isEmpty
+                      ? null
+                      : () => Navigator.of(sheetContext).pop(true),
+                  child: Text(
+                    selection.isEmpty
+                        ? '请至少选择一项'
+                        : '继续恢复（${selection.length} 项）',
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (proceed == true && !webDAVController.isClosed) {
+      await webDAVController.doWebDAVRecovery();
+    }
   }
 }
