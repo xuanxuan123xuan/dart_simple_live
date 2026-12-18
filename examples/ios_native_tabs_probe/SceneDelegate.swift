@@ -24,7 +24,7 @@ private final class Tabs: UITabBarController {
   var layout: ((CGRect) -> Void)?
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    if #available(iOS 18.0, *) { layout?(contentLayoutGuide.layoutFrame) }
+    if #available(iOS 26.0, *) { layout?(contentLayoutGuide.layoutFrame) }
   }
 }
 
@@ -128,7 +128,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
 
   private func start() {
     DispatchQueue.main.asyncAfter(deadline: .now()+1) {
-      if self.mode != "B", #available(iOS 18.0, *) {
+      if self.mode != "B", #available(iOS 26.0, *) {
         self.previous = .null
         self.sync(self.tabs.contentLayoutGuide.layoutFrame)
       }
@@ -158,7 +158,7 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       let frame = mode == "B" ? CGRect.zero : tabs.tabBar.frame
       let data: [String:Any] = ["mode":mode, "count":n, "violations":violations,
         "state":state, "bar":[frame.minX,frame.minY,frame.width,frame.height],
-        "bounds":NSStringFromCGRect(window?.bounds ?? .zero)]
+        "bounds":NSCoder.string(for: window?.bounds ?? .zero)]
       let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
       do { try JSONSerialization.data(withJSONObject: data).write(to: path.appendingPathComponent(mode+".json"), options: .atomic) }
       catch { print(error) }

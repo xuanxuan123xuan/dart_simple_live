@@ -20,19 +20,30 @@ app=build/ios/iphonesimulator/Runner.app
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl bootstatus "$DUO" -b
 xcrun simctl io "$DUO" enumerate | tee "$out/screens.txt"
+xcrun simctl help ui 2>&1 | tee "$out/ui.txt"
 xcrun simctl install "$DUO" "$app"
 for mode in A B C; do
   folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
+  recorder=
+  if [[ "$mode" == C ]]; then
+    xcrun simctl io "$DUO" recordVideo --display=primary --codec=h264 "$out/C.mp4" &
+    recorder=$!
+  fi
   xcrun simctl launch --terminate-running-process --stdout="$out/$mode.log" --stderr="$out/$mode.err" "$DUO" "$bundle" -ProbeMode "$mode" -ProbeAuto YES
   for i in {1..55}; do
     if [[ -f "$folder/Documents/$mode.json" ]]; then break; fi
     sleep 1
   done
   sleep 1
+  if [[ -n "$recorder" ]]; then
+    kill -INT "$recorder" || true
+    wait "$recorder" || true
+  fi
   for screen in primary primary-1; do
     xcrun simctl io "$DUO" screenshot --display=$screen "$out/$mode-$screen.png" || true
   done
   tail -30 "$out/$mode.err" || true
+  tail -10 "$out/$mode.log" || true
   if [[ -f "$folder/Documents/$mode.json" ]]; then
     cp "$folder/Documents/$mode.json" "$out/"
     cat "$out/$mode.json"
