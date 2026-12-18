@@ -20,13 +20,17 @@ for i in {1..150}; do
 done
 grep -q encoded "$out/server.jsonl"
 screen=${RECORD_DISPLAY:-primary}
-xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$out/$screen.mp4" >"$out/$screen.log" 2>&1 &
-recorder=$!
+if [[ "$screen" != no-recording ]]; then
+  xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$out/$screen.mp4" >"$out/$screen.log" 2>&1 &
+  recorder=$!
+fi
 rc=0
 xcodebuild test-without-building "${args[@]}" -only-testing:ProbeUITests/ProbeUITests/testHandoff \
   -resultBundlePath "$result" > "$out/fold.log" 2>&1 || rc=$?
-kill -INT "$recorder" || true
-wait "$recorder" || true
+if [[ -n ${recorder:-} ]]; then
+  kill -INT "$recorder" || true
+  wait "$recorder" || true
+fi
 folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
 cp "$folder/Documents/playback.jsonl" "$out/" || true
 tail -10 "$out/server.jsonl"
@@ -51,6 +55,15 @@ for (_,i,a),(_,_,b) in zip(times[::2], times[1::2]):
     assert part[-1]['position'] > part[0]['position']+1000, 'Playback stalled'
     assert all(x['attached'] and not (x['kind']=='completed' and x['value']) for x in part)
 assert sum(json.loads(l)['kind']=='connect' for l in open(folder/'server.jsonl'))==1
-assert (folder/(__import__('os').environ['RECORD_DISPLAY']+'.mp4')).stat().st_size>0
+import os
+screen=os.environ['RECORD_DISPLAY']
+if screen != 'no-recording':
+    assert (folder/(screen+'.mp4')).stat().st_size>0
+for window in ['before','folding','after']:
+    a,b=float(times[0][2])*1000,float(times[-1][2])*1000
+    left,right={'before':(a-12000,a),'folding':(a,b),'after':(b,b+12000)}[window]
+    part=[x for x in samples if left<=x['at']<=right]
+    if len(part)>1:
+        print('timing',window,part[-1]['ms']-part[0]['ms'],part[-1]['position']-part[0]['position'],max(y['ms']-x['ms'] for x,y in zip(part,part[1:])))
 PY
 exit "$rc"

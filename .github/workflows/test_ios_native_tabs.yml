@@ -4,6 +4,11 @@ on:
     branches: [codex/ios-duo-tabs]
     paths: ['examples/ios_native_tabs_probe/**', '.github/workflows/test_ios_native_tabs.yml']
   workflow_dispatch:
+    inputs:
+      display:
+        description: Display to record during the handoff
+        type: choice
+        options: [no-recording, primary, primary-1]
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        screen: [primary, primary-1]
+        screen: ["${{ inputs.display || 'no-recording' }}"]
     runs-on: xcode-27
     timeout-minutes: 55
     env:

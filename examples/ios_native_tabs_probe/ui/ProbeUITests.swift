@@ -13,13 +13,7 @@ final class ProbeUITests: XCTestCase {
     let started = app.staticTexts["Video playing"].waitForExistence(timeout: 35)
     XCTAssertTrue(started, app.debugDescription)
     let closed = app.windows.firstMatch.frame.size
-    func capture(_ name: String) {
-      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-      shot.name = name
-      shot.lifetime = .keepAlways
-      add(shot)
-    }
-    capture("baseline")
+    sleep(13)
     for i in 1...6 {
       let open = i % 2 == 1
       print("HINGE start \(i) \(Date().timeIntervalSince1970)")
@@ -31,13 +25,12 @@ final class ProbeUITests: XCTestCase {
       sleep(3)
       let size = app.windows.firstMatch.frame.size
       print("HINGE end \(i) \(Date().timeIntervalSince1970) frame=\(size)")
-      capture("switch-\(i)")
       #if HAS_HINGE
       XCTAssertEqual(min(size.width, size.height) > min(closed.width, closed.height), open)
       #endif
       XCTAssertEqual(app.state, .runningForeground)
     }
-    sleep(2)
+    sleep(13)
   }
 
   @MainActor
