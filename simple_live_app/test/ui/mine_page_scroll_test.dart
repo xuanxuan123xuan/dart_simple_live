@@ -18,7 +18,14 @@ void main() {
       theme: AppStyle.lightTheme,
       home: const Scaffold(
         extendBody: true,
-        bottomNavigationBar: SizedBox(height: barHeight),
+        bottomNavigationBar: Center(
+          heightFactor: 1,
+          child: SizedBox(
+            width: 600,
+            height: barHeight,
+            child: ColoredBox(color: Colors.white),
+          ),
+        ),
         body: MinePage(),
       ),
     ));
@@ -33,6 +40,15 @@ void main() {
     expect(position.maxScrollExtent, 0);
     expect(tester.getBottomLeft(lastTile).dy,
         lessThanOrEqualTo(view.physicalSize.height - barHeight));
+
+    // Center the last row behind the floating bar on a wide window.
+    // Both ends should remain visible and respond to taps.
+    final rowCenter = tester.getCenter(lastTile).dy;
+    view.physicalSize = Size(1280, rowCenter + barHeight / 2);
+    await tester.pumpAndSettle();
+    expect(lastTile.hitTestable(), findsNothing);
+    expect(lastTile.hitTestable(at: const Alignment(-0.9, 0)), findsOneWidget);
+    expect(lastTile.hitTestable(at: const Alignment(0.9, 0)), findsOneWidget);
 
     view.physicalSize = const Size(400, 1000);
     await tester.pumpAndSettle();
