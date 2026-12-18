@@ -9,6 +9,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_input_dialog.dart';
 import 'package:simple_live_app/services/ohos_document_service.dart';
 
 class DanmuShieldController extends BaseController {
@@ -53,14 +54,15 @@ class DanmuShieldController extends BaseController {
     settingsController.removeShieldList(item);
   }
 
-  Future<void> edit(String oldValue, String newValue) async {
+  Future<bool> edit(String oldValue, String newValue) async {
     final value = newValue.trim();
     if (value.isEmpty) {
       SmartDialog.showToast("请输入关键词");
-      return;
+      return false;
     }
     final success = await settingsController.updateShieldList(oldValue, value);
     SmartDialog.showToast(success ? "已更新关键词" : "更新关键词失败");
+    return success;
   }
 
   void addUser() {
@@ -81,7 +83,7 @@ class DanmuShieldController extends BaseController {
     );
   }
 
-  Future<void> editUser(
+  Future<bool> editUser(
     String oldValue,
     String newValue, {
     String? siteId,
@@ -89,7 +91,7 @@ class DanmuShieldController extends BaseController {
     final value = newValue.trim();
     if (value.isEmpty) {
       SmartDialog.showToast("请输入用户名");
-      return;
+      return false;
     }
     final success = await settingsController.updateUserShieldList(
       oldValue,
@@ -97,6 +99,7 @@ class DanmuShieldController extends BaseController {
       siteId: siteId ?? currentUserSiteId,
     );
     SmartDialog.showToast(success ? "已更新用户名" : "更新用户名失败");
+    return success;
   }
 
   Future<void> clearKeywords() async {
@@ -146,47 +149,41 @@ class DanmuShieldController extends BaseController {
     SmartDialog.showToast(clearAll ? "已清空全部用户名屏蔽" : "已清空当前分组");
   }
 
-  Future<void> savePreset(String name) async {
+  Future<bool> savePreset(String name, {String? originalName}) async {
     final value = name.trim();
     if (value.isEmpty) {
       SmartDialog.showToast("请输入预设名称");
-      return;
-    }
-    final success = await settingsController.saveShieldPreset(value);
-    SmartDialog.showToast(success ? "已保存屏蔽预设" : "保存屏蔽预设失败");
-  }
-
-  Future<void> editPreset(String originalName, String nextName) async {
-    final oldValue = originalName.trim();
-    final newValue = nextName.trim();
-    if (newValue.isEmpty) {
-      SmartDialog.showToast("请输入预设名称");
-      return;
+      return false;
     }
 
-    if (oldValue != newValue &&
-        settingsController.shieldPresetList
-            .any((item) => item.name == newValue)) {
+    if (settingsController.shieldPresetList.any((item) => item.name == value)) {
       final confirm = await Utils.showAlertDialog(
-        "已经存在同名预设，继续后会用当前关键词和用户分组覆盖它。",
+        "已有名为“$value”的预设。覆盖后，它将使用当前的关键词和用户分组。",
         title: "确认覆盖同名预设",
         confirm: "覆盖保存",
         cancel: "取消",
       );
       if (!confirm) {
-        return;
+        return false;
       }
     }
 
-    final success = await settingsController.saveShieldPreset(newValue);
+    final oldValue = originalName?.trim() ?? '';
+    final editing = oldValue.isNotEmpty;
+    final success = await settingsController.saveShieldPreset(value);
     if (!success) {
-      SmartDialog.showToast("更新屏蔽预设失败");
-      return;
+      SmartDialog.showToast(editing ? "更新屏蔽预设失败" : "保存屏蔽预设失败");
+      return false;
     }
-    if (oldValue.isNotEmpty && oldValue != newValue) {
-      await settingsController.deleteShieldPreset(oldValue);
+    if (editing && oldValue != value) {
+      final deleted = await settingsController.deleteShieldPreset(oldValue);
+      if (!deleted) {
+        SmartDialog.showToast("新预设已保存，原预设删除失败");
+        return false;
+      }
     }
-    SmartDialog.showToast("已更新屏蔽预设");
+    SmartDialog.showToast(editing ? "已更新屏蔽预设" : "已保存屏蔽预设");
+    return true;
   }
 
   Future<void> applyPreset(String name) async {
@@ -242,10 +239,11 @@ class DanmuShieldController extends BaseController {
     final content = settingsController.generateShieldPresetJson();
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
-      builder: (_) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text("导出屏蔽预设"),
-        content: TextField(
-          controller: TextEditingController(text: content),
+        content: TextFormField(
+          initialValue: content,
           readOnly: true,
           minLines: 8,
           maxLines: 12,
@@ -255,13 +253,13 @@ class DanmuShieldController extends BaseController {
         ),
         actions: [
           TextButton(
-            onPressed: Get.back,
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text("关闭"),
           ),
           TextButton(
             onPressed: () {
               Utils.copyToClipboard(content);
-              Get.back();
+              Navigator.of(dialogContext).pop();
             },
             child: const Text("复制"),
           ),
@@ -293,48 +291,20 @@ class DanmuShieldController extends BaseController {
   }
 
   Future<void> importPresetText() async {
-    final textController = TextEditingController();
-    await Utils.showDialogSafe<dynamic>(
+    await Utils.showDialogSafe<void>(
       context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("导入屏蔽预设"),
-        content: TextField(
-          controller: textController,
-          minLines: 8,
-          maxLines: 12,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            hintText: "粘贴导出的 JSON 内容",
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: const Text("取消"),
-          ),
-          TextButton(
-            onPressed: textController.clear,
-            child: const Text("清空输入"),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (textController.text.trim().isEmpty) {
-                SmartDialog.showToast("内容为空");
-                return;
-              }
-              try {
-                await settingsController.importShieldPresetJson(
-                  textController.text,
-                );
-                Get.back();
-                SmartDialog.showToast("导入成功，当前配置和预设已更新");
-              } catch (e) {
-                SmartDialog.showToast("导入失败，请检查内容是否正确");
-              }
-            },
-            child: const Text("导入"),
-          ),
-        ],
+      builder: (_) => DanmuShieldInputDialog(
+        title: "导入屏蔽预设",
+        hintText: "粘贴导出的 JSON 内容",
+        emptyMessage: "内容为空",
+        failureMessage: "导入失败，请检查内容是否正确",
+        submitLabel: "导入",
+        multiline: true,
+        onSubmit: (value) async {
+          await settingsController.importShieldPresetJson(value);
+          SmartDialog.showToast("导入成功，当前配置和预设已更新");
+          return true;
+        },
       ),
     );
   }

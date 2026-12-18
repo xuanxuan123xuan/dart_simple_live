@@ -6,8 +6,6 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
-import 'package:simple_live_app/models/db/follow_user.dart';
-import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_backup_controller.dart';
@@ -251,7 +249,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         controller.openFollowRoom(item);
                       },
                       onLongPress: () {
-                        setFollowTagDialog(controller, item);
+                        FollowTagManager(controller: controller).pickFor(item);
                       },
                       playing:
                           controller.isSelectedForMultiRoom(item) || isCurrent,
@@ -542,7 +540,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
           ),
         ],
       ),
-    );
+    ).whenComplete(textController.dispose);
   }
 
   void _showDisplaySheet(
@@ -608,7 +606,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("仅显示开播"),
-                    subtitle: const Text("在当前平台/状态分组结果上再只保留已开播主播"),
+                    subtitle: const Text("在当前分组中仅保留已开播主播"),
                     value: settings.followOnlyLive.value,
                     onChanged: controller.setOnlyLive,
                   ),
@@ -765,101 +763,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  void setFollowTagDialog(
-    FollowUserController controller,
-    FollowUser item,
-  ) {
-    List<FollowUserTag> copiedList = [
-      controller.allTag,
-      ...controller.userTagList,
-    ];
-    Rx<FollowUserTag> checkTag = copiedList
-        .firstWhere(
-          (tag) => tag.tag == item.tag,
-          orElse: () => copiedList.first,
-        )
-        .obs;
-    final ScrollController scrollController = ScrollController();
-    Utils.showDialogSafe(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        contentPadding: const EdgeInsets.all(16.0),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.0),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  '设置标签',
-                  style: TextStyle(fontSize: 18),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.check),
-                  onPressed: () {
-                    controller.setItemTag(item, checkTag.value).catchError(
-                          (Object error) => controller.handleError(error),
-                        );
-                    Get.back();
-                  },
-                ),
-              ],
-            ),
-            const Divider(),
-            Obx(
-              () {
-                int selectedIndex = copiedList.indexOf(checkTag.value);
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (selectedIndex >= 0) {
-                    scrollController.animateTo(
-                      selectedIndex * 60.0,
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeInOut,
-                    );
-                  }
-                });
-                return SizedBox(
-                  height: 300,
-                  width: 300,
-                  child: RadioGroup<FollowUserTag>(
-                    groupValue: checkTag.value,
-                    onChanged: (value) {
-                      if (value != null) checkTag.value = value;
-                    },
-                    child: ListView.builder(
-                      controller: scrollController,
-                      itemCount: copiedList.length,
-                      itemBuilder: (context, index) {
-                        var tagItem = copiedList[index];
-                        return Container(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Colors.grey.shade300,
-                                width: 1.0,
-                              ),
-                            ),
-                          ),
-                          child: RadioListTile<FollowUserTag>(
-                            title: Text(tagItem.tag),
-                            value: tagItem,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
         ),
       ),
     );

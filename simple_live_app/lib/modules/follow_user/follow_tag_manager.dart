@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/services/follow_service.dart';
@@ -18,11 +19,96 @@ class FollowTagManager extends StatelessWidget {
     );
   }
 
-  void _edit(BuildContext context, [FollowUserTag? tag]) {
-    Utils.showDialogSafe(
+  Future<String?> _edit(BuildContext context, [FollowUserTag? tag]) {
+    return Utils.showDialogSafe<String>(
       context: context,
       builder: (_) => _TagEditor(controller: controller, tag: tag),
     );
+  }
+
+  Future<void> pickFor(FollowUser user) async {
+    final selected = user.tag.obs;
+    final active = GlobalKey();
+    void revealSelected() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = active.currentContext;
+        if (context != null) Scrollable.ensureVisible(context, alignment: .5);
+      });
+    }
+
+    final result = Utils.showBottomSheet<FollowUserTag>(
+      title: '设置标签',
+      maxHeightFactor: .7,
+      child: Builder(
+          builder: (context) => Obx(() {
+                final tags = [controller.allTag, ...controller.userTagList];
+                final current = tags.firstWhere(
+                  (tag) => tag.tag == selected.value,
+                  orElse: () => controller.allTag,
+                );
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: RadioGroup<FollowUserTag>(
+                          groupValue: current,
+                          onChanged: (tag) {
+                            if (tag != null) selected.value = tag.tag;
+                          },
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (final tag in tags)
+                                RadioListTile<FollowUserTag>(
+                                  key: tag == current
+                                      ? active
+                                      : ValueKey(tag.id),
+                                  title: Text(tag.tag),
+                                  value: tag,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
+                      child: OverflowBar(
+                        alignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          TextButton.icon(
+                            icon: const Icon(Icons.add),
+                            label: const Text('新建标签'),
+                            onPressed: () async {
+                              final name = await _edit(context);
+                              if (name != null && context.mounted) {
+                                selected.value = name;
+                                revealSelected();
+                              }
+                            },
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(context, current),
+                            child: const Text('保存'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              })),
+    );
+    revealSelected();
+    final tag = await result;
+    if (tag == null) return;
+    try {
+      await controller.setItemTag(user, tag);
+    } catch (error) {
+      controller.handleError(error);
+    }
   }
 
   Future<void> _delete(FollowUserTag tag, int count) async {
@@ -173,7 +259,9 @@ class _TagEditorState extends State<_TagEditor> {
     setState(() => _saving = true);
     try {
       await widget.controller.saveTag(_name, editing: widget.tag);
-      if (mounted && ModalRoute.of(context)!.isCurrent) Navigator.pop(context);
+      if (mounted && ModalRoute.of(context)!.isCurrent) {
+        Navigator.pop(context, _name.trim());
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -185,52 +273,46 @@ class _TagEditorState extends State<_TagEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height;
-    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: height * .9, maxWidth: 400),
+      constraints: const BoxConstraints(maxWidth: 400),
       child: Padding(
-        padding: EdgeInsets.only(bottom: keyboard),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(widget.tag == null ? '新建标签' : '编辑标签',
-                  style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 16),
-              TextFormField(
-                autofocus: true,
-                initialValue: _name,
-                maxLength: 8,
-                enabled: !_saving,
-                decoration: InputDecoration(
-                  labelText: '标签名称',
-                  border: const OutlineInputBorder(),
-                  errorText: _error,
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.tag == null ? '新建标签' : '编辑标签',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            TextFormField(
+              autofocus: true,
+              initialValue: _name,
+              maxLength: 8,
+              enabled: !_saving,
+              decoration: InputDecoration(
+                labelText: '标签名称',
+                border: const OutlineInputBorder(),
+                errorText: _error,
+              ),
+              onChanged: (value) {
+                _name = value;
+                if (_error != null) setState(() => _error = null);
+              },
+              onFieldSubmitted: (_) => _save(),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('取消'),
                 ),
-                onChanged: (value) {
-                  _name = value;
-                  if (_error != null) setState(() => _error = null);
-                },
-                onFieldSubmitted: (_) => _save(),
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: _saving ? null : () => Navigator.pop(context),
-                    child: const Text('取消'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                      onPressed: _saving ? null : _save,
-                      child: const Text('保存')),
-                ],
-              ),
-            ],
-          ),
+                const SizedBox(width: 8),
+                FilledButton(
+                    onPressed: _saving ? null : _save, child: const Text('保存')),
+              ],
+            ),
+          ],
         ),
       ),
     );

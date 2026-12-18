@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_controller.dart';
@@ -47,8 +46,10 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                         ),
                         AppStyle.divider,
                         ListTile(
-                          title: const Text("上传到云端"),
-                          subtitle: Text("上次上传：${controller.lastUploadTime}"),
+                          title: const Text("上传完整备份"),
+                          subtitle: Text(
+                            "上传所有可备份的数据\n上次上传：${controller.lastUploadTime.value}",
+                          ),
                           leading: const Icon(Icons.cloud_upload_outlined),
                           trailing: const Icon(Icons.chevron_right),
                           onTap: () {
@@ -59,24 +60,12 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                         ListTile(
                           title: const Text("恢复到本地"),
                           subtitle: Text(
-                            "上次恢复：${controller.lastRecoverTime}"
+                            "选择要恢复的数据\n上次恢复：${controller.lastRecoverTime.value}"
                             "${controller.lastRecoverSummary.value.isEmpty ? '' : '\n${controller.lastRecoverSummary.value}'}",
                           ),
                           leading: const Icon(Icons.cloud_download_outlined),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.settings),
-                                onPressed: showSetting,
-                              ),
-                              const Icon(Icons.chevron_right),
-                            ],
-                          ),
-                          onTap: () {
-                            controller.doWebDAVRecovery();
-                          },
-                          onLongPress: showSetting,
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: _showRestoreOptions,
                         ),
                       ],
               ),
@@ -87,96 +76,70 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
     );
   }
 
-  void showSetting() {
-    Utils.showBottomSheet(
-      title: '同步选项',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Remix.heart_line),
-              title: const Text("同步关注列表"),
-              value: controller.isSyncFollows.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncFollows(),
-            ),
+  Future<void> _showRestoreOptions() async {
+    final webDAVController = controller;
+    final selection = webDAVController.restoreItems;
+    final proceed = await Utils.showBottomSheet<bool>(
+      title: '选择恢复范围',
+      child: Builder(
+        builder: (sheetContext) => Obx(
+          () => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  primary: false,
+                  children: [
+                    CheckboxListTile(
+                      title: const Text('全选'),
+                      value:
+                          selection.length == WebDAVRestoreItem.values.length,
+                      onChanged: (checked) {
+                        if (checked == true) {
+                          selection.addAll(WebDAVRestoreItem.values);
+                        } else {
+                          selection.clear();
+                        }
+                      },
+                    ),
+                    AppStyle.divider,
+                    for (final item in WebDAVRestoreItem.values)
+                      CheckboxListTile(
+                        title: Text(item.label),
+                        value: selection.contains(item),
+                        onChanged: (checked) {
+                          if (checked == true) {
+                            selection.add(item);
+                          } else {
+                            selection.remove(item);
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: AppStyle.edgeInsetsA12,
+                child: FilledButton(
+                  onPressed: selection.isEmpty
+                      ? null
+                      : () => Navigator.of(sheetContext).pop(true),
+                  child: Text(
+                    selection.isEmpty
+                        ? '请至少选择一项'
+                        : '继续恢复（${selection.length} 项）',
+                  ),
+                ),
+              ),
+            ],
           ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Icons.history),
-              title: const Text("同步播放历史记录"),
-              value: controller.isSyncHistories.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncHistories(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Remix.shield_keyhole_line),
-              title: const Text("同步屏蔽字"),
-              value: controller.isSyncBlockWord.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncBlockWord(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Remix.account_circle_line),
-              title: const Text("同步哔哩哔哩账号"),
-              value: controller.isSyncBilibiliAccount.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncBilibiliAccount(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Icons.account_circle_outlined),
-              title: const Text("同步抖音账号"),
-              value: controller.isSyncDouyinAccount.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncDouyinAccount(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Icons.account_circle_outlined),
-              title: const Text("同步快手账号池"),
-              value: controller.isSyncKuaishouAccount.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncKuaishouAccount(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Icons.sports_esports_outlined),
-              title: const Text("同步斗鱼账号"),
-              value: controller.isSyncDouyuAccount.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncDouyuAccount(),
-            ),
-          ),
-          AppStyle.divider,
-          Obx(
-            () => CheckboxListTile(
-              secondary: const Icon(Icons.shopping_bag_outlined),
-              title: const Text("同步小红书账号"),
-              value: controller.isSyncXiaohongshuAccount.value,
-              controlAffinity: ListTileControlAffinity.trailing,
-              onChanged: (value) => controller.changeIsSyncXiaohongshuAccount(),
-            ),
-          ),
-          AppStyle.divider,
-        ],
+        ),
       ),
     );
+    if (proceed == true && !webDAVController.isClosed) {
+      await webDAVController.doWebDAVRecovery();
+    }
   }
 }

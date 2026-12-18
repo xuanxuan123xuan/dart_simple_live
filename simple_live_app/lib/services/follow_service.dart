@@ -2209,8 +2209,9 @@ class FollowService extends GetxService {
       context: Get.context!,
       builder: (_) => AlertDialog(
         title: const Text("导出为文本"),
-        content: TextField(
-          controller: TextEditingController(text: content),
+        content: TextFormField(
+          initialValue: content,
+          readOnly: true,
           decoration: const InputDecoration(
             border: OutlineInputBorder(),
           ),
@@ -2286,7 +2287,7 @@ class FollowService extends GetxService {
           ),
         ],
       ),
-    );
+    ).whenComplete(textController.dispose);
   }
 
   String generateJson() {

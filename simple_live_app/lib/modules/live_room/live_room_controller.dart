@@ -62,6 +62,7 @@ import 'package:simple_live_app/services/ohos_document_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -78,7 +79,6 @@ export 'ohos_playback_degrade_evidence.dart' show OhosPlaybackDegradeEvidence;
 export 'ohos_reconnect_confirmation.dart'
     show OhosReconnectConfirmation, OhosReconnectOutcome;
 
-import 'live_room_auto_quality_buffer_tracker.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
 import 'ohos_playback_degrade_evidence.dart';
@@ -5482,27 +5482,27 @@ class LiveRoomController extends PlayerController
                 ),
                 const Divider(),
               ],
-              RadioListTile(
+              const RadioListTile(
                 value: 0,
                 title: Text("适应"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 1,
                 title: Text("拉伸"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 2,
                 title: Text("铺满"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 3,
                 title: Text("16:9"),
                 visualDensity: VisualDensity.compact,
               ),
-              RadioListTile(
+              const RadioListTile(
                 value: 4,
                 title: Text("4:3"),
                 visualDensity: VisualDensity.compact,
@@ -5719,10 +5719,13 @@ class LiveRoomController extends PlayerController
     fetchContributionRank(forceRefresh: true);
     Utils.showBottomSheet(
       title: contributionRankTitle,
-      child: SizedBox(
-        height: Get.height * 0.75,
+      maxHeightFactor: .75,
+      child: Obx(() => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: contributionRanks.isEmpty ? 300 : double.infinity,
+        ),
         child: LiveContributionRankPanel(controller: this),
-      ),
+      )),
     );
   }
 
@@ -6891,6 +6894,10 @@ class LiveRoomController extends PlayerController
         return FollowService.instance.sortFollowUsers(
           FollowService.instance.notLiveList,
         );
+      case 3:
+        return FollowService.instance.sortFollowUsers(
+          FollowService.instance.unknownList,
+        );
       default:
         return FollowService.instance.sortFollowUsers(
           FollowService.instance.followList,
@@ -6904,30 +6911,43 @@ class LiveRoomController extends PlayerController
     ValueChanged<FollowUser>? onSelected,
     bool liveOnly = false,
     bool enableHoldPreview = false,
+    bool shrinkWrap = false,
   }) {
+    final selectedTagId = ''.obs;
     Widget buildList(int filterMode) {
       return Obx(() {
-        final followUsers = _followUsersByFilterMode(filterMode);
+        final tag = FollowService.instance.followTagList
+            .firstWhereOrNull((t) => t.id == selectedTagId.value);
+        final users = _followUsersByFilterMode(filterMode);
+        final followUsers = tag == null
+            ? users
+            : users.where((user) => user.tag == tag.tag).toList();
         return LiveRoomScrollFade(
           child: RefreshIndicator(
             onRefresh: FollowService.instance.loadData,
             child: ListView.separated(
               key: PageStorageKey<String>(
-                "liveRoomFollowUserSelection-$filterMode",
+                "liveRoomFollowUserSelection-$filterMode-${tag?.id ?? ''}",
               ),
+              shrinkWrap: shrinkWrap,
               // 翻页时两个列表会同时显示，避免共用滚动控制器。
               controller: filterMode == 0 ? scrollController : null,
               primary: false,
               physics: const AlwaysScrollableScrollPhysics(),
               padding: AppStyle.edgeInsetsA12.copyWith(top: 0, bottom: 20),
-              itemCount: followUsers.length,
+              itemCount: max(1, followUsers.length),
               separatorBuilder: (_, __) => AppStyle.vGap8,
-              itemBuilder: (_, i) => _buildLiveRoomFollowItem(
-                item: followUsers[i],
-                onClose: onClose,
-                onSelected: onSelected,
-                enableHoldPreview: enableHoldPreview,
-              ),
+              itemBuilder: (_, i) => followUsers.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(child: Text('当前筛选下暂无主播')),
+                    )
+                  : _buildLiveRoomFollowItem(
+                      item: followUsers[i],
+                      onClose: onClose,
+                      onSelected: onSelected,
+                      enableHoldPreview: enableHoldPreview,
+                    ),
             ),
           ),
         );
@@ -6939,13 +6959,35 @@ class LiveRoomController extends PlayerController
         if (liveOnly)
           buildList(1)
         else
-          Obx(
-            () => LiveRoomFollowFilterView(
+          Obx(() {
+            final tags = FollowService.instance.followTagList.toList();
+            final selected =
+                tags.firstWhereOrNull((tag) => tag.id == selectedTagId.value);
+            return LiveRoomFollowFilterView(
               selectedIndex: liveRoomFollowFilterMode.value,
               onSelected: (index) => liveRoomFollowFilterMode.value = index,
               listBuilder: (_, index) => buildList(index),
-            ),
-          ),
+              shrinkWrap: shrinkWrap,
+              tagMenu: tags.isEmpty
+                  ? null
+                  : GlassPopupMenu<String>(
+                      tooltip:
+                          selected == null ? '按标签筛选' : '当前标签：${selected.tag}',
+                      selectedValue: selected?.id ?? '',
+                      icon: Icon(
+                          selected == null ? Icons.label_outline : Icons.label,
+                          color: selected == null
+                              ? null
+                              : Get.theme.colorScheme.primary),
+                      items: [
+                        const GlassPopupMenuItem('', '全部标签'),
+                        for (final tag in tags)
+                          GlassPopupMenuItem(tag.id, tag.tag),
+                      ],
+                      onSelected: (id) => selectedTagId.value = id,
+                    ),
+            );
+          }),
         if (Platform.isLinux || Platform.isWindows || Platform.isMacOS)
           Positioned(
             right: 12,
@@ -7172,7 +7214,9 @@ class LiveRoomController extends PlayerController
   void showFollowUserSheet() {
     Utils.showBottomSheet(
       title: "关注列表",
+      maxHeightFactor: .75,
       child: buildFollowUserSelection(
+        shrinkWrap: true,
         onClose: Get.back,
         enableHoldPreview: true,
       ),

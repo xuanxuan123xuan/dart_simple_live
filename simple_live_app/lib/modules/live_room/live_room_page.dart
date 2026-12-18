@@ -1949,8 +1949,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Utils.bottomSheetSafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
+          padding: EdgeInsets.zero,
           children: [
             if (!Utils.isOhos)
               Obx(() {

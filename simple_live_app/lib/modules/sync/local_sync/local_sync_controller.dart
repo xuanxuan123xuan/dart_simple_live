@@ -134,62 +134,64 @@ class LocalSyncController extends BaseController {
         .join(";");
     Utils.showBottomSheet(
       title: "本机信息",
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Visibility(
-            visible:
-                SyncService.instance.httpRunning.value && addresses.isNotEmpty,
-            child: GestureDetector(
-              onTap: () {
-                Get.back();
-              },
-              child: QrImageView(
-                data: addresses,
-                version: QrVersions.auto,
-                backgroundColor: Colors.white,
-                padding: AppStyle.edgeInsetsA12,
-                size: 200,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Visibility(
+              visible: SyncService.instance.httpRunning.value &&
+                  addresses.isNotEmpty,
+              child: GestureDetector(
+                onTap: () {
+                  Get.back();
+                },
+                child: QrImageView(
+                  data: addresses,
+                  version: QrVersions.auto,
+                  backgroundColor: Colors.white,
+                  padding: AppStyle.edgeInsetsA12,
+                  size: 200,
+                ),
               ),
             ),
-          ),
-          AppStyle.vGap24,
-          Visibility(
-            visible: SyncService.instance.httpRunning.value,
-            child: Text(
-              addresses.isEmpty
-                  ? '服务已启动，但未获取到局域网 IP，请确认已连接同一局域网'
-                  : '服务已启动：${addresses.replaceAll(";", "；")}',
-              textAlign: TextAlign.center,
+            AppStyle.vGap24,
+            Visibility(
+              visible: SyncService.instance.httpRunning.value,
+              child: Text(
+                addresses.isEmpty
+                    ? '服务已启动，但未获取到局域网 IP，请确认已连接同一局域网'
+                    : '服务已启动：${addresses.replaceAll(";", "；")}',
+                textAlign: TextAlign.center,
+              ),
             ),
-          ),
-          Visibility(
-            visible: !SyncService.instance.httpRunning.value,
-            child: Text(
-              SyncService.instance.lanErrorMsg.isEmpty
-                  ? 'HTTP服务未启动，请尝试重启应用'
-                  : SyncService.instance.lanErrorMsg,
-              textAlign: TextAlign.center,
+            Visibility(
+              visible: !SyncService.instance.httpRunning.value,
+              child: Text(
+                SyncService.instance.lanErrorMsg.isEmpty
+                    ? 'HTTP服务未启动，请尝试重启应用'
+                    : SyncService.instance.lanErrorMsg,
+                textAlign: TextAlign.center,
+              ),
             ),
-          ),
-          Visibility(
-            visible: SyncService.instance.httpRunning.value &&
-                SyncService.instance.udpErrorMsg.value.isNotEmpty,
-            child: Text(
-              SyncService.instance.udpErrorMsg.value,
-              textAlign: TextAlign.center,
+            Visibility(
+              visible: SyncService.instance.httpRunning.value &&
+                  SyncService.instance.udpErrorMsg.value.isNotEmpty,
+              child: Text(
+                SyncService.instance.udpErrorMsg.value,
+                textAlign: TextAlign.center,
+              ),
             ),
-          ),
-          AppStyle.vGap12,
-          Visibility(
-            visible:
-                SyncService.instance.httpRunning.value && addresses.isNotEmpty,
-            child: const Text(
-              "请使用其他Simple Live客户端扫描上方二维码\n建立连接后可选择需要同步的数据",
-              textAlign: TextAlign.center,
+            AppStyle.vGap12,
+            Visibility(
+              visible: SyncService.instance.httpRunning.value &&
+                  addresses.isNotEmpty,
+              child: const Text(
+                "请使用其他Simple Live客户端扫描上方二维码\n建立连接后可选择需要同步的数据",
+                textAlign: TextAlign.center,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

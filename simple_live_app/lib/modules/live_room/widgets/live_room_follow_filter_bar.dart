@@ -12,12 +12,16 @@ class LiveRoomFollowFilterView extends StatefulWidget {
     required this.selectedIndex,
     required this.onSelected,
     required this.listBuilder,
+    this.shrinkWrap = false,
+    this.tagMenu,
     super.key,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
   final IndexedWidgetBuilder listBuilder;
+  final bool shrinkWrap;
+  final Widget? tagMenu;
 
   @override
   State<LiveRoomFollowFilterView> createState() =>
@@ -33,7 +37,7 @@ class _LiveRoomFollowFilterViewState extends State<LiveRoomFollowFilterView> {
   @override
   void didUpdateWidget(LiveRoomFollowFilterView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selectedIndex != oldWidget.selectedIndex) {
+    if (_pages.hasClients && widget.selectedIndex != oldWidget.selectedIndex) {
       _pages.animateToPage(
         widget.selectedIndex,
         duration: const Duration(milliseconds: 220),
@@ -51,21 +55,30 @@ class _LiveRoomFollowFilterViewState extends State<LiveRoomFollowFilterView> {
   @override
   Widget build(BuildContext context) {
     return Column(
+      mainAxisSize: widget.shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
       children: [
-        LiveRoomFollowFilterBar(
-          selectedIndex: widget.selectedIndex,
-          onSelected: widget.onSelected,
-        ),
-        const SizedBox(height: 16),
-        Expanded(
-          child: PageView.builder(
-            controller: _pages,
-            // 横向手势仍交给外层直播间面板。
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: LiveRoomFollowFilterBar.labels.length,
-            itemBuilder: widget.listBuilder,
+        Row(children: [
+          Expanded(
+            child: LiveRoomFollowFilterBar(
+              selectedIndex: widget.selectedIndex,
+              onSelected: widget.onSelected,
+            ),
           ),
-        ),
+          if (widget.tagMenu != null) widget.tagMenu!,
+        ]),
+        const SizedBox(height: 16),
+        if (widget.shrinkWrap)
+          Flexible(child: widget.listBuilder(context, widget.selectedIndex))
+        else
+          Expanded(
+            child: PageView.builder(
+              controller: _pages,
+              // 横向手势仍交给外层直播间面板。
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: LiveRoomFollowFilterBar.labels.length,
+              itemBuilder: widget.listBuilder,
+            ),
+          ),
       ],
     );
   }
@@ -78,7 +91,7 @@ class LiveRoomFollowFilterBar extends StatelessWidget {
     super.key,
   });
 
-  static const labels = <String>['全部', '直播中', '未开播'];
+  static const labels = <String>['全部', '直播中', '未开播', '未确认'];
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
