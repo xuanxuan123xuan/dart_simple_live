@@ -13,6 +13,9 @@ class LiveRoomDetail {
   /// 房间标题
   final String title;
 
+  /// 标题由昵称或分区名代替时，不应覆盖关注页缓存的实际标题。
+  final bool titleIsFallback;
+
   /// 封面
   final String cover;
 
@@ -74,6 +77,7 @@ class LiveRoomDetail {
   LiveRoomDetail({
     required this.roomId,
     required this.title,
+    this.titleIsFallback = false,
     required this.cover,
     required this.userName,
     required this.userAvatar,

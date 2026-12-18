@@ -5474,6 +5474,11 @@ class LiveRoomController extends PlayerController
         roomId: selectedRoomId,
         siteId: selectedSiteId,
         userName: selectedDetail.userName,
+        roomTitle: selectedSiteId == Constant.kKuaishou
+            ? KuaishouSite.followTitle(selectedDetail)
+            : '',
+        roomCover:
+            selectedSiteId == Constant.kKuaishou ? selectedDetail.cover : '',
         face: selectedDetail.userAvatar,
         addTime: DateTime.now(),
         xiaohongshuHostId:
