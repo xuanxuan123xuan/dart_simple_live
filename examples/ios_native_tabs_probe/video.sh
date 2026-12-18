@@ -62,7 +62,9 @@ for round in $(seq 1 "$rounds"); do
 done
 
 if [[ -n "$server" ]]; then
-  kill -INT "$server" 2>/dev/null || true
+  kill -TERM "$server" 2>/dev/null || true
+  sleep 1
+  kill -KILL "$server" 2>/dev/null || true
   wait "$server" || true
 fi
 tail -20 "$out/server.jsonl" || true
