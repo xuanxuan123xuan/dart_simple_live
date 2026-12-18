@@ -11,7 +11,7 @@ permissions:
 jobs:
   probe:
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
@@ -34,7 +34,14 @@ jobs:
             echo "$path"
             grep -irE 'hinge|fold|posture' "$path/Headers" | head -30 || true
           done
-          duo=$(awk -F '[()]' '/-- iOS 27.2 --/{ok=1} ok && /iPhone Duo \(/{print $2;exit}' evidence/devices.txt)
+          df -h /
+          xcodebuild -downloadPlatform iOS -buildVersion 27.3 -architectureVariant arm64 > evidence/runtime.log 2>&1 || {
+            tail -c 1800 evidence/runtime.log
+            xcodebuild -downloadPlatform iOS -architectureVariant arm64 > evidence/fallback.log 2>&1 || tail -c 1200 evidence/fallback.log
+          }
+          xcrun simctl list runtimes | tee evidence/runtimes.txt
+          xcrun simctl list devicetypes | grep 'iPhone Duo'
+          duo=$(xcrun simctl create 'Duo playback' com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-3)
           test -n "$duo"
           echo "DUO=$duo" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
