@@ -131,10 +131,14 @@ class _MinePageState extends State<MinePage> {
               systemNavigationBarColor: Colors.transparent,
             ),
       child: SafeArea(
+        bottom: false,
         child: ListView(
           primary: false,
-          // SafeArea already accounts for the floating bottom navigation.
-          padding: AppStyle.edgeInsetsA4.copyWith(bottom: 0),
+          // Let rows scroll behind the floating bar while keeping the last
+          // row clear of it at the end of the list.
+          padding: AppStyle.edgeInsetsA4.copyWith(
+            bottom: MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             AppStyle.vGap12,
             GlassSurface(

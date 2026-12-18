@@ -26,8 +26,7 @@ class IndexedPage extends GetView<IndexedController> {
       child: Builder(
         builder: (context) => Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          // Pages can scroll behind the floating bar or use SafeArea to
-          // keep their content above it, as MinePage does.
+          // Let pages scroll behind the floating navigation bar.
           extendBody: true,
           body: GlassBackgroundSource(
             enabled: glassEnabled,

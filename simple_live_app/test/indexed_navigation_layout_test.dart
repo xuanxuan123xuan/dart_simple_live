@@ -104,6 +104,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(position.pixels, 0);
     expect(position.physics.shouldAcceptUserOffset(position), isFalse);
+
+    // Align the last row with the floating bar in a wide window.
+    final height = tester.getBottomLeft(find.byType(Scaffold)).dy +
+        tester.getCenter(lastTile).dy -
+        tester.getCenter(navigation).dy;
+    await tester.binding.setSurfaceSize(Size(1280, height));
+    await tester.pumpAndSettle();
+    expect(lastTile.hitTestable(), findsNothing);
+    expect(lastTile.hitTestable(at: const Alignment(-0.9, 0)), findsOneWidget);
+    expect(lastTile.hitTestable(at: const Alignment(0.9, 0)), findsOneWidget);
   });
 
   testWidgets('keeps the bottom navigation centered and capped on wide windows',
