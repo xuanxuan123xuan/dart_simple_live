@@ -1,13 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/update/app_update_controller.dart';
-import 'package:simple_live_app/services/cache_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 class AppUpdatePage extends GetView<AppUpdateController> {
   const AppUpdatePage({super.key});
@@ -38,8 +35,9 @@ class AppUpdatePage extends GetView<AppUpdateController> {
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed:
-                            controller.loading.value ? null : controller.checkUpdates,
+                        onPressed: controller.loading.value
+                            ? null
+                            : controller.checkUpdates,
                         icon: controller.loading.value
                             ? const SizedBox(
                                 width: 18,
@@ -58,7 +56,9 @@ class AppUpdatePage extends GetView<AppUpdateController> {
                     OutlinedButton.icon(
                       onPressed: controller.openReleasePage,
                       icon: const Icon(Remix.external_link_line),
-                      label: const Text('应用详情'),
+                      label: Text(controller.selectedRelease.value == null
+                          ? '应用详情'
+                          : '前往下载'),
                     ),
                   ],
                 ),
@@ -66,11 +66,7 @@ class AppUpdatePage extends GetView<AppUpdateController> {
             ),
             _sectionTitle('版本状态', top: 24),
             SettingsCard(child: _buildStatus()),
-            if (controller.selectedRelease.value != null) ...[
-              _sectionTitle('推荐安装包', top: 24),
-              SettingsCard(child: _buildRecommendedAsset()),
-              _buildReleaseNotes(context),
-            ],
+            _buildReleaseNotes(),
             if (controller.errorMessage.value != null) ...[
               _sectionTitle('检查失败', top: 24),
               SettingsCard(
@@ -125,143 +121,34 @@ class AppUpdatePage extends GetView<AppUpdateController> {
     );
   }
 
-  Widget _buildRecommendedAsset() {
-    final asset = controller.recommendedAsset.value;
-    if (asset == null) {
-      return ListTile(
-        leading: const Icon(Icons.inventory_2_outlined),
-        title: const Text('当前平台暂无可用安装包'),
-        subtitle: const Text('商店仅提供 HarmonyOS HAP，可打开应用详情查看'),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: controller.openReleasePage,
-      );
-    }
-
-    return Column(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.inventory_2_outlined),
-          title: Text(asset.displayName),
-          subtitle: Text(asset.name),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: controller.openRecommendedAsset,
-        ),
-        if (asset.size != null || asset.sha256 != null) ...[
-          AppStyle.divider,
-          ListTile(
-            leading: const Icon(Icons.fingerprint),
-            title: Text(
-              asset.size == null
-                  ? 'SHA-256'
-                  : CacheService.formatBytes(asset.size!),
-            ),
-            subtitle: asset.sha256 == null ? null : Text(asset.sha256!),
-          ),
-        ],
-        AppStyle.divider,
-        Padding(
-          padding: AppStyle.edgeInsetsA16,
-          child: Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: controller.openRecommendedAsset,
-                  icon: const Icon(Icons.download),
-                  label: Text(controller.hasUpdate ? '下载更新' : '重新下载'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildReleaseNotes(BuildContext context) {
+  Widget _buildReleaseNotes() {
     final release = controller.selectedRelease.value;
-    final markdown = release == null ? '' : _normalizeMarkdown(release.body);
-    if (release == null || markdown.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (release == null || release.body.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionTitle('发布说明', top: 24),
+        _sectionTitle('更新日志', top: 24),
         SettingsCard(
-          child: ExpansionTile(
-            leading: const Icon(Icons.description_outlined),
-            title: Text(release.tag),
-            subtitle: release.publishedAt == null
-                ? null
-                : Text(Utils.parseTime(release.publishedAt!.toLocal())),
-            childrenPadding: AppStyle.edgeInsetsA16,
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: MarkdownBody(
-                  data: markdown,
-                  selectable: true,
-                  styleSheet: _markdownStyleSheet(context),
-                  onTapLink: (_, href, __) {
-                    if (href == null || href.isEmpty) {
-                      return;
-                    }
-                    launchUrlString(href, mode: LaunchMode.externalApplication);
-                  },
+          child: Padding(
+            padding: AppStyle.edgeInsetsA16,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  [
+                    release.tag,
+                    if (release.publishedAt != null)
+                      Utils.parseTime(release.publishedAt)
+                  ].join(' · '),
+                  style: Get.textTheme.titleSmall,
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                SelectableText(release.body),
+              ],
+            ),
           ),
         ),
       ],
-    );
-  }
-
-  String _normalizeMarkdown(String body) {
-    var markdown = body.trim();
-    if (markdown.startsWith('\uFEFF')) {
-      markdown = markdown.substring(1);
-    }
-    if (!markdown.contains('\n') && markdown.contains(r'\n')) {
-      markdown = markdown
-          .replaceAll(r'\r\n', '\n')
-          .replaceAll(r'\n', '\n')
-          .replaceAll(r'\t', '  ');
-    }
-    return markdown.trim();
-  }
-
-  MarkdownStyleSheet _markdownStyleSheet(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final base = MarkdownStyleSheet.fromTheme(theme);
-    return base.copyWith(
-      h1: theme.textTheme.titleLarge,
-      h2: theme.textTheme.titleMedium,
-      h3: theme.textTheme.titleSmall,
-      p: theme.textTheme.bodyMedium,
-      blockquoteDecoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(6),
-        border: Border(
-          left: BorderSide(color: colorScheme.primary, width: 3),
-        ),
-      ),
-      codeblockDecoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      code: theme.textTheme.bodySmall?.copyWith(
-        fontFamily: 'monospace',
-        backgroundColor:
-            colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
-      ),
-      tableHead: theme.textTheme.labelLarge,
-      tableBody: theme.textTheme.bodySmall,
-      tableBorder: TableBorder.all(color: theme.dividerColor),
-      horizontalRuleDecoration: BoxDecoration(
-        border: Border(top: BorderSide(color: theme.dividerColor)),
-      ),
     );
   }
 }

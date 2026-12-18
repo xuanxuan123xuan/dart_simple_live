@@ -18,6 +18,7 @@ dependencies:
   # 框架、工具
   get: ^4.7.3 #状态管理、路由管理、国际化
   dio: ^5.9.0 #网络请求
+  html: ^0.15.7 #解析 HAP Store 公开详情页
   hive: 2.2.3 #持久化存储
   hive_flutter: 1.1.0 #持久化存储
   logger: ^2.6.2 #日志
