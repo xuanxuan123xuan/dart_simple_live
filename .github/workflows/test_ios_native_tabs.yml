@@ -13,7 +13,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 35
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +30,11 @@ jobs:
           xcrun simctl list devices available | tee evidence/devices.txt
           xcrun simctl help 2>&1 | tee evidence/simctl.txt
           xcrun simctl help io 2>&1 | tee evidence/io.txt
-          duo=$(awk -F '[()]' '/iPhone Duo \(/{print $2;exit}' evidence/devices.txt)
+          for path in /Applications/Xcode_27*.app/Contents/Developer/Platforms/iPhoneSimulator.platform/Developer/Library/Frameworks/XCUIAutomation.framework; do
+            echo "$path"
+            grep -irE 'hinge|fold|posture' "$path/Headers" | head -30 || true
+          done
+          duo=$(awk -F '[()]' '/-- iOS 27.2 --/{ok=1} ok && /iPhone Duo \(/{print $2;exit}' evidence/devices.txt)
           test -n "$duo"
           echo "DUO=$duo" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2

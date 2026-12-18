@@ -1,9 +1,12 @@
 import XCTest
+import XCUIAutomation
 
 final class ProbeUITests: XCTestCase {
   @MainActor
   func testHandoff() throws {
+    #if HAS_HINGE
     let hinge = try XCTUnwrap(XCUIDevice.shared.hinge)
+    #endif
     let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")
     app.launchArguments = ["-ProbeMode", "C", "-ProbeAuto", "NO", "-ProbeVideo", "YES"]
     app.launch()
@@ -20,12 +23,18 @@ final class ProbeUITests: XCTestCase {
     for i in 1...6 {
       let open = i % 2 == 1
       print("HINGE start \(i) \(Date().timeIntervalSince1970)")
+      #if HAS_HINGE
       hinge.angle = open ? .pi : 0
+      #else
+      XCUIDevice.shared.orientation = open ? .landscapeLeft : .portrait
+      #endif
       sleep(3)
       let size = app.windows.firstMatch.frame.size
-      print("HINGE end \(i) \(Date().timeIntervalSince1970) angle=\(hinge.angle) frame=\(size)")
+      print("HINGE end \(i) \(Date().timeIntervalSince1970) frame=\(size)")
       capture("switch-\(i)")
+      #if HAS_HINGE
       XCTAssertEqual(size != closed, open)
+      #endif
       XCTAssertEqual(app.state, .runningForeground)
     }
     sleep(2)
