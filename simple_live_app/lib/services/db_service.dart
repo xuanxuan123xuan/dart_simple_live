@@ -20,6 +20,25 @@ class DBService extends GetxService {
     historyBox = await Hive.openBox("History");
     followBox = await Hive.openBox("FollowUser");
     tagBox = await Hive.openBox("FollowUserTag");
+    await migrateFollowTagOrder();
+  }
+
+  // 旧版本用数字键保存顺序，改名等后续操作又写回了同一 ID 的新版记录。
+  Future<void> migrateFollowTagOrder() async {
+    final legacyKeys = tagBox.keys.whereType<int>().toList()..sort();
+    if (legacyKeys.isEmpty) return;
+
+    final ordered = <String, FollowUserTag>{};
+    for (final key in legacyKeys) {
+      final tag = tagBox.get(key)!;
+      ordered[tag.id] = tagBox.get(tag.id) ?? tag;
+    }
+    for (final tag in tagBox.values) {
+      ordered.putIfAbsent(tag.id, () => tag);
+    }
+    // 先写入所有 ID 键，再移除旧键。中途退出时下次启动可安全重试。
+    await updateFollowTagOrder(ordered.values.toList());
+    await tagBox.deleteAll(legacyKeys);
   }
 
   // follow_user_tag 相关逻辑
@@ -43,7 +62,10 @@ class DBService extends GetxService {
 
   // 获取标签列表
   List<FollowUserTag> getFollowTagList() {
-    return tagBox.values.toList();
+    return tagBox.values.sorted((a, b) {
+      final order = (a.sortIndex ?? -1).compareTo(b.sortIndex ?? -1);
+      return order != 0 ? order : a.id.compareTo(b.id);
+    });
   }
 
   // 修改标签
@@ -53,23 +75,25 @@ class DBService extends GetxService {
 
   // 添加标签
   Future<FollowUserTag> addFollowTag(String tag) async {
-    // 限制标签唯一且长度不超过8个字符
-    if (getFollowTagExistByTag(tag) && tag.length > 8) {
-      return getFollowTag(tag)!;
-    }
-    final String uniqueId = uuid.v4();
-    final followUserTag = FollowUserTag(id: uniqueId, tag: tag, userId: []);
+    final existing = getFollowTag(tag);
+    if (existing != null) return existing;
+    final uniqueId = uuid.v4();
+    final followUserTag = FollowUserTag(
+      id: uniqueId,
+      tag: tag,
+      userId: [],
+      sortIndex:
+          (tagBox.values.map((t) => t.sortIndex ?? -1).maxOrNull ?? -1) + 1,
+    );
     await tagBox.put(uniqueId, followUserTag);
     return followUserTag;
   }
 
-  // 调整标签顺序
-  Future updateFollowTagOrder(List<FollowUserTag> userTagList) async {
-    final Map<int, FollowUserTag> updatedMap = {
-      for (int i = 0; i < userTagList.length; i++) i: userTagList[i]
-    };
-    await tagBox.clear();
-    await tagBox.putAll(updatedMap);
+  Future<void> updateFollowTagOrder(List<FollowUserTag> tags) {
+    return tagBox.putAll({
+      for (var i = 0; i < tags.length; i++)
+        tags[i].id: tags[i].copyWith(sortIndex: i),
+    });
   }
 
   bool getFollowExist(String id) {

@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
+import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_backup_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -143,7 +144,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
             tooltip: "更多",
             icon: const Icon(Icons.more_vert),
             items: const [
-              GlassPopupMenuItem("data", "数据管理", icon: Remix.file_transfer_line),
+              GlassPopupMenuItem("data", "数据管理",
+                  icon: Remix.file_transfer_line),
               GlassPopupMenuItem("tags", "标签管理", icon: Remix.price_tag_line),
             ],
             onSelected: (value) {
@@ -155,7 +157,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   );
                   break;
                 case "tags":
-                  showTagsManager(controller);
+                  FollowTagManager.show(controller);
                   break;
               }
             },
@@ -304,8 +306,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   role: GlassSurfaceRole.control,
                   radius: 18,
                   padding: const EdgeInsets.all(4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
+                  child: Wrap(
                     children: [
                       _buildGroupModeButton(
                         context,
@@ -326,6 +327,15 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         onTap: () => controller.setGroupMode(
                           FollowGroupMode.platform,
                         ),
+                      ),
+                      _buildGroupModeButton(
+                        context,
+                        label: "按标签",
+                        icon: Icons.label_outline,
+                        selected:
+                            controller.groupMode.value == FollowGroupMode.tag,
+                        onTap: () =>
+                            controller.setGroupMode(FollowGroupMode.tag),
                       ),
                     ],
                   ),
@@ -373,8 +383,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minWidth: 108, minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          constraints: const BoxConstraints(minWidth: 94, minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? colors.primary.withAlpha(26) : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
@@ -765,8 +775,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
     FollowUser item,
   ) {
     List<FollowUserTag> copiedList = [
-      controller.tagList.first,
-      ...controller.tagList.skip(3),
+      controller.allTag,
+      ...controller.userTagList,
     ];
     Rx<FollowUserTag> checkTag = copiedList
         .firstWhere(
@@ -795,7 +805,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
                 IconButton(
                   icon: const Icon(Icons.check),
                   onPressed: () {
-                    controller.setItemTag(item, checkTag.value);
+                    controller.setItemTag(item, checkTag.value).catchError(
+                          (Object error) => controller.handleError(error),
+                        );
                     Get.back();
                   },
                 ),
@@ -848,144 +860,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
               },
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void showTagsManager(FollowUserController controller) {
-    Utils.showBottomSheet(
-      title: '标签管理',
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AppStyle.divider,
-          ListTile(
-            title: const Text("添加标签"),
-            leading: const Icon(Icons.add),
-            onTap: () {
-              editTagDialog(controller, "添加标签");
-            },
-          ),
-          AppStyle.divider,
-          Expanded(
-            child: Obx(
-              () => ReorderableListView.builder(
-                itemCount: controller.userTagList.length,
-                itemBuilder: (context, index) {
-                  FollowUserTag item = controller.userTagList[index];
-                  return ListTile(
-                    key: ValueKey(item.id),
-                    title: GestureDetector(
-                      child: Text(item.tag),
-                      onLongPress: () {
-                        editTagDialog(
-                          controller,
-                          "修改标签",
-                          followUserTag: item,
-                        );
-                      },
-                    ),
-                    leading: IconButton(
-                      icon: const Icon(Icons.delete),
-                      onPressed: () {
-                        controller.removeTag(item);
-                      },
-                    ),
-                  );
-                },
-                onReorder: (int oldIndex, int newIndex) {
-                  controller.updateTagOrder(oldIndex, newIndex);
-                },
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void editTagDialog(
-    FollowUserController controller,
-    String title, {
-    FollowUserTag? followUserTag,
-  }) {
-    final TextEditingController tagEditController =
-        TextEditingController(text: followUserTag?.tag);
-    bool upMode = title == "添加标签";
-    Utils.showDialogSafe(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        contentPadding: const EdgeInsets.all(16.0),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12.0),
-        ),
-        content: SingleChildScrollView(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(Get.context!).viewInsets.bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(title, style: const TextStyle(fontSize: 18)),
-              TextField(
-                controller: tagEditController,
-                minLines: 1,
-                maxLines: 1,
-                maxLength: 8,
-                decoration: InputDecoration(
-                  border: const OutlineInputBorder(),
-                  contentPadding: AppStyle.edgeInsetsA12,
-                  enabledBorder: OutlineInputBorder(
-                    borderSide: BorderSide(
-                      color: Colors.grey.withAlpha(51),
-                    ),
-                  ),
-                ),
-                onSubmitted: (_) {
-                  final submitted = upMode
-                      ? controller.addTag(tagEditController.text)
-                      : controller.updateTagName(
-                          followUserTag!,
-                          tagEditController.text,
-                        );
-                  if (submitted) {
-                    Get.back();
-                  }
-                },
-              ),
-              Container(
-                margin: AppStyle.edgeInsetsB4,
-                width: double.infinity,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      onPressed: () {
-                        Get.back();
-                      },
-                      child: const Text('否'),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        final submitted = upMode
-                            ? controller.addTag(tagEditController.text)
-                            : controller.updateTagName(
-                                followUserTag!,
-                                tagEditController.text,
-                              );
-                        if (submitted) {
-                          Get.back();
-                        }
-                      },
-                      child: const Text('是'),
-                    ),
-                  ],
-                ),
-              )
-            ],
-          ),
         ),
       ),
     );

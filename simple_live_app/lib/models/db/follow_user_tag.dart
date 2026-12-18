@@ -15,10 +15,14 @@ class FollowUserTag {
   @HiveField(3)
   List<String> userId;
 
+  @HiveField(4)
+  final int? sortIndex;
+
   FollowUserTag({
     required this.id,
     required this.tag,
     required this.userId,
+    this.sortIndex,
   });
 
   factory FollowUserTag.fromJson(Map<String, dynamic> json) {
@@ -26,6 +30,7 @@ class FollowUserTag {
     return FollowUserTag(
       id: json['id']?.toString().trim() ?? "",
       tag: json['tag']?.toString().trim() ?? "",
+      sortIndex: int.tryParse(json['sortIndex'].toString()),
       userId: rawUserIds is List
           ? rawUserIds.map((e) => e.toString()).toList()
           : <String>[],
@@ -37,6 +42,7 @@ class FollowUserTag {
       'id': id,
       'tag': tag,
       'userId': userId,
+      if (sortIndex != null) 'sortIndex': sortIndex,
     };
   }
 
@@ -44,11 +50,13 @@ class FollowUserTag {
     String? id,
     String? tag,
     List<String>? userId,
+    int? sortIndex,
   }) {
     return FollowUserTag(
       id: id ?? this.id,
       tag: tag ?? this.tag,
       userId: userId ?? this.userId,
+      sortIndex: sortIndex ?? this.sortIndex,
     );
   }
 }

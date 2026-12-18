@@ -242,9 +242,6 @@ class FollowService extends GetxService {
   /// 用户自定义的tag
   RxList<FollowUserTag> followTagList = RxList<FollowUserTag>();
 
-  /// 当前tag的用户列表
-  RxList<FollowUser> curTagFollowList = RxList<FollowUser>();
-
   /// 是否正在更新
   var updating = false.obs;
   var refreshProgress = const FollowRefreshProgress.idle().obs;
@@ -287,59 +284,53 @@ class FollowService extends GetxService {
     }
   }
 
-  // 添加标签
-  Future<void> addFollowUserTag(String tag) async {
-    // 判断待添加tag是否已存在，存在则return
-    if (followTagList.any((item) => item.tag == tag)) {
-      SmartDialog.showToast("标签名重复，修改失败");
-      return;
-    }
-    FollowUserTag item = await DBService.instance.addFollowTag(tag);
-    followTagList.add(item);
+  Future<void> addFollowUserTag(String name) async {
+    await DBService.instance.addFollowTag(name);
+    getAllTagList();
   }
 
-  // 删除标签
-  Future<void> delFollowUserTag(FollowUserTag tag) async {
-    followTagList.remove(tag);
-    await DBService.instance.deleteFollowTag(tag.id);
-  }
-
-  // 获取用户自定义标签列表
   void getAllTagList() {
-    var list = DBService.instance.getFollowTagList();
-    followTagList.assignAll(list);
+    followTagList.assignAll(DBService.instance.getFollowTagList());
   }
 
-  // 修改标签
-  void updateFollowUserTag(FollowUserTag tag) {
-    DBService.instance.updateFollowTag(tag);
-    // 查找并修改
-    var index = followTagList.indexWhere((oTag) => oTag.id == tag.id);
-    followTagList[index] = tag;
+  Future<void> updateFollowUserTag(FollowUserTag tag) async {
+    await DBService.instance.updateFollowTag(tag);
+    getAllTagList();
   }
 
-  // 根据标签筛选数据
-  void filterDataByTag(FollowUserTag tag) {
-    curTagFollowList.clear();
-    // 用一个新的列表来存储需要删除的 userId
-    List<String> toRemove = [];
-    for (var id in tag.userId) {
-      if (followList.any((x) => x.id == id)) {
-        // 找到对应的 followUser 添加到 curTagFollowList
-        curTagFollowList.add(followList.firstWhere((x) => x.id == id));
-      } else {
-        // 标记要删除的 id
-        toRemove.add(id);
-      }
+  Future<void> reorderFollowTags(int from, int to) async {
+    if (from == to) return;
+    final tags = followTagList.toList();
+    tags.insert(to, tags.removeAt(from));
+    followTagList.assignAll(tags);
+    try {
+      await DBService.instance.updateFollowTagOrder(tags);
+    } finally {
+      getAllTagList();
     }
-    // 双向确认用户取消关注后标签内是否还有该用户
-    // 在遍历结束后统一移除不在 followList 中的 id
-    tag.userId.removeWhere((id) => toRemove.contains(id));
-    // 更新数据库
-    if (toRemove.isNotEmpty) {
-      DBService.instance.updateFollowTag(tag);
+  }
+
+  // 主播实际所属的标签以 FollowUser.tag 为准，旧备份的 userId 可能过期。
+  Future<void> replaceFollowTag(FollowUserTag tag, {String? newName}) async {
+    final db = DBService.instance;
+    final members =
+        db.getFollowList().where((user) => user.tag == tag.tag).toList();
+    for (final user in members) {
+      user.tag = newName ?? '全部';
     }
-    curTagFollowList.assignAll(sortFollowUsers(curTagFollowList));
+    if (members.isNotEmpty) await db.addFollows(members);
+    if (newName == null) {
+      await db.deleteFollowTag(tag.id);
+    } else {
+      await db.updateFollowTag(tag.copyWith(
+        tag: newName,
+        userId: members.map((user) => user.id).toList(),
+      ));
+    }
+    for (final user in followList) {
+      if (user.tag == tag.tag) user.tag = newName ?? '全部';
+    }
+    getAllTagList();
   }
 
   // 添加关注
