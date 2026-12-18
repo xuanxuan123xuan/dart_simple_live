@@ -1,0 +1,40 @@
+name: iOS native tabs probe
+on:
+  push:
+    branches: [codex/ios-duo-tabs]
+    paths: ['examples/ios_native_tabs_probe/**', '.github/workflows/test_ios_native_tabs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: examples/ios_native_tabs_probe
+      - name: Verify SDK, devices and simulator control
+        run: |
+          mkdir -p evidence
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+          xcrun simctl list devices available | tee evidence/devices.txt
+          xcrun simctl help 2>&1 | tee evidence/simctl.txt
+          xcrun simctl help io 2>&1 | tee evidence/io.txt
+          duo=$(awk -F '[()]' '/iPhone Duo \(/{print $2;exit}' evidence/devices.txt)
+          test -n "$duo"
+          xcrun simctl bootstatus "$duo" -b
+          xcrun simctl io "$duo" screenshot evidence/boot.png
+          echo "DUO=$duo" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-evidence
+          path: evidence/
+          retention-days: 7
