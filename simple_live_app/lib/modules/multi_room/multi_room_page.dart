@@ -1033,7 +1033,11 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
               Positioned.fill(
                 child: Obx(
                   () => controller.showDanmaku.value
-                      ? _DanmakuLayer(controller: controller)
+                      ? _DanmakuLayer(
+                          controller: controller,
+                          maxVisible: AppSettingsController
+                              .instance.danmuMaxVisible.value,
+                        )
                       : const SizedBox.shrink(),
                 ),
               ),
@@ -1236,7 +1240,8 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
 class _DanmakuLayer extends StatelessWidget {
   final MultiRoomPlayerController controller;
 
-  const _DanmakuLayer({required this.controller});
+  final int maxVisible;
+  const _DanmakuLayer({required this.controller, required this.maxVisible});
 
   @override
   Widget build(BuildContext context) {
@@ -1267,6 +1272,7 @@ class _DanmakuLayer extends StatelessWidget {
               child: DanmakuScreen(
                 createdController: controller.initDanmakuController,
                 option: DanmakuOption(
+                  maxVisibleCount: maxVisible,
                   fontSize: settings.danmuSize.value,
                   fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
                   area: settings.resolveDanmuEffectiveArea(

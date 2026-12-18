@@ -919,6 +919,7 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
           return const SizedBox.shrink();
         }
         controller.danmakuViewVersion.value;
+        final maxVisible = AppSettingsController.instance.danmuMaxVisible.value;
         return Offstage(
           offstage: !controller.showDanmakuState.value,
           child: Padding(
@@ -966,6 +967,7 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
                   key: controller.globalDanmuKey,
                   createdController: controller.initDanmakuController,
                   option: DanmakuOption(
+                    maxVisibleCount: maxVisible,
                     fontSize: settings.danmuSize.value,
                     fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
                     area: settings.resolveDanmuEffectiveArea(

@@ -78,6 +78,73 @@ class Harness {
 }
 
 void main() {
+  test('maxVisibleCount defaults to unlimited and is preserved by copyWith',
+      () {
+    final option = DanmakuOption();
+    expect(option.maxVisibleCount, 0);
+    expect(option.copyWith(maxVisibleCount: 2).copyWith().maxVisibleCount, 2);
+    expect(
+        option
+            .copyWith(maxVisibleCount: 2)
+            .copyWith(maxVisibleCount: 0)
+            .maxVisibleCount,
+        0);
+  });
+
+  testWidgets('scroll limit applies before layout and counts actual placements',
+      (tester) async {
+    final harness = Harness(tester);
+    final option = DanmakuOption(maxLines: 3, massiveMode: true);
+    await harness.mount(option);
+    harness.controller.addDanmaku(DanmakuContentItem('first'));
+    // Change only the visibility limit through a widget update.
+    await harness.mount(option.copyWith(maxVisibleCount: 1));
+    harness.controller.addDanmakuBatch([_MustNotLayout(), _MustNotLayout()]);
+    harness.controller.addDanmaku(
+      DanmakuContentItem('top', type: DanmakuItemType.top),
+    );
+    await tester.pump();
+    final items = harness.scroll.scrollDanmakuItems;
+    expect(items, hasLength(1));
+    expect(harness.fixed.topDanmakuItems, hasLength(1));
+
+    // Simulate the last painted position before the 100 ms cleanup.
+    items.single.xPosition = -items.single.width - 1;
+    harness.controller.addDanmakuBatch([
+      DanmakuContentItem('replacement'),
+      _MustNotLayout(),
+    ]);
+    expect(items.map((item) => item.content.text), ['first', 'replacement']);
+    harness.controller.addDanmaku(DanmakuContentItem('mine', selfSend: true));
+    expect(items.last.content.text, 'mine');
+    await harness.dispose();
+  });
+
+  testWidgets('a forced item blocks its track and clearing removes the index',
+      (tester) async {
+    final harness = Harness(tester);
+    final option = DanmakuOption(maxLines: 1);
+    await harness.mount(option);
+    harness.controller.addDanmakuBatch([
+      DanmakuContentItem('first'),
+      DanmakuContentItem('forced', selfSend: true),
+    ]);
+    final items = harness.scroll.scrollDanmakuItems;
+    expect(items, hasLength(2));
+    items.first.xPosition = -items.first.width - 1;
+    harness.controller.addDanmaku(DanmakuContentItem('blocked'));
+    expect(items, hasLength(2));
+
+    harness.controller.updateOption(option.copyWith(hideScroll: true));
+    harness.controller.updateOption(option);
+    harness.controller.addDanmaku(DanmakuContentItem('after hide'));
+    expect(items.single.content.text, 'after hide');
+    harness.controller.clear();
+    harness.controller.addDanmaku(DanmakuContentItem('after clear'));
+    expect(items.single.content.text, 'after clear');
+    await harness.dispose();
+  });
+
   test('maxLines defaults to area mode and copyWith retains or replaces it',
       () {
     final option = DanmakuOption();
@@ -255,4 +322,11 @@ void main() {
         everyElement(0));
     await harness.dispose();
   });
+}
+
+class _MustNotLayout extends DanmakuContentItem {
+  _MustNotLayout() : super('rejected');
+
+  @override
+  String get text => throw StateError('A capped item must skip layout');
 }

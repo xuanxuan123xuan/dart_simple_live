@@ -15,6 +15,9 @@ class DanmakuOption {
   /// 0 保留按 area 分配轨道的行为。
   final int maxLines;
 
+  /// 普通滚动弹幕的在屏数量上限。0 表示不限，自己发送的弹幕仍可入轨。
+  final int maxVisibleCount;
+
   /// 轨道行高倍数，用于控制上下弹幕间距。
   final double lineHeight;
 
@@ -53,6 +56,7 @@ class DanmakuOption {
     this.fontFamily,
     this.area = 1.0,
     this.maxLines = 0,
+    this.maxVisibleCount = 0,
     this.lineHeight = 1.0,
     this.emojiScale = 1.25,
     this.duration = 10,
@@ -72,6 +76,7 @@ class DanmakuOption {
     String? fontFamily,
     double? area,
     int? maxLines,
+    int? maxVisibleCount,
     double? lineHeight,
     double? emojiScale,
     int? duration,
@@ -87,6 +92,7 @@ class DanmakuOption {
     return DanmakuOption(
       area: area ?? this.area,
       maxLines: maxLines ?? this.maxLines,
+      maxVisibleCount: maxVisibleCount ?? this.maxVisibleCount,
       lineHeight: lineHeight ?? this.lineHeight,
       emojiScale: emojiScale ?? this.emojiScale,
       fontSize: fontSize ?? this.fontSize,

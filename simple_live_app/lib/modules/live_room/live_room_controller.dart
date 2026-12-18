@@ -79,6 +79,7 @@ export 'ohos_playback_degrade_evidence.dart' show OhosPlaybackDegradeEvidence;
 export 'ohos_reconnect_confirmation.dart'
     show OhosReconnectConfirmation, OhosReconnectOutcome;
 
+import 'danmaku_flow.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
 import 'ohos_playback_degrade_evidence.dart';
@@ -771,7 +772,11 @@ class LiveRoomController extends PlayerController
   int _holdPreviewRevision = 0;
 
   /// 聊天消息列表
-  RxList<LiveMessage> messages = RxList<LiveMessage>();
+  late final messages = FrameChatBuffer<LiveMessage>(
+    capacity: 500,
+    onAfterLayout: chatScrollToBottom,
+  );
+  final _danmakuFlow = DanmakuFlowLimiter();
 
   /// 清晰度列表
   RxList<LivePlayQuality> qualites = RxList<LivePlayQuality>();
@@ -2001,6 +2006,7 @@ class LiveRoomController extends PlayerController
   }
 
   void _cancelPendingDanmakuTimers() {
+    _danmakuFlow.reset();
     for (final timer in _pendingDanmakuTimers.toList()) {
       timer.cancel();
     }
@@ -2008,16 +2014,23 @@ class LiveRoomController extends PlayerController
   }
 
   void _scheduleOverlayDanmaku(LiveMessage msg) {
+    final settings = AppSettingsController.instance;
+    if (!_danmakuFlow.allow(
+      density: settings.danmuDensity.value,
+      maxPerSecond: settings.danmuMaxPerSecond.value,
+    )) {
+      return;
+    }
     final color = Color.fromARGB(
       255,
       msg.color.r,
       msg.color.g,
       msg.color.b,
     );
-    final baseDelayMs = AppSettingsController.instance.getDanmuDelayMs(site.id);
+    final baseDelayMs = settings.getDanmuDelayMs(site.id);
     final totalDelayMs = baseDelayMs + (site.id == Constant.kHuya ? 1000 : 0);
     final delay = Duration(milliseconds: totalDelayMs.clamp(0, 6000));
-    final renderEmoji = AppSettingsController.instance.danmuRenderEmoji.value;
+    final renderEmoji = settings.danmuRenderEmoji.value;
     final parts = renderEmoji ? _buildDanmakuContentParts(msg.spans) : null;
     rememberDanmakuReplay(
       msg.message,
@@ -3417,6 +3430,7 @@ class LiveRoomController extends PlayerController
   @override
   void onClose() async {
     _roomDisposed = true;
+    messages.cancelPending();
     await closeListeningSession();
     if (!Utils.isOhos) {
       try {
@@ -3514,6 +3528,7 @@ class LiveRoomController extends PlayerController
 
   /// 接收 WebSocket 消息
   void onWSMessage(LiveMessage msg) {
+    if (_roomDisposed) return;
     msg = _sanitizeLiveMessage(msg);
     if (msg.type == LiveMessageType.chat) {
       if (_isUserShielded(msg.userName) || isTempMutedUser(msg.userName)) {
@@ -3531,17 +3546,8 @@ class LiveRoomController extends PlayerController
         return;
       }
 
-      messages.add(msg);
-
-      // 在屏蔽/去重过滤并添加之后按独立上限截断，与是否自动滚动无关，
-      // 保证过滤后列表长度有界，避免 disableAutoScroll 时内存无上限。
-      if (messages.length > 500) {
-        messages.removeRange(0, messages.length - 500);
-      }
-
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => chatScrollToBottom(),
-      );
+      // 聊天保留过滤后的历史，只有画面弹幕参与密度抽样。
+      messages.enqueue(msg);
       if (!liveStatus.value || (isBackground && !_allowBackgroundPlayback)) {
         return;
       }
@@ -3569,7 +3575,8 @@ class LiveRoomController extends PlayerController
 
   /// 添加一条系统消息
   void addSysMsg(String msg) {
-    messages.add(
+    if (_roomDisposed) return;
+    messages.enqueue(
       LiveMessage(
         type: LiveMessageType.chat,
         userName: "LiveSysMessage",
