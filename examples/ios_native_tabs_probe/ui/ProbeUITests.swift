@@ -33,7 +33,7 @@ final class ProbeUITests: XCTestCase {
       print("HINGE end \(i) \(Date().timeIntervalSince1970) frame=\(size)")
       capture("switch-\(i)")
       #if HAS_HINGE
-      XCTAssertEqual(size != closed, open)
+      XCTAssertEqual(min(size.width, size.height) > min(closed.width, closed.height), open)
       #endif
       XCTAssertEqual(app.state, .runningForeground)
     }
