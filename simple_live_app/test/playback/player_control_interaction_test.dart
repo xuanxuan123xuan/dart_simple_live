@@ -1,7 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/live_room/player/player_control_interaction.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 
 class _Player
     with
@@ -15,6 +17,12 @@ class _Player
 
   @override
   Future<void> exitFull() async => fullScreenState.value = false;
+
+  @override
+  Future<void> exitSmallWindow() async {
+    smallWindowState.value = false;
+    fullScreenState.value = false;
+  }
 }
 
 void main() {
@@ -34,6 +42,34 @@ void main() {
   }
 
   const center = Offset(400, 300);
+
+  for (final smallWindow in [false, true]) {
+    final mode = smallWindow ? 'small window' : 'fullscreen';
+    testWidgets('desktop mouse double click exits $mode', (tester) async {
+      player = _Player()
+        ..fullScreenState.value = true
+        ..smallWindowState.value = smallWindow;
+      await tester.pumpWidget(buildDesktopPlayerWindow(
+        smallWindow: smallWindow,
+        child: GestureDetector(
+          onPanStart: (_) {},
+          onLongPress: () {},
+          child: PlayerTapSurface(
+            controlsVisible: () => player.showControlsState.value,
+            onTap: player.onTap,
+            onDoubleTap: player.onDoubleTap,
+          ),
+        ),
+      ));
+      await tester.tapAt(center, kind: PointerDeviceKind.mouse);
+      expect(player.showControlsState.value, isTrue);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(center, kind: PointerDeviceKind.mouse);
+      expect(player.fullScreenState.value, isFalse);
+      expect(player.smallWindowState.value, isFalse);
+      expect(player.showControlsState.value, isFalse);
+    });
+  }
 
   testWidgets('tap toggles on release, distant or late taps are independent',
       (tester) async {

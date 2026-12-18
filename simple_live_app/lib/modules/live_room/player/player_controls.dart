@@ -171,9 +171,26 @@ Widget buildFullControls(
   );
 
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-    return DragToMoveArea(child: controls);
+    return buildDesktopPlayerWindow(
+      smallWindow: controller.smallWindowState.value,
+      child: controls,
+    );
   }
   return controls;
+}
+
+Widget buildDesktopPlayerWindow({
+  required bool smallWindow,
+  required Widget child,
+}) {
+  if (!smallWindow) return child;
+
+  // DragToMoveArea 会抢走播放器的双击并切换窗口最大化，小窗只需要拖动。
+  return GestureDetector(
+    behavior: HitTestBehavior.translucent,
+    onPanStart: (_) => windowManager.startDragging(),
+    child: child,
+  );
 }
 
 Widget buildLockButton(LiveRoomController controller) {
