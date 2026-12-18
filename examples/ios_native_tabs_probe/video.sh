@@ -17,6 +17,7 @@ cd ..
 python="$RUNNER_TEMP/ff/bin/python"
 "$python" live.py --output "$out/stream.ts" > "$out/encode.jsonl" 2>"$out/stream.log"
 cp "$out/stream.ts" "$app/stream.ts"
+codesign --force --deep --sign - "$app" > "$out/codesign.log" 2>&1
 xcrun simctl install "$DUO" "$app"
 
 server=
