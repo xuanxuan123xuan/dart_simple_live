@@ -19,9 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         screen: ["${{ inputs.display || 'no-recording' }}"]
-        mode: [B, C]
+        mode: [all]
         layout: [dynamic]
-        source: [file, stable-http]
+        source: [all]
     runs-on: xcode-27
     timeout-minutes: 55
     env:

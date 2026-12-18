@@ -27,7 +27,18 @@ xcrun simctl help ui 2>&1 | tee "$out/ui.txt"
 xcrun simctl install "$DUO" "$app"
 if [[ ${1:-} == video ]]; then
   cd "$src"
-  exec bash video.sh "$out" "$bundle" "$app"
+  rc=0
+  for mode in B C; do
+    for source in file stable-http; do
+      folder="$out/$mode-$source"
+      mkdir -p "$folder"
+      if ! PROBE_MODE="$mode" PROBE_SOURCE="$source" PROBE_LAYOUT=dynamic \
+          bash video.sh "$folder" "$bundle" "$app"; then
+        rc=1
+      fi
+    done
+  done
+  exit "$rc"
 fi
 for mode in A B C; do
   folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)

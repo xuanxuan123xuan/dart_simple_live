@@ -46,7 +46,7 @@ for round in $(seq 1 "$rounds"); do
   xcrun simctl terminate "$DUO" "$bundle" 2>/dev/null || true
   data=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
   rm -f "$data/Documents/playback.jsonl"
-  result="$RUNNER_TEMP/fold-$round.xcresult"
+  result="$RUNNER_TEMP/fold-${PROBE_MODE:-C}-${source_kind}-$round.xcresult"
   recorder=
   if [[ "$screen" != no-recording ]]; then
     xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$round_dir/$screen.mp4" >"$round_dir/$screen.log" 2>&1 &
