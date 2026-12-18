@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/app/constant.dart';
@@ -26,6 +27,7 @@ class AppSettingsController extends GetxController {
   static const String _keywordShieldPrefix = "keyword:";
   static const String _userShieldPrefix = "user:";
   static const String kGlobalUserShieldSiteId = "__all__";
+  static const danmuDensityOptions = [10, 20, 30, 50, 75, 100];
   static const int kDanmuDedupeModeUser = 0;
   static const int kDanmuDedupeModeStrict = 1;
   static const int kDanmuDedupeDefaultWindow = 10;
@@ -85,6 +87,7 @@ class AppSettingsController extends GetxController {
   }
 
   void _loadFromStorage() {
+    final storage = LocalStorageService.instance;
     themeMode.value = LocalStorageService.instance
         .getValue(LocalStorageService.kThemeMode, 0);
     glassMode.value = AppGlassMode.fromStorage(
@@ -109,6 +112,12 @@ class AppSettingsController extends GetxController {
         .getValue(LocalStorageService.kDanmuArea, 0.8);
     danmuLineCount.value = LocalStorageService.instance
         .getValue(LocalStorageService.kDanmuLineCount, 8);
+    final density = storage.getValue(LocalStorageService.kDanmuDensity, 100);
+    danmuDensity.value = danmuDensityOptions.contains(density) ? density : 100;
+    danmuMaxPerSecond.value =
+        max(0, storage.getValue(LocalStorageService.kDanmuMaxPerSecond, 0));
+    danmuMaxVisible.value =
+        max(0, storage.getValue(LocalStorageService.kDanmuMaxVisible, 0));
     danmuSpeed.value = LocalStorageService.instance
         .getValue(LocalStorageService.kDanmuSpeed, 10.0);
     danmuEnable.value = LocalStorageService.instance
@@ -824,6 +833,30 @@ class AppSettingsController extends GetxController {
     danmuLineCount.value = value;
     LocalStorageService.instance
         .setValue(LocalStorageService.kDanmuLineCount, value);
+  }
+
+  final RxInt danmuDensity = 100.obs;
+  Future<void> setDanmuDensity(int value) async {
+    if (!danmuDensityOptions.contains(value)) return;
+    danmuDensity.value = value;
+    await LocalStorageService.instance
+        .setValue(LocalStorageService.kDanmuDensity, value);
+  }
+
+  final RxInt danmuMaxPerSecond = 0.obs;
+  Future<void> setDanmuMaxPerSecond(int value) async {
+    final limit = max(0, value);
+    danmuMaxPerSecond.value = limit;
+    await LocalStorageService.instance
+        .setValue(LocalStorageService.kDanmuMaxPerSecond, limit);
+  }
+
+  final RxInt danmuMaxVisible = 0.obs;
+  Future<void> setDanmuMaxVisible(int value) async {
+    final limit = max(0, value);
+    danmuMaxVisible.value = limit;
+    await LocalStorageService.instance
+        .setValue(LocalStorageService.kDanmuMaxVisible, limit);
   }
 
   var danmuDelayMs = 0.obs;

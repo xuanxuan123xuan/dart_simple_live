@@ -66,6 +66,52 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
     return (shortest * 9 / 16).clamp(180.0, size.height);
   }
 
+  Future<int?> _editDanmuLimit(BuildContext context, String title, int value) {
+    final formKey = GlobalKey<FormState>();
+    var input = value.toString();
+
+    int? parseLimit() => int.tryParse(input.trim(), radix: 10);
+
+    return showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        void save() {
+          if (formKey.currentState!.validate()) {
+            Navigator.of(dialogContext).pop(parseLimit());
+          }
+        }
+
+        return AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              initialValue: input,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(helperText: "0 表示不限"),
+              onChanged: (text) => input = text,
+              onFieldSubmitted: (_) => save(),
+              validator: (_) {
+                final limit = parseLimit();
+                return limit == null || limit < 0 ? "请输入非负整数" : null;
+              },
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text("取消"),
+            ),
+            TextButton(onPressed: save, child: const Text("确定")),
+          ],
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final effectiveViewportHeight = _resolvePreviewViewportHeight(context);
@@ -321,6 +367,49 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                       onChanged: controller.setDanmuDedupeStep,
                     ),
                   ],
+                );
+              }),
+              AppStyle.divider,
+              Obx(
+                () => SettingsMenu<int>(
+                  title: "滚动弹幕密度",
+                  subtitle: "弹幕密集时按比例抽样，弹幕较少时尽量保留",
+                  value: controller.danmuDensity.value,
+                  valueMap: {
+                    for (final density in AppSettingsController.danmuDensityOptions)
+                      density: "$density%",
+                  },
+                  onChanged: controller.setDanmuDensity,
+                ),
+              ),
+              AppStyle.divider,
+              Obx(() {
+                const title = "每秒弹幕上限";
+                final value = controller.danmuMaxPerSecond.value;
+                return SettingsAction(
+                  title: title,
+                  value: value == 0 ? "不限" : "$value 条/秒",
+                  onTap: () async {
+                    final limit = await _editDanmuLimit(context, title, value);
+                    if (limit != null) {
+                      await controller.setDanmuMaxPerSecond(limit);
+                    }
+                  },
+                );
+              }),
+              AppStyle.divider,
+              Obx(() {
+                const title = "同屏弹幕上限";
+                final value = controller.danmuMaxVisible.value;
+                return SettingsAction(
+                  title: title,
+                  value: value == 0 ? "不限" : "$value 条",
+                  onTap: () async {
+                    final limit = await _editDanmuLimit(context, title, value);
+                    if (limit != null) {
+                      await controller.setDanmuMaxVisible(limit);
+                    }
+                  },
                 );
               }),
               AppStyle.divider,

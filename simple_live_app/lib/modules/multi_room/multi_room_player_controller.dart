@@ -12,6 +12,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/live_room/danmaku_flow.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_adaptive_quality.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_live_link_health.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
@@ -298,8 +299,8 @@ class MultiRoomPlayerController extends GetxController {
   DanmakuController? danmakuController;
 
   /// 聊天区竖向弹幕消息列表（独立于画面弹幕，不受弹幕开关控制）。
-  final chatMessages = <LiveMessage>[].obs;
-  static const int _maxChatMessages = 200;
+  final chatMessages = FrameChatBuffer<LiveMessage>(capacity: 200);
+  final _danmakuFlow = DanmakuFlowLimiter();
 
   /// 重复弹幕去重（对齐正常直播间行为）。
   final List<String> _recentDanmuFingerprints = [];
@@ -975,6 +976,7 @@ class MultiRoomPlayerController extends GetxController {
       if (_operationCancelled) return;
       // 重新加载前断开旧连接，避免刷新后同一格挂着两条长连接。
       await _stopDanmaku();
+      _danmakuFlow.reset();
       chatMessages.clear();
       _recentDanmuFingerprints.clear();
       final roomDetail = await _fetchRoomDetail();
@@ -1503,7 +1505,7 @@ class MultiRoomPlayerController extends GetxController {
   /// 追加一条系统消息到聊天区（对齐正常直播间 LiveSysMessage 样式）。
   void _addSysMessage(String msg) {
     if (_disposed || msg.isEmpty) return;
-    chatMessages.add(
+    chatMessages.enqueue(
       LiveMessage(
         type: LiveMessageType.chat,
         userName: "LiveSysMessage",
@@ -1511,9 +1513,6 @@ class MultiRoomPlayerController extends GetxController {
         color: LiveMessageColor.white,
       ),
     );
-    while (chatMessages.length > _maxChatMessages) {
-      chatMessages.removeAt(0);
-    }
   }
 
   /// 用户/关键词/重复弹幕过滤（对齐正常直播间行为）。
@@ -1564,13 +1563,16 @@ class MultiRoomPlayerController extends GetxController {
     if (_shouldFilterDanmu(msg)) {
       return;
     }
-    chatMessages.add(msg);
-    while (chatMessages.length > _maxChatMessages) {
-      chatMessages.removeAt(0);
-    }
+    chatMessages.enqueue(msg);
     // 画面弹幕由开关控制。
     if (!showDanmaku.value) return;
     final settings = AppSettingsController.instance;
+    if (!_danmakuFlow.allow(
+      density: settings.danmuDensity.value,
+      maxPerSecond: settings.danmuMaxPerSecond.value,
+    )) {
+      return;
+    }
     final renderEmoji = settings.danmuRenderEmoji.value;
     final parts =
         renderEmoji ? buildMultiRoomDanmakuContentParts(msg.spans) : null;
@@ -1728,6 +1730,7 @@ class MultiRoomPlayerController extends GetxController {
   @override
   void onClose() {
     _disposed = true;
+    chatMessages.cancelPending();
     if (PlatformUtils.isOhos && !_playerDisposed) {
       _playerDisposed = true;
       unawaited(player.dispose());

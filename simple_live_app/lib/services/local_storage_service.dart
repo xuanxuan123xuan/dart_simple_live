@@ -58,6 +58,9 @@ class LocalStorageService extends GetxService {
   static const String kDanmuSpeed = "DanmuSpeed";
   static const String kDanmuArea = "DanmuArea";
   static const String kDanmuLineCount = "DanmuLineCount";
+  static const String kDanmuDensity = "DanmuDensity";
+  static const String kDanmuMaxPerSecond = "DanmuMaxPerSecond";
+  static const String kDanmuMaxVisible = "DanmuMaxVisible";
   static const String kDanmuDelay = "DanmuDelay";
   static const String kDanmuOpacity = "DanmuOpacity";
   static const String kDanmuStrokeWidth = "DanmuStrokeWidth";
@@ -176,7 +179,21 @@ class LocalStorageService extends GetxService {
   late Box<String> shieldPresetBox;
 
   Future init() async {
-    settingsBox = await Hive.openBox("LocalStorage");
+    const settingsBoxName = "LocalStorage";
+    final hadSettingsBox =
+        Hive.isBoxOpen(settingsBoxName) || await Hive.boxExists(settingsBoxName);
+    settingsBox = await Hive.openBox(settingsBoxName);
+    // 已有设置箱即使为空，也应沿用旧版默认值。
+    if (!hadSettingsBox && settingsBox.isEmpty) {
+      await settingsBox.putAll(const {
+        kDanmuDensity: 30,
+        kDanmuMaxPerSecond: 6,
+        kDanmuMaxVisible: 24,
+        kDanmuArea: 0.3,
+        kDanmuLineCount: 4,
+        kDanmuDedupeEnable: true,
+      });
+    }
     shieldBox = await Hive.openBox("DanmuShield");
     shieldPresetBox = await Hive.openBox("DanmuShieldPreset");
   }

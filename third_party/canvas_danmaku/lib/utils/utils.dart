@@ -67,8 +67,8 @@ class Utils {
       paragraph.longestLine,
       paragraph.maxIntrinsicWidth,
     );
-    final width = contentWidth.ceilToDouble() +
-        (showStroke ? _strokeOverflow : 0);
+    final width =
+        contentWidth.ceilToDouble() + (showStroke ? _strokeOverflow : 0);
     final height = paragraph.height.ceilToDouble();
     return PreparedDanmakuLayout(
       size: Size(width, height),
@@ -172,19 +172,16 @@ class Utils {
     double emojiScale,
     String? fontFamily,
   ) {
-    final imageParts = contentParts(
-      content,
-    ).where((part) => part.isImage).toList(growable: false);
-    if (imageParts.isEmpty) {
-      return;
-    }
     final boxes = paragraph.getBoxesForPlaceholders();
+    if (boxes.isEmpty) return;
+    final imageParts = contentParts(content).where((part) => part.isImage);
     final paint = Paint()..filterQuality = FilterQuality.medium;
     final imageSize = fontSize * emojiScale;
-    for (var i = 0; i < imageParts.length && i < boxes.length; i++) {
-      final part = imageParts[i];
+    var i = 0;
+    for (final part in imageParts) {
+      if (i == boxes.length) break;
       final image = imageCache[normalizeImageUrl(part.imageUrl ?? '')];
-      final box = boxes[i];
+      final box = boxes[i++];
       if (image == null) {
         final fallbackText = part.fallbackText ?? '';
         if (fallbackText.isNotEmpty) {
@@ -205,6 +202,7 @@ class Utils {
           if (fallbackPainter.width > availableWidth) {
             final fittedFontSize =
                 fontSize * availableWidth / fallbackPainter.width;
+            fallbackPainter.dispose();
             fallbackPainter = TextPainter(
               text: TextSpan(
                 text: fallbackText,
@@ -230,6 +228,7 @@ class Utils {
                   (box.bottom - box.top - fallbackPainter.height) / 2,
             ),
           );
+          fallbackPainter.dispose();
         }
         continue;
       }
@@ -263,9 +262,8 @@ class Utils {
       ];
     }
 
-    final matches = _emojiTokenPattern
-        .allMatches(content.text)
-        .toList(growable: false);
+    final matches =
+        _emojiTokenPattern.allMatches(content.text).toList(growable: false);
     final (tokenUrls, consumedUrls) = _pairTokensWithUrls(matches, imageUrls);
 
     final result = <DanmakuContentPart>[];
@@ -335,6 +333,10 @@ class Utils {
   }
 
   static List<String> imageUrlsForContent(DanmakuContentItem content) {
+    if ((content.parts?.isEmpty ?? true) &&
+        (content.imageUrls?.isEmpty ?? true)) {
+      return const [];
+    }
     return contentParts(content)
         .where((part) => part.isImage)
         .map((part) => normalizeImageUrl(part.imageUrl ?? ""))
