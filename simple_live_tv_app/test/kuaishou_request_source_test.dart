@@ -128,6 +128,32 @@ FollowUser _followItem({
   return item;
 }
 
+class _PreviewSite extends KuaishouSite {
+  int calls = 0;
+
+  @override
+  Future<LiveRoomDetail?> getFollowRoomDetail({
+    required String roomId,
+    bool supplement = false,
+  }) async {
+    expect(supplement, isTrue);
+    expect(KuaishouRequestTrace.current, KuaishouRequestSource.followStatus);
+    expect(KuaishouRequestTrace.forceNetwork, isFalse);
+    calls++;
+    return LiveRoomDetail(
+      roomId: roomId,
+      title: '主播昵称',
+      titleIsFallback: true,
+      cover: 'new-cover',
+      userName: '主播昵称',
+      userAvatar: '',
+      online: 1,
+      status: true,
+      url: '',
+    );
+  }
+}
+
 void main() {
   setUp(() {
     Get.testMode = true;
@@ -140,8 +166,26 @@ void main() {
     Get.reset();
   });
 
+  test('快手部分预览保留真实标题，卡片重绘不重复补齐', () async {
+    final site = _PreviewSite();
+    final original = Sites.allSites[Constant.kKuaishou]!;
+    Sites.allSites[Constant.kKuaishou] =
+        _fakeSite(Constant.kKuaishou, site, original.index);
+    addTearDown(() => Sites.allSites[Constant.kKuaishou] = original);
+    final service = FollowUserService();
+    final item = _followItem(siteId: Constant.kKuaishou, roomId: 'ks');
+    item.roomTitle = '已保存标题';
+    item.face = '';
+    await service.refreshVisiblePreviews([item]);
+    await service.refreshVisiblePreviews([item]);
+    expect(item.roomTitle, '已保存标题');
+    expect(item.roomCover, 'new-cover');
+    expect(site.calls, 1);
+  });
+
   group('FollowUserService 快手详情补齐来源标记', () {
-    test('refreshVisiblePreviews 对快手 getRoomDetail 标记 followStatus '
+    test(
+        'refreshVisiblePreviews 对快手 getRoomDetail 标记 followStatus '
         '与 follow-refresh scope，非快手项不标记', () async {
       final kuaishouRecords = <_KuaishouTraceRecord>[];
       final bilibiliRecords = <_KuaishouTraceRecord>[];
@@ -176,7 +220,7 @@ void main() {
       expect(kuaishouRecords.single.roomId, 'ks-1');
       expect(kuaishouRecords.single.source, KuaishouRequestSource.followStatus);
       expect(kuaishouRecords.single.scopeId, 'kuaishou:follow-refresh');
-      expect(kuaishouRecords.single.forceNetwork, isTrue);
+      expect(kuaishouRecords.single.forceNetwork, isFalse);
 
       expect(bilibiliRecords, hasLength(1));
       expect(bilibiliRecords.single.roomId, 'bili-1');

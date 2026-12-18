@@ -102,8 +102,8 @@ LiveRoomDetail _liveDetail(String roomId) => LiveRoomDetail(
 /// Swap [Sites.allSites] entries for recording stubs and return a restore
 /// closure. Sites.allSites is a mutable static map shared per isolate, so the
 /// originals must be restored after each test.
-void Function() useRecordingSites({
-  required _RecordingLiveSite kuaishou,
+void Function() _useRecordingSites({
+  required LiveSite kuaishou,
   _RecordingLiveSite? bilibili,
 }) {
   final originalKuaishou = Sites.allSites[Constant.kKuaishou];
@@ -130,11 +130,51 @@ void Function() useRecordingSites({
   };
 }
 
+class _PreviewSite extends KuaishouSite {
+  int calls = 0;
+
+  @override
+  Future<LiveRoomDetail?> getFollowRoomDetail({
+    required String roomId,
+    bool supplement = false,
+  }) async {
+    expect(supplement, isTrue);
+    expect(KuaishouRequestTrace.current, KuaishouRequestSource.followStatus);
+    expect(KuaishouRequestTrace.forceNetwork, isFalse);
+    calls++;
+    return LiveRoomDetail(
+      roomId: roomId,
+      title: '主播昵称',
+      titleIsFallback: true,
+      cover: 'new-cover',
+      userName: '主播昵称',
+      userAvatar: '',
+      online: 1,
+      status: true,
+      url: '',
+    );
+  }
+}
+
 void main() {
   setUpAll(() {
     if (!Get.isRegistered<DBService>()) {
       Get.put<DBService>(_NoopDBService());
     }
+  });
+
+  test('快手部分预览保留真实标题，卡片重绘不重复补齐', () async {
+    final site = _PreviewSite();
+    addTearDown(_useRecordingSites(kuaishou: site));
+    final service = FollowService();
+    final item = _staleLiveItem(siteId: Constant.kKuaishou, roomId: 'ks');
+    item.roomTitle = '已保存标题';
+    item.face = '';
+    await service.refreshVisiblePreviews([item]);
+    await service.refreshVisiblePreviews([item]);
+    expect(item.roomTitle, '已保存标题');
+    expect(item.roomCover, 'new-cover');
+    expect(site.calls, 1);
   });
 
   test('follow metadata refresh marks Kuaishou detail as followStatus trace',
@@ -143,7 +183,7 @@ void main() {
       Constant.kKuaishou,
       detail: _liveDetail('ks_room'),
     );
-    final restore = useRecordingSites(kuaishou: kuaishouSite);
+    final restore = _useRecordingSites(kuaishou: kuaishouSite);
 
     final item = _staleLiveItem(siteId: Constant.kKuaishou, roomId: 'ks_room');
     final service = FollowService();
@@ -154,7 +194,7 @@ void main() {
     final record = kuaishouSite.records.single;
     expect(record.source, KuaishouRequestSource.followStatus);
     expect(record.scopeId, 'kuaishou:follow-refresh');
-    expect(record.forceNetwork, isTrue);
+    expect(record.forceNetwork, isFalse);
 
     // Sanity: the detail was applied to the preview.
     expect(item.roomTitle, '新标题ks_room');
@@ -169,7 +209,7 @@ void main() {
       Constant.kBiliBili,
       detail: _liveDetail('bili_room'),
     );
-    final restore = useRecordingSites(
+    final restore = _useRecordingSites(
       kuaishou: kuaishouSite,
       bilibili: bilibiliSite,
     );
@@ -198,7 +238,7 @@ void main() {
     final ksRecord = kuaishouSite.records.single;
     expect(ksRecord.source, KuaishouRequestSource.followStatus);
     expect(ksRecord.scopeId, 'kuaishou:follow-refresh');
-    expect(ksRecord.forceNetwork, isTrue);
+    expect(ksRecord.forceNetwork, isFalse);
 
     // Both items got their metadata refreshed.
     expect(bilibiliItem.roomTitle, '新标题bili_room');
@@ -218,7 +258,7 @@ void main() {
             )
           : null,
     );
-    final restore = useRecordingSites(kuaishou: kuaishouSite);
+    final restore = _useRecordingSites(kuaishou: kuaishouSite);
 
     final failingItem = _staleLiveItem(
       siteId: Constant.kKuaishou,
@@ -238,7 +278,7 @@ void main() {
     for (final record in kuaishouSite.records) {
       expect(record.source, KuaishouRequestSource.followStatus);
       expect(record.scopeId, 'kuaishou:follow-refresh');
-      expect(record.forceNetwork, isTrue);
+      expect(record.forceNetwork, isFalse);
     }
 
     // The failing item keeps its previous preview; nothing was clobbered.

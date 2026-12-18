@@ -92,10 +92,12 @@ class FollowStatusSnapshot {
 Duration followPreviewCacheTtl(String _) => const Duration(minutes: 2);
 
 bool isFollowPreviewMetadataStale(FollowUser item, {DateTime? now}) {
-  if (item.roomTitle.trim().isEmpty ||
-      item.roomCover.trim().isEmpty ||
-      item.userName.trim().isEmpty ||
-      item.face.trim().isEmpty) {
+  // 缺字段的快手卡片补齐后也要等待缓存过期，避免重绘反复触发补齐。
+  if (item.siteId != Constant.kKuaishou &&
+      (item.roomTitle.trim().isEmpty ||
+          item.roomCover.trim().isEmpty ||
+          item.userName.trim().isEmpty ||
+          item.face.trim().isEmpty)) {
     return true;
   }
   final updatedAt = item.previewUpdatedAt;
@@ -114,7 +116,9 @@ bool applyFollowPreviewDetail(
   LiveRoomDetail detail, {
   DateTime? updatedAt,
 }) {
-  final title = detail.title.trim();
+  final title = item.siteId == Constant.kKuaishou
+      ? KuaishouSite.followTitle(detail)
+      : detail.title.trim();
   final cover = detail.cover.trim();
   final userName = detail.userName.trim();
   final avatar = detail.userAvatar.trim();
@@ -998,7 +1002,6 @@ class FollowUserService extends BasePageController<FollowUser> {
       for (final item in allowedTargets.where(
         (item) => item.siteId == Constant.kKuaishou,
       )) {
-        item.liveStatus.value = 0;
         item.liveCheckState.value = FollowLiveCheckState.refreshing;
       }
       final orderedAllowedKeys = allowedTargets.map(_refreshTargetKey).toList();
@@ -1132,8 +1135,8 @@ class FollowUserService extends BasePageController<FollowUser> {
             for (final key in pendingKeys) {
               final pendingItem = targetByKey[key];
               if (pendingItem?.siteId == Constant.kKuaishou) {
-                pendingItem!.liveStatus.value = 0;
-                pendingItem.liveCheckState.value = FollowLiveCheckState.limited;
+                pendingItem!.liveCheckState.value =
+                    FollowLiveCheckState.limited;
               }
             }
             deferredCount =
@@ -1296,9 +1299,6 @@ class FollowUserService extends BasePageController<FollowUser> {
   }) async {
     String? attemptedKuaishouSession;
     item.liveCheckState.value = FollowLiveCheckState.refreshing;
-    if (item.siteId == Constant.kKuaishou) {
-      item.liveStatus.value = 0;
-    }
     try {
       if (item.siteId == Constant.kDouyin && douyinLimiter != null) {
         await douyinLimiter.beforeRequest(workerIndex);
@@ -1308,29 +1308,46 @@ class FollowUserService extends BasePageController<FollowUser> {
         attemptedKuaishouSession =
             (site.liveSite as KuaishouSite).activeAccountSessionKey;
       }
-      final liveState = item.siteId == Constant.kKuaishou
-          ? await KuaishouRequestTrace.run(
-              KuaishouRequestSource.followStatus,
-              () => site.liveSite.getLiveStatusState(roomId: item.roomId),
-              scopeId: 'kuaishou:follow-refresh',
-              forceNetwork: true,
-            )
-          : await site.liveSite.getLiveStatusState(roomId: item.roomId);
-      final nextStatus = followStatusForLiveState(liveState);
-      if (nextStatus == null) {
-        item.liveStatus.value = 0;
-        item.liveCheckState.value = FollowLiveCheckState.unknown;
-        return const _FollowRefreshItemResult(
-          _FollowRefreshItemOutcome.deferred,
+      final provider = site.liveSite;
+      LiveRoomDetail? preview;
+      final LiveStatusState liveState;
+      if (provider is KuaishouSite) {
+        preview = await KuaishouRequestTrace.run(
+          KuaishouRequestSource.followStatus,
+          () => provider.getFollowRoomDetail(roomId: item.roomId),
+          scopeId: 'kuaishou:follow-refresh',
         );
+        liveState = preview?.resolvedLiveStatus ?? LiveStatusState.unknown;
+      } else {
+        liveState = await provider.getLiveStatusState(roomId: item.roomId);
       }
       if (generation != null && generation != _updateGeneration) {
+        return const _FollowRefreshItemResult(
+            _FollowRefreshItemOutcome.deferred);
+      }
+      final nextStatus = followStatusForLiveState(liveState);
+      if (nextStatus == null) {
+        if (item.siteId != Constant.kKuaishou) item.liveStatus.value = 0;
+        item.liveCheckState.value =
+            provider is KuaishouSite && provider.coordinator.inCooldown
+                ? FollowLiveCheckState.limited
+                : FollowLiveCheckState.unknown;
         return const _FollowRefreshItemResult(
           _FollowRefreshItemOutcome.deferred,
         );
       }
       if (item.siteId == Constant.kDouyin && douyinLimiter != null) {
         douyinLimiter.onSuccess();
+      }
+      if (preview != null && nextStatus == 2) {
+        applyFollowPreviewDetail(item, preview);
+        // 公开页缺少标题或封面时，允许可见卡片继续按需补齐。
+        if (preview.title.isEmpty ||
+            preview.cover.isEmpty ||
+            item.userName.trim().isEmpty ||
+            item.face.trim().isEmpty) {
+          item.previewUpdatedAt = null;
+        }
       }
       item.liveStatus.value = nextStatus;
       item.liveCheckState.value = FollowLiveCheckState.fresh;
@@ -1370,7 +1387,6 @@ class FollowUserService extends BasePageController<FollowUser> {
             );
           }
         }
-        item.liveStatus.value = 0;
         item.liveCheckState.value = FollowLiveCheckState.limited;
         return _FollowRefreshItemResult(
           _FollowRefreshItemOutcome.deferred,
@@ -1391,7 +1407,7 @@ class FollowUserService extends BasePageController<FollowUser> {
           pauseRemaining: true,
         );
       }
-      item.liveStatus.value = 0;
+      if (item.siteId != Constant.kKuaishou) item.liveStatus.value = 0;
       item.liveCheckState.value = FollowLiveCheckState.unknown;
       return _FollowRefreshItemResult(
         _FollowRefreshItemOutcome.failed,
@@ -1432,6 +1448,18 @@ class FollowUserService extends BasePageController<FollowUser> {
     applyFollowPreviewDetail(item, resolvedDetail);
     item.liveStatus.value = resolvedDetail.status ? 2 : 1;
     await DBService.instance.addFollow(item);
+  }
+
+  Future<void> syncKuaishouFollow(LiveRoomDetail detail) async {
+    if (detail.resolvedLiveStatus != LiveStatusState.live) return;
+    final item = DBService.instance.followBox
+        .get('${Constant.kKuaishou}_${detail.roomId}');
+    if (item == null) return;
+    applyFollowPreviewDetail(item, detail);
+    item.liveStatus.value = 2;
+    item.liveCheckState.value = FollowLiveCheckState.fresh;
+    await DBService.instance.addFollow(item);
+    sortList();
   }
 
   List<FollowUser> _buildPreviewTargets(
@@ -1521,14 +1549,22 @@ class FollowUserService extends BasePageController<FollowUser> {
         try {
           final site = Sites.allSites[item.siteId]!;
           // 快手详情补齐与状态刷新共用同一 scope，便于页面退出时统一取消。
+          final provider = site.liveSite;
           final detail = item.siteId == Constant.kKuaishou
               ? await KuaishouRequestTrace.run(
                   KuaishouRequestSource.followStatus,
-                  () => site.liveSite.getRoomDetail(roomId: item.roomId),
+                  () => provider is KuaishouSite
+                      ? provider.getFollowRoomDetail(
+                          roomId: item.roomId, supplement: true)
+                      : provider.getRoomDetail(roomId: item.roomId),
                   scopeId: 'kuaishou:follow-refresh',
-                  forceNetwork: true,
                 )
               : await site.liveSite.getRoomDetail(roomId: item.roomId);
+          if (detail == null ||
+              (provider is KuaishouSite &&
+                  detail.resolvedLiveStatus != LiveStatusState.live)) {
+            throw CoreError('快手未返回有效直播预览');
+          }
           if (generation != _updateGeneration) {
             return;
           }

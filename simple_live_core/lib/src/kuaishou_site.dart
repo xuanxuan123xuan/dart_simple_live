@@ -246,8 +246,9 @@ class KuaishouSite extends LiveSite
   final CookieJar Function() _cookieJarFactory;
   final KuaishouCategorySnapshotStore? _categorySnapshotStore;
   final DateTime Function() _now;
-  final Map<String, _KuaishouAnonymousRoomSnapshot> _anonymousRoomSnapshots =
-      {};
+  // 目录与进房只共享展示字段，播放地址和弹幕凭证不进入关注缓存。
+  final _followPreviews = <String, _KuaishouRoomSnapshot>{};
+  final Map<String, _KuaishouRoomSnapshot> _anonymousRoomSnapshots = {};
   final StreamController<List<LiveCategory>> _categoryUpdates =
       StreamController<List<LiveCategory>>.broadcast();
   Future<List<LiveCategory>>? _categoryRefreshInFlight;
@@ -567,26 +568,25 @@ class KuaishouSite extends LiveSite
     return fallback.trim();
   }
 
-  static String resolveRoomTitle(Map room) {
+  static String resolveRoomTitle(Map room) => _roomTitle(room).title;
+
+  static ({String title, bool fallback}) _roomTitle(Map room) {
     final liveStream =
         room["liveStream"] is Map ? room["liveStream"] as Map : const {};
-    final gameInfo =
-        room["gameInfo"] is Map ? room["gameInfo"] as Map : const {};
-    final author = room["author"] is Map ? room["author"] as Map : const {};
-    for (final value in [
+    final title = _firstNonEmpty([
       room["caption"],
       room["title"],
       liveStream["caption"],
       liveStream["title"],
-      gameInfo["name"],
-      author["name"],
-    ]) {
-      final title = value?.toString().trim() ?? '';
-      if (title.isNotEmpty) {
-        return title;
-      }
-    }
-    return '';
+    ]);
+    if (title.isNotEmpty) return (title: title, fallback: false);
+    final gameInfo =
+        room["gameInfo"] is Map ? room["gameInfo"] as Map : const {};
+    final author = room["author"] is Map ? room["author"] as Map : const {};
+    return (
+      title: _firstNonEmpty([gameInfo["name"], author["name"]]),
+      fallback: true
+    );
   }
 
   static LiveStatusState resolveLiveState(Map room) {
@@ -739,14 +739,12 @@ class KuaishouSite extends LiveSite
     return urls;
   }
 
-  void _rememberAnonymousRoomSnapshot(
+  void _rememberCatalogRoom(
     Map room, {
     required bool fromAnonymousResponse,
   }) {
-    if (!fromAnonymousResponse) return;
     final liveStream = _resolveLiveStream(room);
     final playUrls = liveStream["playUrls"] ?? room["playUrls"];
-    if (extractPlayableUrls(playUrls).isEmpty) return;
 
     final author = room["author"] is Map ? room["author"] as Map : const {};
     final roomId = _firstNonEmpty([
@@ -766,9 +764,11 @@ class KuaishouSite extends LiveSite
       cover = '$cover.jpg';
     }
     final liveState = resolveLiveState(room);
+    final title = _roomTitle(room);
     final detail = LiveRoomDetail(
       roomId: roomId,
-      title: resolveRoomTitle(room),
+      title: title.title,
+      titleIsFallback: title.fallback,
       cover: cover,
       userName:
           author["name"]?.toString() ?? room["userName"]?.toString() ?? '',
@@ -790,7 +790,10 @@ class KuaishouSite extends LiveSite
       categoryId: gameInfo["id"]?.toString(),
       categoryName: gameInfo["name"]?.toString(),
     );
-    _storeAnonymousRoomSnapshot(roomId, detail);
+    _rememberFollowPreview(detail);
+    if (fromAnonymousResponse && extractPlayableUrls(playUrls).isNotEmpty) {
+      _storeAnonymousRoomSnapshot(roomId, detail);
+    }
   }
 
   /// 按现有 TTL / 容量 / 去重规则写入一条游客房间快照。
@@ -807,7 +810,7 @@ class KuaishouSite extends LiveSite
       );
       _anonymousRoomSnapshots.remove(oldest.key);
     }
-    _anonymousRoomSnapshots[roomId] = _KuaishouAnonymousRoomSnapshot(
+    _anonymousRoomSnapshots[roomId] = _KuaishouRoomSnapshot(
       detail,
       now.add(_anonymousRoomSnapshotTtl),
     );
@@ -832,6 +835,7 @@ class KuaishouSite extends LiveSite
     return LiveRoomDetail(
       roomId: detail.roomId,
       title: detail.title,
+      titleIsFallback: detail.titleIsFallback,
       cover: detail.cover,
       userName: detail.userName,
       userAvatar: detail.userAvatar,
@@ -1154,7 +1158,7 @@ class KuaishouSite extends LiveSite
     var items = <LiveRoomItem>[];
     for (var item in list) {
       if (item is! Map) continue;
-      _rememberAnonymousRoomSnapshot(
+      _rememberCatalogRoom(
         item,
         fromAnonymousResponse: publicResponse.isAnonymous,
       );
@@ -1209,7 +1213,7 @@ class KuaishouSite extends LiveSite
         if (sitem is! Map) continue;
         for (var titem in sitem["liveInfo"] ?? []) {
           if (titem is! Map) continue;
-          _rememberAnonymousRoomSnapshot(
+          _rememberCatalogRoom(
             titem,
             fromAnonymousResponse: publicResponse.isAnonymous,
           );
@@ -1321,7 +1325,7 @@ class KuaishouSite extends LiveSite
       if (item is! Map) {
         throw _invalidSearchResponse('直播间');
       }
-      _rememberAnonymousRoomSnapshot(
+      _rememberCatalogRoom(
         item,
         fromAnonymousResponse: publicResponse.isAnonymous,
       );
@@ -1359,7 +1363,7 @@ class KuaishouSite extends LiveSite
       if (item is! Map) {
         throw _invalidSearchResponse('概览直播间');
       }
-      _rememberAnonymousRoomSnapshot(
+      _rememberCatalogRoom(
         item,
         fromAnonymousResponse: overview.isAnonymous,
       );
@@ -1708,7 +1712,15 @@ class KuaishouSite extends LiveSite
 
   @override
   Future<LiveRoomDetail> getRoomDetail({required String roomId}) {
-    return _getRoomDetailWithinBudget(roomId).onError<KuaishouCooldownError>(
+    final source = KuaishouRequestTrace.current;
+    return _getRoomDetailWithinBudget(roomId).then((detail) {
+      if (detail.roomId == roomId &&
+          (source == KuaishouRequestSource.userEnter ||
+              source == KuaishouRequestSource.multiRoom)) {
+        _rememberFollowPreview(detail);
+      }
+      return detail;
+    }).onError<KuaishouCooldownError>(
       (error, stack) {
         if (coordinator.inCooldown) throw _publicRateLimitError();
         Error.throwWithStackTrace(error, stack);
@@ -2088,6 +2100,7 @@ class KuaishouSite extends LiveSite
     return LiveRoomDetail(
       roomId: detail.roomId,
       title: detail.title,
+      titleIsFallback: detail.titleIsFallback,
       cover: detail.cover,
       userName: detail.userName,
       userAvatar: detail.userAvatar,
@@ -2891,9 +2904,11 @@ class KuaishouSite extends LiveSite
         danmakuArgs = resolvedArgs;
       }
 
+      final title = _roomTitle(selected);
       return LiveRoomDetail(
         roomId: resolvedRoomId,
-        title: resolveRoomTitle(selected),
+        title: title.title,
+        titleIsFallback: title.fallback,
         cover: cover,
         userName: author["name"]?.toString() ?? '',
         userAvatar: author["avatar"]?.toString() ?? '',
@@ -3076,6 +3091,136 @@ class KuaishouSite extends LiveSite
     return getAnonymousLiveStatusState(roomId: roomId);
   }
 
+  static String followTitle(LiveRoomDetail detail) =>
+      detail.titleIsFallback ? '' : detail.title.trim();
+
+  static LiveRoomDetail _previewOf(LiveRoomDetail room,
+      [LiveRoomDetail? extra]) {
+    return LiveRoomDetail(
+      roomId: room.roomId,
+      title: _firstNonEmpty(
+          [followTitle(room), if (extra != null) followTitle(extra)]),
+      cover: _firstNonEmpty([room.cover, extra?.cover]),
+      userName: _firstNonEmpty([room.userName, extra?.userName]),
+      userAvatar: _firstNonEmpty([room.userAvatar, extra?.userAvatar]),
+      online: room.online,
+      status: room.status,
+      liveStatusState: room.resolvedLiveStatus,
+      url: room.url,
+      showTime: room.showTime,
+    );
+  }
+
+  void _rememberFollowPreview(LiveRoomDetail detail) {
+    final now = _now();
+    _followPreviews.removeWhere((_, entry) => !entry.expiresAt.isAfter(now));
+    final previous = _followPreviews.remove(detail.roomId);
+    if (detail.resolvedLiveStatus == LiveStatusState.offline) return;
+    if (_followPreviews.length >= _anonymousRoomSnapshotCapacity) {
+      _followPreviews.remove(_followPreviews.keys.first);
+    }
+    _followPreviews[detail.roomId] = _KuaishouRoomSnapshot(
+      _previewOf(detail, previous?.detail),
+      now.add(_anonymousRoomSnapshotTtl),
+    );
+  }
+
+  /// 关注状态和可见卡片共享公开页。仅对已确认开播且缺字段的卡片
+  /// 用当前登录账号补一次，补齐失败不能改变公开状态。
+  Future<LiveRoomDetail?> getFollowRoomDetail({
+    required String roomId,
+    bool supplement = false,
+  }) async {
+    final snapshot = _followPreviews[roomId];
+    final recent = snapshot != null && snapshot.expiresAt.isAfter(_now())
+        ? snapshot.detail
+        : null;
+    final LiveRoomDetail preview;
+    if (recent != null &&
+        recent.resolvedLiveStatus == LiveStatusState.live &&
+        !KuaishouRequestTrace.forceNetwork) {
+      preview = recent;
+    } else {
+      if (coordinator.inCooldown) return null;
+      final public = await coordinator.coalesce<LiveRoomDetail?>(
+        key: 'follow_public:$roomId',
+        bypassCache: KuaishouRequestTrace.forceNetwork,
+        // 成功结果由 anonymous_public_detail 缓存，短暂记住失败避免立即重试。
+        cacheTtlForValue: (value) => value == null
+            ? anonymousStatusCacheTtl(LiveStatusState.unknown)
+            : null,
+        task: () async {
+          try {
+            final detail = await _getAnonymousRoomDetail(
+              roomId,
+              source: KuaishouRequestSource.followStatus,
+            );
+            return detail.roomId == roomId ? detail : null;
+          } on _KuaishouChallengePageException catch (error) {
+            throw KuaishouVerificationRequiredError(
+                roomId: roomId, cause: error);
+          } on KuaishouRequestCanceledError {
+            rethrow;
+          } catch (_) {
+            return null;
+          }
+        },
+      );
+      if (public == null) return null;
+      if (public.resolvedLiveStatus != LiveStatusState.live) {
+        if (public.resolvedLiveStatus == LiveStatusState.offline) {
+          _followPreviews.remove(roomId);
+        }
+        return _previewOf(public);
+      }
+      preview = _previewOf(public, recent);
+    }
+    if (!supplement ||
+        _anonymousMode ||
+        coordinator.inCooldown ||
+        (preview.title.isNotEmpty &&
+            preview.cover.isNotEmpty &&
+            preview.userName.isNotEmpty &&
+            preview.userAvatar.isNotEmpty)) {
+      return preview;
+    }
+    final transport = _activeTransport;
+    if (transport.hardBlocked || transport.customCookie.isEmpty) return preview;
+    final epoch = transport.epoch;
+    final extra = await coordinator.coalesce<LiveRoomDetail?>(
+      key: '${transport.cacheNamespace}:follow_extra:$roomId',
+      cacheTtl: _anonymousRoomSnapshotTtl,
+      task: () async {
+        try {
+          final detail = await _loadRoomDetail(
+            url: KuaishouLiveLink.publicRoomUrl(roomId),
+            roomId: roomId,
+            headers: _headersWithCookieFor(transport),
+            transport: transport,
+            sessionEpoch: epoch,
+          );
+          return detail != null &&
+                  detail.roomId == roomId &&
+                  detail.resolvedLiveStatus == LiveStatusState.live
+              ? _previewOf(detail)
+              : null;
+        } on KuaishouRequestCanceledError {
+          rethrow;
+        } catch (_) {
+          // _loadRoomDetail 已处理账号健康与冷却，不再尝试其他账号。
+          return null;
+        }
+      },
+    );
+    if (extra == null ||
+        _anonymousMode ||
+        epoch != transport.epoch ||
+        !identical(transport, _activeTransport)) {
+      return preview;
+    }
+    return _previewOf(preview, extra);
+  }
+
   /// Follow-list status is always read from the anonymous public page. A
   /// Cookie is reserved for danmaku credentials and must not turn a transient
   /// authenticated room-page failure into a false offline state.
@@ -3153,6 +3298,7 @@ class KuaishouSite extends LiveSite
         final response = await coordinator.schedule<Response<String>>(
           priority: _priorityForSource(source),
           key: 'http:anonymous_public_detail:$roomId',
+          scopeId: KuaishouRequestTrace.scopeId,
           logLabel: _maskRoomId(roomId),
           task: () async {
             // 在队列释放前识别限流，避免先放行下一间房或误判恢复成功。
@@ -3800,8 +3946,8 @@ class _KuaishouPublicJsonResponse {
   final bool isAnonymous;
 }
 
-class _KuaishouAnonymousRoomSnapshot {
-  const _KuaishouAnonymousRoomSnapshot(this.detail, this.expiresAt);
+class _KuaishouRoomSnapshot {
+  const _KuaishouRoomSnapshot(this.detail, this.expiresAt);
 
   final LiveRoomDetail detail;
   final DateTime expiresAt;

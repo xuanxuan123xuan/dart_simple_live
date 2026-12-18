@@ -111,10 +111,12 @@ bool isFollowPreviewMetadataStale(
   FollowUser item, {
   DateTime? now,
 }) {
-  if (item.roomTitle.trim().isEmpty ||
-      item.roomCover.trim().isEmpty ||
-      item.userName.trim().isEmpty ||
-      item.face.trim().isEmpty) {
+  // 缺字段的快手卡片补齐后也要等待缓存过期，避免重绘反复触发补齐。
+  if (item.siteId != Constant.kKuaishou &&
+      (item.roomTitle.trim().isEmpty ||
+          item.roomCover.trim().isEmpty ||
+          item.userName.trim().isEmpty ||
+          item.face.trim().isEmpty)) {
     return true;
   }
   final updatedAt = item.previewUpdatedAt;
@@ -133,7 +135,9 @@ bool applyFollowPreviewDetail(
   LiveRoomDetail detail, {
   DateTime? updatedAt,
 }) {
-  final title = detail.title.trim();
+  final title = item.siteId == Constant.kKuaishou
+      ? KuaishouSite.followTitle(detail)
+      : detail.title.trim();
   final cover = detail.cover.trim();
   final userName = detail.userName.trim();
   final avatar = detail.userAvatar.trim();
@@ -727,29 +731,46 @@ class FollowService extends GetxService {
       }
       // Status is the latency-sensitive path. Metadata is refreshed in a
       // separate bounded stage after every visible status has been updated.
-      final liveState = item.siteId == Constant.kKuaishou
-          ? await KuaishouRequestTrace.run(
-              KuaishouRequestSource.followStatus,
-              () => (site.liveSite as KuaishouSite)
-                  .getFollowLiveStatusState(roomId: item.roomId),
-              scopeId: 'kuaishou:follow-refresh',
-              forceNetwork: true,
-            )
-          : await site.liveSite.getLiveStatusState(roomId: item.roomId);
+      final provider = site.liveSite;
+      LiveRoomDetail? preview;
+      final LiveStatusState liveState;
+      if (provider is KuaishouSite) {
+        preview = await KuaishouRequestTrace.run(
+          KuaishouRequestSource.followStatus,
+          () => provider.getFollowRoomDetail(roomId: item.roomId),
+          scopeId: 'kuaishou:follow-refresh',
+        );
+        liveState = preview?.resolvedLiveStatus ?? LiveStatusState.unknown;
+      } else {
+        liveState = await provider.getLiveStatusState(roomId: item.roomId);
+      }
+      if (generation != null && generation != _updateGeneration) {
+        return const _FollowRefreshItemResult(
+            _FollowRefreshItemOutcome.deferred);
+      }
       final nextStatus = followStatusForLiveState(liveState);
       if (nextStatus == null) {
-        item.liveCheckState.value = FollowLiveCheckState.unknown;
+        item.liveCheckState.value =
+            provider is KuaishouSite && provider.coordinator.inCooldown
+                ? FollowLiveCheckState.limited
+                : FollowLiveCheckState.unknown;
         return const _FollowRefreshItemResult(
           _FollowRefreshItemOutcome.deferred,
         );
       }
       final isLiving = nextStatus == 2;
-      if (generation != null && generation != _updateGeneration) {
-        return const _FollowRefreshItemResult(
-            _FollowRefreshItemOutcome.deferred);
-      }
       if (item.siteId == Constant.kDouyin && douyinLimiter != null) {
         douyinLimiter.onSuccess();
+      }
+      if (preview != null && nextStatus == 2) {
+        applyFollowPreviewDetail(item, preview);
+        // 公开页缺少标题或封面时，允许可见卡片继续按需补齐。
+        if (preview.title.isEmpty ||
+            preview.cover.isEmpty ||
+            item.userName.trim().isEmpty ||
+            item.face.trim().isEmpty) {
+          item.previewUpdatedAt = null;
+        }
       }
       item.liveStatus.value = nextStatus;
       item.liveCheckState.value = FollowLiveCheckState.fresh;
@@ -766,6 +787,9 @@ class FollowService extends GetxService {
         unawaited(LiveNotificationService.showLiveStart(item));
       }
       _liveNotifyReadyIds.add(item.id);
+      if (preview != null && isLiving) {
+        await DBService.instance.addFollow(item);
+      }
       return const _FollowRefreshItemResult(_FollowRefreshItemOutcome.success);
     } catch (e) {
       if (generation != null && generation != _updateGeneration) {
@@ -1177,6 +1201,13 @@ class FollowService extends GetxService {
       return;
     }
 
+    if (siteId == Constant.kKuaishou) {
+      if (detail.resolvedLiveStatus == LiveStatusState.unknown ||
+          (requestedRoomId != null && requestedRoomId != detail.roomId)) {
+        return;
+      }
+      if (detail.status) applyFollowPreviewDetail(item, detail);
+    }
     item.liveStatus.value = detail.status ? 2 : 1;
     item.liveCheckState.value = FollowLiveCheckState.fresh;
     if (!detail.status) {
@@ -1541,12 +1572,15 @@ class FollowService extends GetxService {
                   hostId: item.xiaohongshuHostId,
                 )
               : null;
+          final provider = site.liveSite;
           final detail = item.siteId == Constant.kKuaishou
               ? await KuaishouRequestTrace.run(
                   KuaishouRequestSource.followStatus,
-                  () => site.liveSite.getRoomDetail(roomId: item.roomId),
+                  () => provider is KuaishouSite
+                      ? provider.getFollowRoomDetail(
+                          roomId: item.roomId, supplement: true)
+                      : provider.getRoomDetail(roomId: item.roomId),
                   scopeId: 'kuaishou:follow-refresh',
-                  forceNetwork: true,
                 )
               : item.siteId == Constant.kXiaohongshu
                   ? await (site.liveSite as XiaohongshuSite).getRoomDetail(
@@ -1554,6 +1588,11 @@ class FollowService extends GetxService {
                       hostId: item.xiaohongshuHostId,
                     )
                   : await site.liveSite.getRoomDetail(roomId: requestedRoomId);
+          if (detail == null ||
+              (provider is KuaishouSite &&
+                  detail.resolvedLiveStatus != LiveStatusState.live)) {
+            throw CoreError('快手未返回有效直播预览');
+          }
           if (generation != _updateGeneration) {
             return;
           }

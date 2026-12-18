@@ -914,6 +914,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       if (!_isCurrentLoad(roomGeneration, loadGeneration)) return;
 
       detail.value = loadedDetail;
+      if (requestSite.id == Constant.kKuaishou &&
+          requestRoomId == loadedDetail.roomId &&
+          Get.isRegistered<FollowUserService>()) {
+        unawaited(FollowUserService.instance.syncKuaishouFollow(loadedDetail));
+      }
       _applyCanonicalRoomIdentity(
         requestSite: requestSite,
         requestedRoomId: requestRoomId,
@@ -1750,6 +1755,10 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         roomId: roomId,
         siteId: site.id,
         userName: detail.value?.userName ?? "",
+        roomTitle: site.id == Constant.kKuaishou
+            ? KuaishouSite.followTitle(detail.value!)
+            : '',
+        roomCover: site.id == Constant.kKuaishou ? detail.value!.cover : '',
         face: detail.value?.userAvatar ?? "",
         addTime: DateTime.now(),
       ),

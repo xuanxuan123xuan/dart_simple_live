@@ -102,8 +102,8 @@ LiveRoomDetail _liveDetail(String roomId) => LiveRoomDetail(
 /// Swap [Sites.allSites] entries for recording stubs and return a restore
 /// closure. Sites.allSites is a mutable static map shared per isolate, so the
 /// originals must be restored after each test.
-void Function() useRecordingSites({
-  required _RecordingLiveSite kuaishou,
+void Function() _useRecordingSites({
+  required LiveSite kuaishou,
   _RecordingLiveSite? bilibili,
 }) {
   final originalKuaishou = Sites.allSites[Constant.kKuaishou];
@@ -143,7 +143,7 @@ void main() {
       Constant.kKuaishou,
       detail: _liveDetail('ks_room'),
     );
-    final restore = useRecordingSites(kuaishou: kuaishouSite);
+    final restore = _useRecordingSites(kuaishou: kuaishouSite);
 
     final item = _staleLiveItem(siteId: Constant.kKuaishou, roomId: 'ks_room');
     final service = FollowService();
@@ -154,7 +154,7 @@ void main() {
     final record = kuaishouSite.records.single;
     expect(record.source, KuaishouRequestSource.followStatus);
     expect(record.scopeId, 'kuaishou:follow-refresh');
-    expect(record.forceNetwork, isTrue);
+    expect(record.forceNetwork, isFalse);
 
     // Sanity: the detail was applied to the preview.
     expect(item.roomTitle, '新标题ks_room');
@@ -169,7 +169,7 @@ void main() {
       Constant.kBiliBili,
       detail: _liveDetail('bili_room'),
     );
-    final restore = useRecordingSites(
+    final restore = _useRecordingSites(
       kuaishou: kuaishouSite,
       bilibili: bilibiliSite,
     );
@@ -198,7 +198,7 @@ void main() {
     final ksRecord = kuaishouSite.records.single;
     expect(ksRecord.source, KuaishouRequestSource.followStatus);
     expect(ksRecord.scopeId, 'kuaishou:follow-refresh');
-    expect(ksRecord.forceNetwork, isTrue);
+    expect(ksRecord.forceNetwork, isFalse);
 
     // Both items got their metadata refreshed.
     expect(bilibiliItem.roomTitle, '新标题bili_room');
@@ -218,7 +218,7 @@ void main() {
             )
           : null,
     );
-    final restore = useRecordingSites(kuaishou: kuaishouSite);
+    final restore = _useRecordingSites(kuaishou: kuaishouSite);
 
     final failingItem = _staleLiveItem(
       siteId: Constant.kKuaishou,
@@ -238,7 +238,7 @@ void main() {
     for (final record in kuaishouSite.records) {
       expect(record.source, KuaishouRequestSource.followStatus);
       expect(record.scopeId, 'kuaishou:follow-refresh');
-      expect(record.forceNetwork, isTrue);
+      expect(record.forceNetwork, isFalse);
     }
 
     // The failing item keeps its previous preview; nothing was clobbered.
