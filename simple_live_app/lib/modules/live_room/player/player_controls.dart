@@ -15,6 +15,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
+import 'package:simple_live_app/modules/live_room/player/player_control_interaction.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
@@ -329,8 +330,6 @@ Widget buildPlayerGestureLayer(
   return Positioned.fill(
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: controller.onTap,
-      onDoubleTapDown: controller.onDoubleTap,
       onPanStart: !useDesktopPan
           ? null
           : (details) {
@@ -398,7 +397,13 @@ Widget buildPlayerGestureLayer(
       onVerticalDragUpdate:
           useDesktopPan ? null : controller.onVerticalDragUpdate,
       onVerticalDragEnd: useDesktopPan ? null : controller.onVerticalDragEnd,
-      child: const SizedBox.expand(),
+      child: Obx(() => PlayerTapSurface(
+            controlsVisible: () => controller.showControlsState.value,
+            onTap: controller.onTap,
+            onDoubleTap: controller.lockControlsState.value
+                ? null
+                : controller.onDoubleTap,
+          )),
     ),
   );
 }
@@ -427,6 +432,24 @@ bool _canUseDesktopVolumeDrag(
   return inRightZone && inMiddleZone;
 }
 
+Widget _controlBar({
+  required bool visible,
+  required Widget child,
+  bool top = false,
+}) {
+  return Positioned(
+    left: 0,
+    right: 0,
+    top: top ? 0 : null,
+    bottom: top ? null : 0,
+    child: PlayerControlTransition(
+      visible: visible,
+      hiddenOffset: Offset(0, top ? -6 : 6),
+      child: child,
+    ),
+  );
+}
+
 Widget _buildFullTopBar(
   LiveRoomController controller, {
   required EdgeInsets padding,
@@ -439,11 +462,9 @@ Widget _buildFullTopBar(
     final userName = detail?.userName ?? "";
     final displayTitle = userName.isEmpty ? title : "$title - $userName";
 
-    return AnimatedPositioned(
-      left: 0,
-      right: 0,
-      top: visible ? 0 : -(48 + padding.top),
-      duration: const Duration(milliseconds: 200),
+    return _controlBar(
+      top: true,
+      visible: visible,
       // 拦截点击冒泡：避免点按钮时同一次 tap 冒泡到 gesture layer 的
       // onTap(controller.onTap) 触发控件显隐/rebuild，导致刚打开的弹窗被 pop。
       child: GestureDetector(
@@ -538,11 +559,8 @@ Widget _buildFullBottomBar(
         !controller.lockControlsState.value;
     final showDanmaku = controller.showDanmakuState.value;
 
-    return AnimatedPositioned(
-      left: 0,
-      right: 0,
-      bottom: visible ? 0 : -(80 + padding.bottom),
-      duration: const Duration(milliseconds: 200),
+    return _controlBar(
+      visible: visible,
       // 拦截点击冒泡，避免按钮 tap 触发 gesture layer 的 onTap 导致弹窗被 pop。
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -711,11 +729,8 @@ Widget _buildNormalBottomBar(
 }) {
   return Obx(() {
     final showDanmaku = controller.showDanmakuState.value;
-    return AnimatedPositioned(
-      left: 0,
-      right: 0,
-      bottom: controller.showControlsState.value ? 0 : -48,
-      duration: const Duration(milliseconds: 200),
+    return _controlBar(
+      visible: controller.showControlsState.value,
       child: ColoredBox(
         color: Colors.transparent,
         child: Row(
@@ -841,14 +856,16 @@ Widget _buildSideLockButton(
     final visible = controller.lockControlsState.value
         ? controller.showLockEdgeState.value
         : controller.showControlsState.value;
-    final offset = -(64 + (alignLeft ? padding.left : padding.right));
-    return AnimatedPositioned(
+    return Positioned(
       top: 0,
       bottom: 0,
-      left: alignLeft ? (visible ? padding.left + 32 : offset) : null,
-      right: alignLeft ? null : (visible ? padding.right + 32 : offset),
-      duration: const Duration(milliseconds: 200),
-      child: buildLockButton(controller),
+      left: alignLeft ? padding.left + 32 : null,
+      right: alignLeft ? null : padding.right + 32,
+      child: PlayerControlTransition(
+        visible: visible,
+        hiddenOffset: Offset(alignLeft ? -6 : 6, 0),
+        child: buildLockButton(controller),
+      ),
     );
   });
 }
