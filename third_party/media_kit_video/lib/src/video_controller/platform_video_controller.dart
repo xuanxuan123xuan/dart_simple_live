@@ -131,6 +131,10 @@ class VideoControllerConfiguration {
   /// * [vo] != gpu : `false`
   final bool? androidAttachSurfaceAfterVideoParameters;
 
+  /// Optional per-load selection of vo and hwdec for a reused Android player.
+  /// Read at on_load, after the previous stream has released its output.
+  final VideoControllerConfiguration Function()? androidOutputForLoad;
+
   /// Receives concise video-controller lifecycle diagnostics when configured.
   ///
   /// Exceptions thrown by the callback are ignored so diagnostics cannot
@@ -146,6 +150,7 @@ class VideoControllerConfiguration {
     this.scale = 1.0,
     this.enableHardwareAcceleration = true,
     this.androidAttachSurfaceAfterVideoParameters,
+    this.androidOutputForLoad,
     this.onDiagnostic,
   });
 
@@ -158,6 +163,7 @@ class VideoControllerConfiguration {
     int? height,
     bool? enableHardwareAcceleration,
     bool? androidAttachSurfaceAfterVideoParameters,
+    VideoControllerConfiguration Function()? androidOutputForLoad,
     VideoControllerDiagnosticCallback? onDiagnostic,
   }) =>
       VideoControllerConfiguration(
@@ -171,6 +177,7 @@ class VideoControllerConfiguration {
         androidAttachSurfaceAfterVideoParameters:
             androidAttachSurfaceAfterVideoParameters ??
                 this.androidAttachSurfaceAfterVideoParameters,
+        androidOutputForLoad: androidOutputForLoad ?? this.androidOutputForLoad,
         onDiagnostic: onDiagnostic ?? this.onDiagnostic,
       );
 }

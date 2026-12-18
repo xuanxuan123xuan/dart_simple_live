@@ -56,7 +56,10 @@ class AndroidVideoController extends PlatformVideoController {
     // This setup is important to take away control of android.view.Surface from libmpv, when the currently playing gets switched.
     // Not doing so will cause MediaCodec usage inside libavcodec to incorrectly fail with error (because this android.view.Surface would be used twice):
     // "native_window_api_connect returned an error: Invalid argument (-22)" & next less-efficient hwdec will be used redundantly.
+    final output = configuration.androidOutputForLoad?.call();
     return _surfaceBinding.onLoad(
+      outputDriver: output?.vo,
+      hardwareDecoder: output?.hwdec,
       isRectValid: () =>
           (rect.value?.width ?? 0.0) > 1.0 && (rect.value?.height ?? 0.0) > 1.0,
     );
@@ -192,8 +195,8 @@ class AndroidVideoController extends PlatformVideoController {
 
     safeFields.addAll({
       'handle': _handle,
-      'vo': _safeConfigurationValue(configuration.vo),
-      'hwdec': _safeConfigurationValue(configuration.hwdec),
+      'vo': _safeConfigurationValue(_surfaceBinding.vo),
+      'hwdec': _safeConfigurationValue(_surfaceBinding.hwdec ?? configuration.hwdec),
       'stage': _safeConfigurationValue(stage),
     });
 

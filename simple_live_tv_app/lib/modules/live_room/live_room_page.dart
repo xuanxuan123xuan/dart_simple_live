@@ -188,21 +188,15 @@ class _LiveRoomPageState extends State<LiveRoomPage> {
     }
     return Stack(
       children: [
-        Obx(() {
-          // 渲染降级会重建 videoController，需重建 Video 组件才能生效。
-          controller.playerRenderGeneration.value;
-          return Video(
-            key: controller.globalPlayerKey,
-            controller: controller.videoController,
-            pauseUponEnteringBackgroundMode: false,
-            resumeUponEnteringForegroundMode: false,
-            controls: (state) {
-              return playerControls(state, controller);
-            },
-            aspectRatio: aspectRatio,
-            fit: boxFit,
-          );
-        }),
+        Video(
+          key: controller.globalPlayerKey,
+          controller: controller.videoController,
+          pauseUponEnteringBackgroundMode: false,
+          resumeUponEnteringForegroundMode: false,
+          controls: (state) => playerControls(state, controller),
+          aspectRatio: aspectRatio,
+          fit: boxFit,
+        ),
         Obx(
           () => Visibility(
             visible:

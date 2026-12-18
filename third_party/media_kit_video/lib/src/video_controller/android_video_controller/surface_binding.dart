@@ -17,17 +17,23 @@ class AndroidSurfaceBinding {
   AndroidSurfaceBinding({
     Lock? lock,
     required AndroidSurfacePropertyWriter writeProperty,
-    required this.vo,
-    required this.compatibilityMode,
+    required String vo,
+    required bool compatibilityMode,
     this.onDiagnostic,
-  })  : lock = lock ?? Lock(),
+  })  : _vo = vo,
+        _compatibilityMode = compatibilityMode,
+        lock = lock ?? Lock(),
         _writeProperty = writeProperty;
 
   final Lock lock;
   final AndroidSurfacePropertyWriter _writeProperty;
   final AndroidSurfaceDiagnosticCallback? onDiagnostic;
-  final String vo;
-  final bool compatibilityMode;
+  String _vo;
+  String? _hwdec;
+  bool _compatibilityMode;
+  String get vo => _vo;
+  String? get hwdec => _hwdec;
+  bool get compatibilityMode => _compatibilityMode;
 
   int? _wid;
   int _width = 1;
@@ -60,6 +66,7 @@ class AndroidSurfaceBinding {
                 entry.key == 'vid' && !_videoEnabled ? 'no' : entry.value;
             await _writeProperty(entry.key, value);
           }
+          _hwdec = properties['hwdec'];
           _initialized = true;
           _dirty = true;
         }
@@ -230,9 +237,39 @@ class AndroidSurfaceBinding {
   ///
   /// [isRectValid] is evaluated while [lock] is held, so callers can safely
   /// check their current notifier state without taking the lock again.
-  Future<void> onLoad({bool Function()? isRectValid}) {
+  Future<void> onLoad({
+    bool Function()? isRectValid,
+    String? outputDriver,
+    String? hardwareDecoder,
+  }) {
     return lock.synchronized(() async {
       if (_closed) return;
+      // The native controller is cached by player handle. Apply changes here
+      // so subsequent resizes and unload/load cycles use the same output.
+      if (_initialized &&
+          ((outputDriver != null && outputDriver != vo) ||
+              (hardwareDecoder != null && hardwareDecoder != hwdec) ||
+              (_dirty && outputDriver != null))) {
+        _dirty = true;
+        await _writeProperty('vo', 'null');
+        if (hardwareDecoder != null && hardwareDecoder != hwdec) {
+          await _writeProperty('hwdec', hardwareDecoder);
+          _hwdec = hardwareDecoder;
+        }
+        final wasEmbedded = compatibilityMode;
+        _vo = outputDriver ?? vo;
+        _compatibilityMode = vo == 'mediacodec_embed';
+        if (wasEmbedded && !compatibilityMode && _videoEnabled) {
+          // An embedded output without a Surface may have disabled the track.
+          await _writeProperty('vid', 'auto');
+        }
+        await _bindCurrentSurface(
+          oldWid: _wid ?? 0,
+          reason: 'output_changed',
+          outputDetached: true,
+        );
+        return;
+      }
       final rectValid = isRectValid?.call() ?? (_width > 1 && _height > 1);
       final hasWid = _wid != null && _wid != 0;
       final valid = _initialized && !_dirty && hasWid && rectValid;
@@ -385,6 +422,7 @@ class AndroidSurfaceBinding {
   Future<void> _bindCurrentSurface({
     required int oldWid,
     required String reason,
+    bool outputDetached = false,
   }) async {
     final wid = _wid ?? 0;
     final attached = wid != 0;
@@ -402,7 +440,7 @@ class AndroidSurfaceBinding {
     _diagnose('bind_start', fields);
     try {
       // Reinitialize --vo after the surface size and wid have been assigned.
-      await _writeProperty('vo', 'null');
+      if (!outputDetached) await _writeProperty('vo', 'null');
       await _writeProperty('android-surface-size', '${_width}x$_height');
       await _writeProperty('wid', '$wid');
       await _writeProperty(
