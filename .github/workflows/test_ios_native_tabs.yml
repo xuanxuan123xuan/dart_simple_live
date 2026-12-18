@@ -18,7 +18,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          sparse-checkout: examples/ios_native_tabs_probe
+          sparse-checkout: |
+            examples/ios_native_tabs_probe
+            third_party/media_kit_video
+            simple_live_app/third_party/media_kit_libs_ios_video
       - name: Verify SDK, devices and simulator control
         run: |
           mkdir -p evidence
@@ -34,9 +37,9 @@ jobs:
         with:
           flutter-version: '3.50.3'
           cache: false
-      - name: Compare UIKit, Flutter and overlay
+      - name: Run Duo display handoff with a live H.264 stream
         working-directory: examples/ios_native_tabs_probe
-        run: bash run.sh
+        run: bash run.sh video
       - uses: actions/upload-artifact@v4
         if: always()
         with:

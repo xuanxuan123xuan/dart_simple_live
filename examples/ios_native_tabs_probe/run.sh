@@ -2,15 +2,18 @@
 set -euo pipefail
 out="$GITHUB_WORKSPACE/evidence"
 src="$PWD"
-flutter create --platforms=ios --project-name tabs_probe --org dev.simplelive --no-pub "$RUNNER_TEMP/tabs_probe"
-cd "$RUNNER_TEMP/tabs_probe"
-cp "$src/lib/main.dart" lib/
+flutter config --no-enable-swift-package-manager
+flutter create --platforms=ios --project-name tabs_probe --org dev.simplelive --no-pub "$src/../tabs_probe"
+cd "$src/../tabs_probe"
+cp "$src"/lib/*.dart lib/
 cp "$src/pubspec.yaml" .
 cp "$src/SceneDelegate.swift" ios/Runner/
 plist=ios/Runner/Info.plist
 /usr/libexec/PlistBuddy -c 'Delete :UIMainStoryboardFile' "$plist"
 /usr/libexec/PlistBuddy -c 'Delete :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneStoryboardFile' "$plist"
 flutter pub get
+export PWD_FALLBACK="$PWD"
+cp pubspec.lock "$out/"
 flutter build ios --simulator --debug --no-pub -v > "$out/build.log" 2>&1 || {
   grep -iE 'error:|exception|failed|status code|crash|fatal' "$out/build.log" | cut -c1-440 | tail -45
   exit 1
@@ -22,6 +25,10 @@ xcrun simctl bootstatus "$DUO" -b
 xcrun simctl io "$DUO" enumerate | tee "$out/screens.txt"
 xcrun simctl help ui 2>&1 | tee "$out/ui.txt"
 xcrun simctl install "$DUO" "$app"
+if [[ ${1:-} == video ]]; then
+  cd "$src"
+  exec bash video.sh "$out" "$bundle"
+fi
 for mode in A B C; do
   folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
   recorder=

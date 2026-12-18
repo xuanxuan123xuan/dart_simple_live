@@ -2,6 +2,38 @@ import XCTest
 
 final class ProbeUITests: XCTestCase {
   @MainActor
+  func testHandoff() throws {
+    let hinge = try XCTUnwrap(XCUIDevice.shared.hinge)
+    let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")
+    app.launchArguments = ["-ProbeMode", "C", "-ProbeAuto", "NO", "-ProbeVideo", "YES"]
+    app.launch()
+    let started = app.staticTexts["Video playing"].waitForExistence(timeout: 35)
+    XCTAssertTrue(started, app.debugDescription)
+    let closed = app.windows.firstMatch.frame.size
+    let pid = app.processID
+    func capture(_ name: String) {
+      let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+      shot.name = name
+      shot.lifetime = .keepAlways
+      add(shot)
+    }
+    capture("baseline")
+    for i in 1...6 {
+      let open = i % 2 == 1
+      print("HINGE start \(i) \(Date().timeIntervalSince1970)")
+      hinge.angle = open ? .pi : 0
+      sleep(3)
+      let size = app.windows.firstMatch.frame.size
+      print("HINGE end \(i) \(Date().timeIntervalSince1970) angle=\(hinge.angle) frame=\(size)")
+      capture("switch-\(i)")
+      XCTAssertEqual(size != closed, open)
+      XCTAssertEqual(app.processID, pid)
+      XCTAssertEqual(app.state, .runningForeground)
+    }
+    sleep(2)
+  }
+
+  @MainActor
   func testMixedTabs() {
     continueAfterFailure = false
     let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")

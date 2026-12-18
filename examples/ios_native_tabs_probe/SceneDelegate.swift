@@ -71,14 +71,37 @@ class SceneDelegate: FlutterSceneDelegate, UITabBarControllerDelegate {
       let runtime = FlutterEngine(name: "probe")
       engine = runtime
       runtime.run()
-      GeneratedPluginRegistrant.register(with: runtime)
       let vc = FlutterViewController(engine: runtime, nibName: nil, bundle: nil)
+      GeneratedPluginRegistrant.register(with: runtime)
       flutter = vc
       let bridge = FlutterMethodChannel(name: "probe/tabs", binaryMessenger: runtime.binaryMessenger)
       channel = bridge
       bridge.setMethodCallHandler { [weak self] call, reply in
         guard let self else { reply(FlutterMethodNotImplemented); return }
         switch call.method {
+        case "video": reply(UserDefaults.standard.bool(forKey: "ProbeVideo"))
+        case "sample":
+          var row = call.arguments as? [String: Any] ?? [:]
+          row["attached"] = self.flutter?.view.window === self.window &&
+            self.engine?.viewController === self.flutter
+          let bounds = self.window?.bounds ?? .zero
+          row["w"] = bounds.width
+          row["h"] = bounds.height
+          let path = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("playback.jsonl")
+          do {
+            var line = try JSONSerialization.data(withJSONObject: row)
+            line.append(10)
+            if !FileManager.default.fileExists(atPath: path.path) {
+              try line.write(to: path)
+            } else {
+              let f = try FileHandle(forWritingTo: path)
+              defer { try? f.close() }
+              try f.seekToEnd()
+              try f.write(contentsOf: line)
+            }
+            reply(nil)
+          } catch { reply(FlutterError(code: "log", message: error.localizedDescription, details:nil)) }
         case "mode": reply(self.mode)
         case "ready":
           reply(nil)

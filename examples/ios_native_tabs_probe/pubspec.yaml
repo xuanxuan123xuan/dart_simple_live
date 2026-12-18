@@ -4,6 +4,11 @@ publish_to: none
 environment:
   sdk: ^3.10.0
 dependencies:
+  media_kit: 1.2.6
+  media_kit_video:
+    path: ../../third_party/media_kit_video
+  media_kit_libs_ios_video:
+    path: ../../simple_live_app/third_party/media_kit_libs_ios_video
   flutter:
     sdk: flutter
 dev_dependencies:

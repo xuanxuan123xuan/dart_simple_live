@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+import 'stream_probe.dart';
 
 const bridge = MethodChannel('probe/tabs');
 const labels = ['Home', 'Follow', 'Category', 'Profile'];
@@ -8,17 +10,20 @@ const colors = [0xff14555b, 0xff493e79, 0xff984036, 0xff21518a];
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final mode = await bridge.invokeMethod<String>('mode');
+  final video = await bridge.invokeMethod<bool>('video') ?? false;
+  if (video) MediaKit.ensureInitialized();
   runApp(
     MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: Probe(native: mode == 'C'),
+      home: Probe(native: mode == 'C', video: video),
     ),
   );
 }
 
 class Probe extends StatefulWidget {
-  const Probe({super.key, required this.native});
+  const Probe({super.key, required this.native, this.video = false});
   final bool native;
+  final bool video;
   @override
   State<Probe> createState() => _ProbeState();
 }
@@ -119,6 +124,8 @@ class _ProbeState extends State<Probe> with WidgetsBindingObserver {
         ),
         child: Column(
           children: [
+            if (widget.video)
+              const Expanded(flex: 2, child: StreamProbe(channel: bridge)),
             const SizedBox(height: 12),
             Text(
               '${widget.native ? "C" : "B"}  /  ${labels[index]}',
