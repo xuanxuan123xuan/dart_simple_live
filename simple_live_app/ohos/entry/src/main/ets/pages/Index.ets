@@ -49,7 +49,13 @@ struct Index {
         .onLoad(() => {
           PipSurfaceRegistry.register(this.pipSurfaceController)
         })
-      FlutterPage({ viewId: this.viewId, splashScreenView: this.startupLogo })
+      // 转屏时保留上一帧的尺寸和中心位置，避免将竖屏画面拉伸到横屏窗口。
+      FlutterPage({
+        viewId: this.viewId,
+        splashScreenView: this.startupLogo,
+        xComponentRenderFit: RenderFit.CENTER
+      })
+        .backgroundColor(Color.Black)
     }
   }
 
