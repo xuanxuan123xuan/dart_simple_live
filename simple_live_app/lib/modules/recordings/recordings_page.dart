@@ -82,6 +82,7 @@ class _RecordingsPageState extends State<RecordingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除录制'),
+        scrollable: true,
         content: Text(session.roomTitle.isEmpty
             ? '确认删除这份录制吗？'
             : '确认删除“${session.roomTitle}”吗？'),

@@ -281,6 +281,7 @@ class AccountController extends GetxController {
       context: Get.context!,
       builder: (_) => AlertDialog(
         title: const Text("配置小红书 Cookie"),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

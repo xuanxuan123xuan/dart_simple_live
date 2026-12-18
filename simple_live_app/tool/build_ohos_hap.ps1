@@ -68,7 +68,7 @@ try {
   & $java -jar $signTool $profileArgs
   if ($LASTEXITCODE -ne 0) { throw "Provision profile signing failed." }
 
-  & $flutter build hap --release --target-platform ohos-arm64
+  & $flutter build hap --release --target-platform ohos-arm64 --dart-define=ENABLE_FLEX_OVERFLOW=false
   if ($LASTEXITCODE -ne 0) { throw "Flutter HAP build failed." }
   if (-not (Test-Path $unsignedHap)) { throw "Unsigned HAP was not produced: $unsignedHap" }
 

@@ -520,6 +520,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
       context: Get.context!,
       builder: (_) => AlertDialog(
         title: const Text("编辑并覆盖预设"),
+        scrollable: true,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,6 +567,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
       context: Get.context!,
       builder: (_) => AlertDialog(
         title: const Text("删除屏蔽预设"),
+        scrollable: true,
         content: Text('确定要删除“$name”吗？'),
         actions: [
           TextButton(

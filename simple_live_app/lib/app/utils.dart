@@ -411,6 +411,7 @@ class Utils {
       isScrollControlled: true,
       builder: (_) => AlertDialog(
         title: Text(title),
+        scrollable: true,
         content: Padding(
           padding: AppStyle.edgeInsetsT12,
           child: TextField(
@@ -495,7 +496,7 @@ class Utils {
       builder: (_) => AlertDialog(
         title: title ?? const Text("帮助"),
         scrollable: true,
-        content: SingleChildScrollView(child: ListBody(children: content)),
+        content: ListBody(children: content),
         actions: actions ??
             [
               TextButton(
@@ -1202,18 +1203,13 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
                       ),
                     ),
                   ),
-                if (isCenteredDialog)
-                  Theme(
+                // 居中弹窗也要收到有限高度，否则内部滚动区会按全文高度展开。
+                Flexible(
+                  child: Theme(
                     data: contentTheme,
                     child: Builder(builder: builder),
-                  )
-                else
-                  Flexible(
-                    child: Theme(
-                      data: contentTheme,
-                      child: Builder(builder: builder),
-                    ),
                   ),
+                ),
               ],
             ),
           ),
@@ -1222,8 +1218,11 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     );
     final panel = useGlassSurface
         ? GlassOverlaySurface(
-            radius: alignment == Alignment.center ? 20 : 16,
-            child: panelContent,
+            radius: isCenteredDialog ? 20 : 16,
+            // Dialog 内部的 Align 会占满可用高度，短弹窗的玻璃背景应贴合内容。
+            child: isCenteredDialog
+                ? IntrinsicHeight(child: panelContent)
+                : panelContent,
           )
         : DecoratedBox(
             decoration: ShapeDecoration(

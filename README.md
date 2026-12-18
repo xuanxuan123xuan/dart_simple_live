@@ -44,8 +44,10 @@ Simple Live 会一直坚持**免费、开源、不向用户收费**。目前项�
 
 ```bash
 flutter pub get
-flutter build hap --release --target-platform ohos-arm64
+flutter build hap --release --target-platform ohos-arm64 --dart-define=ENABLE_FLEX_OVERFLOW=false
 ```
+
+手动构建或使用 IDE 打包时，请保留 `--dart-define=ENABLE_FLEX_OVERFLOW=false`。它会关闭鸿蒙 Flutter 在纵向布局溢出时对整个窗口的自动缩放，长内容由弹窗内部滚动展示。
 
 在 Windows 上可使用 `tool/build_ohos_hap.ps1` 重新编译 QuickJS、构建、签名并校验 HAP。先设置 `FLUTTER_OHOS_ROOT`、`HOS_SDK_HOME`、`JAVA_HOME` 和 `PUB_CACHE`，并通过 `OHOS_KEYSTORE_PASSWORD` 和 `OHOS_KEY_PASSWORD` 提供签名密码。签名文件默认读取 `ohos/signing/`，可用 `-SigningDir` 指定文件夹。
 

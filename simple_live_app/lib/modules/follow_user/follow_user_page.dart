@@ -800,50 +800,52 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ],
             ),
             const Divider(),
-            Obx(
-              () {
-                int selectedIndex = copiedList.indexOf(checkTag.value);
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (selectedIndex >= 0) {
-                    scrollController.animateTo(
-                      selectedIndex * 60.0,
-                      duration: const Duration(milliseconds: 300),
-                      curve: Curves.easeInOut,
-                    );
-                  }
-                });
-                return SizedBox(
-                  height: 300,
-                  width: 300,
-                  child: RadioGroup<FollowUserTag>(
-                    groupValue: checkTag.value,
-                    onChanged: (value) {
-                      if (value != null) checkTag.value = value;
-                    },
-                    child: ListView.builder(
-                      controller: scrollController,
-                      itemCount: copiedList.length,
-                      itemBuilder: (context, index) {
-                        var tagItem = copiedList[index];
-                        return Container(
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: Colors.grey.shade300,
-                                width: 1.0,
+            Flexible(
+              child: Obx(
+                () {
+                  int selectedIndex = copiedList.indexOf(checkTag.value);
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (selectedIndex >= 0) {
+                      scrollController.animateTo(
+                        selectedIndex * 60.0,
+                        duration: const Duration(milliseconds: 300),
+                        curve: Curves.easeInOut,
+                      );
+                    }
+                  });
+                  return SizedBox(
+                    height: 300,
+                    width: 300,
+                    child: RadioGroup<FollowUserTag>(
+                      groupValue: checkTag.value,
+                      onChanged: (value) {
+                        if (value != null) checkTag.value = value;
+                      },
+                      child: ListView.builder(
+                        controller: scrollController,
+                        itemCount: copiedList.length,
+                        itemBuilder: (context, index) {
+                          var tagItem = copiedList[index];
+                          return Container(
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Colors.grey.shade300,
+                                  width: 1.0,
+                                ),
                               ),
                             ),
-                          ),
-                          child: RadioListTile<FollowUserTag>(
-                            title: Text(tagItem.tag),
-                            value: tagItem,
-                          ),
-                        );
-                      },
+                            child: RadioListTile<FollowUserTag>(
+                              title: Text(tagItem.tag),
+                              value: tagItem,
+                            ),
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ],
         ),
@@ -920,9 +922,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
           borderRadius: BorderRadius.circular(12.0),
         ),
         content: SingleChildScrollView(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(Get.context!).viewInsets.bottom,
-          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [

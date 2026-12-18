@@ -54,6 +54,7 @@ Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
     builder: (dialogContext) => StatefulBuilder(
       builder: (context, setDialogState) => AlertDialog(
         title: const Text('录制方式'),
+        scrollable: true,
         content: RadioGroup<RecordingMode>(
           groupValue: selected,
           onChanged: (value) {
