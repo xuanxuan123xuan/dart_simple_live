@@ -8,7 +8,9 @@ final class ProbeUITests: XCTestCase {
     let hinge = try XCTUnwrap(XCUIDevice.shared.hinge)
     #endif
     let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")
-    app.launchArguments = ["-ProbeMode", "C", "-ProbeAuto", "NO", "-ProbeVideo", "YES"]
+    let mode = ProcessInfo.processInfo.environment["PROBE_MODE"] ?? "C"
+    app.launchArguments = ["-ProbeMode", mode, "-ProbeAuto", "NO", "-ProbeVideo", "YES"]
+    print("PROBE mode=\(mode)")
     app.launch()
     let started = app.staticTexts["Video playing"].waitForExistence(timeout: 35)
     XCTAssertTrue(started, app.debugDescription)

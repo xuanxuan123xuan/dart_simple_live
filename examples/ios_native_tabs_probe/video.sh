@@ -43,6 +43,8 @@ grep -q '"ready"' "$out/playback.jsonl"
 python3 - "$out/playback.jsonl" <<'PY'
 import sys, json
 samples = [json.loads(line) for line in open(sys.argv[1])]
+mode = __import__('os').environ.get('PROBE_MODE', 'C')
+print('probe mode', mode)
 assert len({row['pid'] for row in samples}) == 1, 'App process changed'
 assert sum(row['kind'] == 'open' for row in samples) == 1, 'Player reopened'
 import re, pathlib
@@ -65,5 +67,6 @@ for window in ['before','folding','after']:
     part=[x for x in samples if left<=x['at']<=right]
     if len(part)>1:
         print('timing',window,part[-1]['ms']-part[0]['ms'],part[-1]['position']-part[0]['position'],max(y['ms']-x['ms'] for x,y in zip(part,part[1:])))
+print('samples', len(samples), 'textures', sorted({x['tex'] for x in samples if x['tex'] is not None}))
 PY
 exit "$rc"
