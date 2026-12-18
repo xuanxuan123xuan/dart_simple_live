@@ -7,7 +7,6 @@ import 'dart:math';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -886,8 +885,10 @@ class LiveRoomController extends PlayerController
     _lockedQualityName.value = _selectedQualityName;
     qualityLocked.value = true;
     saveQualityMemory();
-    if (sameQuality && (_hasActivePlaybackSession ||
-        _qualityPlaybackRequestInFlight != null)) return;
+    if (sameQuality &&
+        (_hasActivePlaybackSession || _qualityPlaybackRequestInFlight != null)) {
+      return;
+    }
     _resetQualityPresentation();
     _showRequestedQualityUntilResolved();
     await getPlayUrl(userInitiatedQualityChange: true);
@@ -1054,7 +1055,7 @@ class LiveRoomController extends PlayerController
       ohosRecordingUnavailableReason == null;
 
   Future<RecordingSource> _createRecordingSource(
-    RecordingMode _mode,
+    RecordingMode mode,
     void Function(Object error, StackTrace stack) onError,
   ) async {
     final controller = ohosVideoController;
@@ -2803,7 +2804,6 @@ class LiveRoomController extends PlayerController
     ohosBuffering.value = false;
     Log.d(
       '[ohos-player] first-frame generation=$playerGeneration '
-      'texture=${controller?.textureId ?? -1} '
       'initialized=${value?.isInitialized ?? false} '
       'playing=${value?.isPlaying ?? false} '
       'buffering=${value?.isBuffering ?? false} '
@@ -4046,8 +4046,11 @@ class LiveRoomController extends PlayerController
     final hostId = snapshot is XiaohongshuRoomSnapshot
         ? normalizeXiaohongshuHostId(snapshot.hostId)
         : null;
-    if (hostId != null && _xiaohongshuHostId != null &&
-        hostId != _xiaohongshuHostId) return false;
+    if (hostId != null &&
+        _xiaohongshuHostId != null &&
+        hostId != _xiaohongshuHostId) {
+      return false;
+    }
     if (roomDetail.roomId != requestedRoomId &&
         (hostId == null || roomDetail.roomId.trim().isEmpty ||
             roomDetail.resolvedLiveStatus != LiveStatusState.live)) {
@@ -4555,7 +4558,9 @@ class LiveRoomController extends PlayerController
     if (index < 0 ||
         index >= playUrls.length ||
         index == currentLineIndex ||
-        _qualityPlaybackRequestInFlight != null) return;
+        _qualityPlaybackRequestInFlight != null) {
+      return;
+    }
     final requestRevision = _playbackRequestRevision;
     final loadGeneration = _loadGeneration;
     await recordingCoordinator.stopForSourceChange('切换线路');
