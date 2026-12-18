@@ -27,6 +27,7 @@ class MpvOhosPlayer extends StatefulWidget {
     required this.url,
     required this.revision,
     this.headers,
+    this.onStartupError,
     this.onError,
     this.onControllerReady,
     this.onControllerDisposed,
@@ -48,6 +49,8 @@ class MpvOhosPlayer extends StatefulWidget {
   final String url;
   final int revision;
   final Map<String, String>? headers;
+  /// True when the room has assigned a replacement player revision.
+  final Future<bool> Function(int revision)? onStartupError;
   final ValueChanged<String>? onError;
   final ValueChanged<VideoPlayerController>? onControllerReady;
   final ValueChanged<VideoPlayerController>? onControllerDisposed;
@@ -251,6 +254,7 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
     final playerRevision = widget.revision;
     controller.onFirstFrameDecoded = () {
       if (!mounted ||
+          _errorReported ||
           !identical(_controller, controller) ||
           _firstFrameRendered) {
         return;
@@ -289,7 +293,9 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
       );
     };
     controller.onFatal = (String message) {
-      if (!mounted || !identical(_controller, controller)) {
+      if (!mounted ||
+          playerRevision != widget.revision ||
+          !identical(_controller, controller)) {
         return;
       }
       _reportError(message);
@@ -317,6 +323,7 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
 
   bool _isCurrent(int generation, MpvOhosVideoController controller) {
     return mounted &&
+        !_errorReported &&
         generation == _initializationGeneration &&
         identical(_controller, controller);
   }
@@ -471,7 +478,7 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
   }
 
   void _reportError(String message) {
-    if (_errorReported) {
+    if (!mounted || _errorReported) {
       return;
     }
     if (_fallbackExperimentalProfile(message)) {
@@ -482,10 +489,29 @@ class _MpvOhosPlayerState extends State<MpvOhosPlayer> {
       unawaited(controller.stopPlayback());
     }
     _errorReported = true;
+    final recover = widget.onStartupError;
+    if (!_firstFrameRendered && recover != null) {
+      _firstFrameTimer?.cancel();
+      setState(() => _ready = false);
+      unawaited(_recoverStartup(recover));
+      return;
+    }
     if (mounted) {
       setState(() => _error = message);
     }
     widget.onError?.call(message);
+  }
+
+  Future<void> _recoverStartup(Future<bool> Function(int) recover) async {
+    final generation = _initializationGeneration;
+    try {
+      if (await recover(widget.revision)) return;
+    } catch (error) {
+      Log.w('[mpv-player] startup recovery failed: ${error.runtimeType}');
+    }
+    if (mounted && generation == _initializationGeneration) {
+      setState(() => _error = '请刷新或切换线路');
+    }
   }
 
   bool _fallbackExperimentalProfile(String message) {

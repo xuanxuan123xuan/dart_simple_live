@@ -26,6 +26,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_playback_signal_adapter.dart';
+import 'package:simple_live_app/modules/live_room/player/ohos_bili_startup.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_line_failover_policy.dart';
 import 'package:simple_live_app/modules/live_room/player/ohos_playback_profile_policy.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
@@ -1011,6 +1012,10 @@ class LiveRoomController extends PlayerController
   /// Rebuilds the native HarmonyOS player when the URL or line changes.
   final RxInt ohosPlayerRevision = 0.obs;
 
+  static final _recentBiliLines = OhosBiliRecentLines();
+  OhosBiliStartup? _biliStartup;
+  (String, String)? _biliLineKey;
+
   final _ohosPlaybackSource = Rxn<({String url, Map<String, String>? headers})>();
 
   ({String url, Map<String, String>? headers})? get ohosPlaybackSource =>
@@ -1558,6 +1563,8 @@ class LiveRoomController extends PlayerController
   }
 
   void _resetOhosAutoLineSelectionSession() {
+    _biliStartup = null;
+    _biliLineKey = null;
     _ohosPlayerLoadGeneration = null;
     _ohosPlayerRequestRevision = null;
     _ohosPlayerStartedDuringRecovery = false;
@@ -2791,6 +2798,17 @@ class LiveRoomController extends PlayerController
         _roomDisposed ||
         playerGeneration != ohosPlayerRevision.value) {
       return;
+    }
+    final key = _biliLineKey;
+    final source = ohosPlaybackSource;
+    if (key != null &&
+        source != null &&
+        _ohosPlayerLoadGeneration == _loadGeneration) {
+      _recentBiliLines.remember(key, source.url, DateTime.now());
+      Log.d('[ohos-bili] first frame generation=$playerGeneration '
+          'protocol=${classifyLiveStreamProtocol(source.url).label} '
+          'source=${fingerprintOhosPlaybackSource(source.url)}');
+      _biliStartup = null;
     }
     final controller = ohosVideoController;
     final value = controller?.value;
@@ -4264,6 +4282,14 @@ class LiveRoomController extends PlayerController
       final autoSelect =
           AppSettingsController.instance.autoSelectFastestLine.value;
       nextLineIndex = bestLineIndices.first;
+      if (autoSelect && Utils.isOhos && site.id == Constant.kBiliBili) {
+        nextLineIndex = _recentBiliLines.find(
+              (roomId, requestedQuality.data.toString()),
+              nextPlayUrls,
+              DateTime.now(),
+            ) ??
+            nextLineIndex;
+      }
       if (!autoSelect) {
         final remembered = resolveRememberedLiveRoomLineIndex(
           urls: nextPlayUrls,
@@ -4745,6 +4771,15 @@ class LiveRoomController extends PlayerController
         // Keep it in the same queue as video-track changes so a listening
         // toggle cannot be overtaken by a room/line rebuild.
         ohosDecodedVideoSize.value = null;
+        if (site.id == Constant.kBiliBili &&
+            currentQuality >= 0 &&
+            currentQuality < qualites.length) {
+          if (!ohosPlaybackRecovery) _biliStartup = OhosBiliStartup();
+          _biliLineKey = (roomId, qualites[currentQuality].data.toString());
+        } else {
+          _biliStartup = null;
+          _biliLineKey = null;
+        }
         _ohosPlaybackSource.value = source;
         ohosPlayerRevision.value = nextPlayerGeneration;
         _hasActivePlaybackSession = true;
@@ -5129,6 +5164,65 @@ class LiveRoomController extends PlayerController
 
       //setPlayer();
     }
+  }
+
+  /// A startup retry owns the error until a replacement is assigned or the
+  /// budget runs out. Never feed it back into the mid-stream retry loop.
+  Future<bool> Function(int)? get ohosStartupRecovery =>
+      _biliStartup == null ? null : _recoverBiliStartup;
+
+  Future<bool> _recoverBiliStartup(int generation) async {
+    final startup = _biliStartup;
+    final key = _biliLineKey;
+    final source = ohosPlaybackSource;
+    if (startup == null ||
+        key == null ||
+        source == null ||
+        _roomDisposed ||
+        _roomSwitching ||
+        _qualityPlaybackRequestInFlight != null ||
+        generation != ohosPlayerRevision.value ||
+        _ohosPlayerLoadGeneration != _loadGeneration ||
+        _selectedPlaybackSource != source.url) {
+      return false;
+    }
+    _recentBiliLines.forgetFailed(key, source.url);
+    final retry = startup.afterFailure(playUrls, currentLineIndex);
+    Log.w('[ohos-bili] startup failed generation=$generation '
+        'line=${currentLineIndex + 1}/${playUrls.length} '
+        'protocol=${classifyLiveStreamProtocol(source.url).label} '
+        'source=${fingerprintOhosPlaybackSource(source.url)} '
+        'action=${retry == null ? "stop" : retry.refresh ? "refresh" : "switch"}');
+    if (retry != null) {
+      currentLineIndex = retry.line ?? currentLineIndex;
+      final request = _playbackRequestRevision;
+      final opened = await setPlayer(
+        refreshUrls: retry.refresh,
+        rotateOhosLine: retry.refresh,
+        reconnectReason: retry.refresh
+            ? LiveReconnectReason.playbackUrlRefresh
+            : LiveReconnectReason.automaticLineFailover,
+        reconnectHostChanged: retry.refresh
+            ? null
+            : didLivePlaybackHostChange(source.url, _selectedPlaybackSource),
+      );
+      if (opened) return true;
+      if (_roomDisposed ||
+          _roomSwitching ||
+          startup != _biliStartup ||
+          _playbackRequestRevision != request + 1 ||
+          generation != ohosPlayerRevision.value) {
+        return false;
+      }
+    }
+    _biliStartup = null;
+    super.mediaError('播放失败');
+    _hasActivePlaybackSession = false;
+    ohosBuffering.value = false;
+    errorMsg.value = '播放失败，请刷新或切换线路';
+    _restartOnlineRefreshTimer();
+    await _tryAutoSwitchToNextLiveRoom(reason: 'playback_failure');
+    return false;
   }
 
   int mediaErrorRetryCount = 0;

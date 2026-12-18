@@ -861,6 +861,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                     requestedPlaybackProfile:
                         AppSettingsController.instance.ohosPlaybackProfile.value,
                     headers: source.headers,
+                    onStartupError: controller.ohosStartupRecovery,
                     onError: controller.mediaError,
                     onControllerReady: controller.attachOhosVideoController,
                     onControllerDisposed: controller.detachOhosVideoController,
