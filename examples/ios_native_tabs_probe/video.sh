@@ -11,8 +11,11 @@ cd ui
 command -v xcodegen || brew install xcodegen
 xcodegen generate
 project="$PWD/ProbeUI.xcodeproj"
+conditions=(HAS_HINGE)
+if [[ "${PROBE_MODE:-C}" == B ]]; then conditions+=(PROBE_MODE_B); fi
+if [[ "${PROBE_SOURCE:-stable-http}" == file ]]; then conditions+=(PROBE_SOURCE_FILE); fi
 args=(-project "$project" -scheme ProbeUI -destination "platform=iOS Simulator,id=$DUO" -parallel-testing-enabled NO)
-args+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=HAS_HINGE")
+args+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=${conditions[*]}")
 xcodebuild build-for-testing "${args[@]}" > "$out/testbuild.log" 2>&1 || { tail -50 "$out/testbuild.log"; exit 1; }
 cd ..
 python="$RUNNER_TEMP/ff/bin/python"
@@ -123,9 +126,14 @@ if source == 'stable-http':
     print('http connects', len(connects), 'expected', rounds)
     if len(connects) != rounds:
         failures.append(f'HTTP connections {len(connects)} != {rounds}')
-    bytes_rows = [x for x in server if x['kind'] == 'bytes']
-    max_gap = max((b['at'] - a['at'] for a, b in zip(bytes_rows, bytes_rows[1:])), default=0)
-    print('http byte events', len(bytes_rows), 'max_gap_ms', max_gap)
+    bytes_by_port = {}
+    for row in server:
+        if row['kind'] == 'bytes':
+            bytes_by_port.setdefault(row['port'], []).append(row)
+    gaps = [b['at'] - a['at'] for rows in bytes_by_port.values() for a, b in zip(rows, rows[1:])]
+    max_gap = max(gaps, default=0)
+    print('http byte events', sum(map(len, bytes_by_port.values())), 'max_gap_ms', max_gap,
+          'connections', {port: len(rows) for port, rows in bytes_by_port.items()})
     if max_gap > 5000:
         failures.append(f'stable HTTP send gap {max_gap}ms')
 else:

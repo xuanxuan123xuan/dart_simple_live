@@ -8,9 +8,19 @@ final class ProbeUITests: XCTestCase {
     let hinge = try XCTUnwrap(XCUIDevice.shared.hinge)
     #endif
     let app = XCUIApplication(bundleIdentifier: "dev.simplelive.tabsProbe")
-    let mode = ProcessInfo.processInfo.environment["PROBE_MODE"] ?? "C"
+    #if PROBE_MODE_B
+    let defaultMode = "B"
+    #else
+    let defaultMode = "C"
+    #endif
+    #if PROBE_SOURCE_FILE
+    let defaultSource = "file"
+    #else
+    let defaultSource = "stable-http"
+    #endif
+    let mode = ProcessInfo.processInfo.environment["PROBE_MODE"] ?? defaultMode
     let layout = ProcessInfo.processInfo.environment["PROBE_LAYOUT"] ?? "dynamic"
-    let source = ProcessInfo.processInfo.environment["PROBE_SOURCE"] ?? "stable-http"
+    let source = ProcessInfo.processInfo.environment["PROBE_SOURCE"] ?? defaultSource
     let fixed = layout == "fixed" ? "YES" : "NO"
     app.launchArguments = ["-ProbeMode", mode, "-ProbeAuto", "NO", "-ProbeVideo", "YES", "-ProbeFixedVideo", fixed, "-ProbeSource", source]
     print("PROBE mode=\(mode) layout=\(layout) source=\(source)")
