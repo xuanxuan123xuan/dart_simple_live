@@ -38,6 +38,7 @@ import 'package:simple_live_core/simple_live_core.dart';
 class LiveRoomPage extends GetView<LiveRoomController> {
   static const double _desktopSidePanelWidth = 300.0;
   static const double _desktopSidePanelCollapsedWidth = 48.0;
+  static const double _actionSpacing = 8;
   static const double _ohosFullscreenHorizontalInset = 28.0;
 
   const LiveRoomPage({Key? key}) : super(key: key);
@@ -368,6 +369,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
                 Wrap(
                   alignment: WrapAlignment.center,
+                  spacing: _actionSpacing,
+                  runSpacing: _actionSpacing,
                   children: [
                     TextButton.icon(
                       onPressed: controller.copyErrorDetail,
@@ -581,6 +584,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
+                    spacing: _actionSpacing,
                     children: [
                       _buildGlassActionButton(
                         context,
@@ -588,7 +592,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                         icon: Remix.refresh_line,
                         onPressed: controller.refreshRoom,
                       ),
-                      AppStyle.hGap4,
                       Obx(
                         () => controller.followed.value
                             ? _buildGlassActionButton(
@@ -604,7 +607,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                                 onPressed: controller.followUser,
                               ),
                       ),
-                      const Expanded(child: Center()),
+                      const Spacer(),
                       Builder(
                         builder: (buttonContext) => _buildGlassActionButton(
                           context,
@@ -616,17 +619,13 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                           ),
                         ),
                       ),
-                      Obx(
-                        () => AppSettingsController
-                                .instance.playerShowPlayUrl.value
-                            ? _buildGlassActionButton(
-                                context,
-                                label: "复制播放直链",
-                                icon: Remix.file_copy_line,
-                                onPressed: controller.copyPlayUrl,
-                              )
-                            : const SizedBox.shrink(),
-                      ),
+                      if (AppSettingsController.instance.playerShowPlayUrl.value)
+                        _buildGlassActionButton(
+                          context,
+                          label: "复制播放直链",
+                          icon: Remix.file_copy_line,
+                          onPressed: controller.copyPlayUrl,
+                        ),
                     ],
                   ),
                 ),
@@ -743,7 +742,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: TextButton.icon(
         style: TextButton.styleFrom(
           textStyle: const TextStyle(fontSize: 14),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.all(6),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
           ),
@@ -1430,14 +1429,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     return Obx(() {
       final glassOff =
           AppSettingsController.instance.glassMode.value == AppGlassMode.off;
-      Widget action(Widget child) => Expanded(
-            child: Padding(
-              padding: glassOff
-                  ? const EdgeInsets.symmetric(horizontal: 4)
-                  : EdgeInsets.zero,
-              child: child,
-            ),
-          );
       final content = Container(
         // In the non-glass mode each action is its own surface. Keep the
         // navigation background flat so the surfaces do not merge into one
@@ -1452,13 +1443,14 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   ),
                 ),
               ),
-        padding: glassOff
-            ? EdgeInsets.fromLTRB(4, 8, 4, _bottomActionInset(context) + 8)
-            : EdgeInsets.only(bottom: _bottomActionInset(context)),
+        padding: AppStyle.edgeInsetsA8.copyWith(
+          bottom: _bottomActionInset(context) + 8,
+        ),
         child: Row(
+          spacing: _actionSpacing,
           children: [
-            action(
-              Obx(
+            Expanded(
+              child: Obx(
                 () => controller.followed.value
                     ? _buildGlassActionButton(
                         context,
@@ -1474,16 +1466,16 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                       ),
               ),
             ),
-            action(
-              _buildGlassActionButton(
+            Expanded(
+              child: _buildGlassActionButton(
                 context,
                 label: "刷新",
                 icon: Remix.refresh_line,
                 onPressed: controller.refreshRoom,
               ),
             ),
-            action(
-              Builder(
+            Expanded(
+              child: Builder(
                 builder: (buttonContext) => _buildGlassActionButton(
                   context,
                   label: "分享",

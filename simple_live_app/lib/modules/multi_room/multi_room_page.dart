@@ -155,8 +155,8 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                     child: Container(
                       height: 56 + MediaQuery.of(context).viewPadding.top,
                       padding: EdgeInsets.only(
-                        left: 32,
-                        right: 32,
+                        left: 20,
+                        right: 20,
                         top: MediaQuery.of(context).viewPadding.top,
                       ),
                       decoration: const BoxDecoration(
@@ -167,6 +167,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                         ),
                       ),
                       child: Row(
+                        spacing: 4,
                         children: [
                         IconButton(
                           tooltip: "返回",
@@ -1123,6 +1124,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
               ),
             ),
             Positioned(
+              left: 4,
               right: 4,
               bottom: 4,
               // 按钮随 showTileControls 显隐：点格子呼出，5 秒自动隐藏。
@@ -1133,70 +1135,63 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                   opacity: visible ? 1 : 0,
                   child: IgnorePointer(
                     ignoring: !visible,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {},
-                      onDoubleTap: () {},
-                      child: GlassSurface(
-                        role: GlassSurfaceRole.platformViewControl,
-                        radius: 18,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Obx(
-                              () => _OverlayButton(
-                                tooltip: controller.showDanmaku.value
-                                    ? "关闭弹幕"
-                                    : "开启弹幕",
-                                icon: controller.showDanmaku.value
-                                    ? Remix.message_3_line
-                                    : Remix.message_3_fill,
-                                onPressed: controller.toggleDanmaku,
-                              ),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: MultiRoomTileActionBar(
+                        children: [
+                          Obx(
+                            () => _OverlayButton(
+                              tooltip: controller.showDanmaku.value
+                                  ? "关闭弹幕"
+                                  : "开启弹幕",
+                              icon: controller.showDanmaku.value
+                                  ? Remix.message_3_line
+                                  : Remix.message_3_fill,
+                              onPressed: controller.toggleDanmaku,
                             ),
-                            _OverlayButton(
+                          ),
+                          _OverlayButton(
+                            tooltip:
+                                controller.paused.value ? "继续播放" : "暂停播放",
+                            icon: controller.paused.value
+                                ? Icons.play_arrow
+                                : Icons.pause,
+                            onPressed: widget.onTogglePaused ??
+                                controller.togglePaused,
+                          ),
+                          _OverlayButton(
+                            tooltip: "刷新",
+                            icon: Remix.refresh_line,
+                            onPressed: widget.refreshDisabled
+                                ? null
+                                : controller.refreshRoom,
+                          ),
+                          Obx(
+                            () => _OverlayButton(
                               tooltip:
-                                  controller.paused.value ? "继续播放" : "暂停播放",
-                              icon: controller.paused.value
-                                  ? Icons.play_arrow
-                                  : Icons.pause,
-                              onPressed: widget.onTogglePaused ??
-                                  controller.togglePaused,
+                                  controller.muted.value ? "取消静音" : "调节音量",
+                              icon: controller.muted.value
+                                  ? Remix.volume_mute_line
+                                  : Remix.volume_up_line,
+                              onPressed: () {
+                                if (controller.muted.value) {
+                                  (widget.onToggleAudio ??
+                                          controller.toggleMute)
+                                      .call();
+                                } else {
+                                  _setVolumeSliderVisible(
+                                    !_showVolumeSlider,
+                                  );
+                                }
+                              },
                             ),
-                            _OverlayButton(
-                              tooltip: "刷新",
-                              icon: Remix.refresh_line,
-                              onPressed: widget.refreshDisabled
-                                  ? null
-                                  : controller.refreshRoom,
-                            ),
-                            Obx(
-                              () => _OverlayButton(
-                                tooltip:
-                                    controller.muted.value ? "取消静音" : "调节音量",
-                                icon: controller.muted.value
-                                    ? Remix.volume_mute_line
-                                    : Remix.volume_up_line,
-                                onPressed: () {
-                                  if (controller.muted.value) {
-                                    (widget.onToggleAudio ??
-                                            controller.toggleMute)
-                                        .call();
-                                  } else {
-                                    _setVolumeSliderVisible(
-                                      !_showVolumeSlider,
-                                    );
-                                  }
-                                },
-                              ),
-                            ),
-                            _OverlayButton(
-                              tooltip: "移除",
-                              icon: Remix.close_line,
-                              onPressed: onRemove,
-                            ),
-                          ],
-                        ),
+                          ),
+                          _OverlayButton(
+                            tooltip: "移除",
+                            icon: Remix.close_line,
+                            onPressed: onRemove,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1461,6 +1456,35 @@ void _showStableBottomSheet({
     }
   });
   WidgetsBinding.instance.scheduleFrame();
+}
+
+class MultiRoomTileActionBar extends StatelessWidget {
+  const MultiRoomTileActionBar({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {},
+      onDoubleTap: () {},
+      child: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 18,
+        // 窄格子里保留按钮的点击区域，允许横滑查看其余操作。
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          reverse: true,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _OverlayButton extends StatelessWidget {
