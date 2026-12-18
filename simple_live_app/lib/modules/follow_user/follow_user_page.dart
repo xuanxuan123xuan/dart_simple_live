@@ -8,9 +8,11 @@ import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
+import 'package:simple_live_app/modules/multi_room/desktop_multi_room_dialog.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_backup_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/current_room_service.dart';
+import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
@@ -110,23 +112,34 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ),
           ),
           if (PlatformUtils.supportsInlineMultiRoomOf(context)) ...[
-            Obx(
-              () => TextButton.icon(
-                onPressed: controller.multiSelectMode.value
+            Obx(() {
+              final mode = DesktopMultiWindowService.isSupported
+                  ? AppSettingsController.instance.desktopMultiRoomMode.value
+                  : DesktopMultiRoomMode.inline;
+              final selecting = controller.multiSelectMode.value;
+              final windows = mode == DesktopMultiRoomMode.windows;
+              final start = windows ? "开始分窗" : "开始同屏";
+              return TextButton.icon(
+                onPressed: selecting
                     ? controller.openSelectedMultiRooms
-                    : controller.toggleMultiSelectMode,
-                icon: Icon(
-                  controller.multiSelectMode.value
-                      ? Icons.grid_view
-                      : Icons.grid_view_outlined,
-                ),
+                    : () async {
+                        if (mode == null) {
+                          final chosen = await chooseDesktopMultiRoomMode(
+                            context,
+                            AppSettingsController.instance,
+                          );
+                          if (!chosen || !mounted) return;
+                        }
+                        controller.toggleMultiSelectMode();
+                      },
+                icon: Icon(windows ? Icons.filter_none : Icons.grid_view),
                 label: Text(
-                  controller.multiSelectMode.value
-                      ? "开始同屏(${controller.selectedMultiRoomKeys.length})"
-                      : "多开同屏",
+                  selecting
+                      ? "$start(${controller.selectedMultiRoomKeys.length})"
+                      : mode?.label ?? "多开",
                 ),
-              ),
-            ),
+              );
+            }),
             Obx(
               () => Visibility(
                 visible: controller.multiSelectMode.value,

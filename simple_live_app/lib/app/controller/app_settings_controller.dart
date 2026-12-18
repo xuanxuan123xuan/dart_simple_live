@@ -20,6 +20,14 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
+enum DesktopMultiRoomMode {
+  inline("多开同屏"),
+  windows("独立窗口");
+
+  final String label;
+  const DesktopMultiRoomMode(this.label);
+}
+
 class AppSettingsController extends GetxController {
   static AppSettingsController get instance =>
       Get.find<AppSettingsController>();
@@ -436,6 +444,12 @@ class AppSettingsController extends GetxController {
         kMultiRoomDefaultGap,
       ),
     );
+    final savedMode = LocalStorageService.instance.getValue(
+      LocalStorageService.kDesktopMultiRoomMode,
+      "",
+    );
+    desktopMultiRoomMode.value = DesktopMultiRoomMode.values
+        .firstWhereOrNull((mode) => mode.name == savedMode);
     multiRoomCollapseChat.value = LocalStorageService.instance.getValue(
       LocalStorageService.kMultiRoomCollapseChat,
       true,
@@ -2448,6 +2462,16 @@ class AppSettingsController extends GetxController {
 
   int _normalizeMultiRoomGap(int value) {
     return value.clamp(kMultiRoomMinGap, kMultiRoomMaxGap).toInt();
+  }
+
+  final desktopMultiRoomMode = Rxn<DesktopMultiRoomMode>();
+
+  Future<void> setDesktopMultiRoomMode(DesktopMultiRoomMode mode) async {
+    await LocalStorageService.instance.setValue(
+      LocalStorageService.kDesktopMultiRoomMode,
+      mode.name,
+    );
+    desktopMultiRoomMode.value = mode;
   }
 
   var multiRoomCollapseChat = true.obs;

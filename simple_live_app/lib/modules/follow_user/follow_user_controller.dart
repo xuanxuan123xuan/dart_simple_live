@@ -542,7 +542,10 @@ class FollowUserController extends BasePageController<FollowUser> {
       SmartDialog.showToast("移动端最多支持4个直播间");
       return;
     }
-    if (await DesktopMultiWindowService.openRooms(selected)) {
+    if (DesktopMultiWindowService.isSupported &&
+        AppSettingsController.instance.desktopMultiRoomMode.value ==
+            DesktopMultiRoomMode.windows &&
+        await DesktopMultiWindowService.openRooms(selected)) {
       return;
     }
     AppNavigator.toMultiRoom(selected);

@@ -39,6 +39,7 @@ class LocalStorageService extends GetxService {
   static const String kDesktopWindowBounds = "DesktopWindowBounds";
   static const String kDesktopWindowMaximized = "DesktopWindowMaximized";
   static const String kMultiRoomGap = "MultiRoomGap";
+  static const String kDesktopMultiRoomMode = "DesktopMultiRoomMode";
   static const String kMultiRoomCollapseChat = "MultiRoomCollapseChat";
   static const String kMultiRoomShowChatPanel = "MultiRoomShowChatPanel";
   static const String kMultiRoomLowMemoryDegrade = "MultiRoomLowMemoryDegrade";

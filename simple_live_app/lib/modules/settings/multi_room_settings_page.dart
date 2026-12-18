@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/modules/multi_room/desktop_multi_room_dialog.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -15,7 +14,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = Platform.isWindows || Platform.isMacOS;
+    final isDesktop = DesktopMultiWindowService.isSupported;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
@@ -28,7 +27,18 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isDesktop)
+                if (isDesktop) ...[
+                  Obx(
+                    () => SettingsAction(
+                      title: "默认多开方式",
+                      subtitle: "仅影响从关注页发起的多开",
+                      value:
+                          controller.desktopMultiRoomMode.value?.label ?? "未选择",
+                      onTap: () =>
+                          chooseDesktopMultiRoomMode(context, controller),
+                    ),
+                  ),
+                  AppStyle.divider,
                   Obx(
                     () => SettingsSwitch(
                       title: "默认收起聊天区",
@@ -37,7 +47,8 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
                       onChanged: controller.setMultiRoomCollapseChat,
                     ),
                   ),
-                if (isDesktop) AppStyle.divider,
+                  AppStyle.divider,
+                ],
                 Obx(
                   () => SettingsSwitch(
                     title: "显示聊天区面板",
