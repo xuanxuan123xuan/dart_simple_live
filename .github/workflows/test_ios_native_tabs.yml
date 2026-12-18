@@ -10,9 +10,14 @@ permissions:
 
 jobs:
   probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [primary, primary-1]
     runs-on: xcode-27
     timeout-minutes: 55
     env:
+      RECORD_DISPLAY: ${{ matrix.screen }}
       DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +59,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-evidence
+          name: simulator-evidence-${{ matrix.screen }}
           path: evidence/
           retention-days: 7

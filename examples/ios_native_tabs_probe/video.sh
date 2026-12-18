@@ -14,16 +14,19 @@ xcodebuild build-for-testing "${args[@]}" > "$out/testbuild.log" 2>&1 || { tail 
 "$RUNNER_TEMP/ff/bin/python" ../live.py > "$out/server.jsonl" 2>"$out/stream.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
-pids=()
-for screen in primary primary-1; do
-  xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$out/$screen.mp4" >"$out/$screen.log" 2>&1 &
-  pids+=($!)
+for i in {1..150}; do
+  grep -q encoded "$out/server.jsonl" && break
+  sleep 1
 done
+grep -q encoded "$out/server.jsonl"
+screen=${RECORD_DISPLAY:-primary}
+xcrun simctl io "$DUO" recordVideo --display="$screen" --codec=h264 "$out/$screen.mp4" >"$out/$screen.log" 2>&1 &
+recorder=$!
 rc=0
 xcodebuild test-without-building "${args[@]}" -only-testing:ProbeUITests/ProbeUITests/testHandoff \
   -resultBundlePath "$result" > "$out/fold.log" 2>&1 || rc=$?
-for pid in "${pids[@]}"; do kill -INT "$pid" || true; done
-for pid in "${pids[@]}"; do wait "$pid" || true; done
+kill -INT "$recorder" || true
+wait "$recorder" || true
 folder=$(xcrun simctl get_app_container "$DUO" "$bundle" data)
 cp "$folder/Documents/playback.jsonl" "$out/" || true
 tail -10 "$out/server.jsonl"
@@ -38,5 +41,16 @@ import sys, json
 samples = [json.loads(line) for line in open(sys.argv[1])]
 assert len({row['pid'] for row in samples}) == 1, 'App process changed'
 assert sum(row['kind'] == 'open' for row in samples) == 1, 'Player reopened'
+import re, pathlib
+folder = pathlib.Path(sys.argv[1]).parent
+times = re.findall(r'HINGE (start|end) (\d+) ([\d.]+)', (folder/'fold.log').read_text())
+assert len(times)==12, times
+for (_,i,a),(_,_,b) in zip(times[::2], times[1::2]):
+    part=[x for x in samples if float(a)*1000<=x['at']<=float(b)*1000]
+    print('switch',i,part[0]['position'],part[-1]['position'])
+    assert part[-1]['position'] > part[0]['position']+1000, 'Playback stalled'
+    assert all(x['attached'] and not (x['kind']=='completed' and x['value']) for x in part)
+assert sum(json.loads(l)['kind']=='connect' for l in open(folder/'server.jsonl'))==1
+assert (folder/(__import__('os').environ['RECORD_DISPLAY']+'.mp4')).stat().st_size>0
 PY
 exit "$rc"
