@@ -10,7 +10,8 @@ python3 -m venv "$RUNNER_TEMP/ff"
 cd ui
 command -v xcodegen || brew install xcodegen
 xcodegen generate
-args=(-project ProbeUI.xcodeproj -scheme ProbeUI -destination "platform=iOS Simulator,id=$DUO" -parallel-testing-enabled NO)
+project="$PWD/ProbeUI.xcodeproj"
+args=(-project "$project" -scheme ProbeUI -destination "platform=iOS Simulator,id=$DUO" -parallel-testing-enabled NO)
 args+=("SWIFT_ACTIVE_COMPILATION_CONDITIONS=HAS_HINGE")
 xcodebuild build-for-testing "${args[@]}" > "$out/testbuild.log" 2>&1 || { tail -50 "$out/testbuild.log"; exit 1; }
 cd ..
