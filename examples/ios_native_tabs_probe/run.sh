@@ -59,3 +59,15 @@ a,b,c = [json.load(open(m+'.json')) for m in 'ABC']
 assert all(r['count']==100 and r['violations']==0 for r in (a,b,c))
 assert a['bar']==c['bar'] and a['bar'][2]>0 and a['bar'][3]>0
 PY
+
+cd "$src/ui"
+command -v xcodegen || brew install xcodegen
+xcodegen generate
+result="$RUNNER_TEMP/tabs.xcresult"
+rc=0
+xcodebuild test -project ProbeUI.xcodeproj -scheme ProbeUI \
+  -destination "platform=iOS Simulator,id=$DUO" -parallel-testing-enabled NO \
+  -resultBundlePath "$result" > "$out/taps.log" 2>&1 || rc=$?
+tail -60 "$out/taps.log"
+xcrun xcresulttool export attachments --path "$result" --output-path "$out/taps" || true
+exit "$rc"

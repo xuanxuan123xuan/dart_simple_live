@@ -1,0 +1,24 @@
+name: ProbeUI
+options:
+  deploymentTarget:
+    iOS: '26.0'
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: '5.0'
+targets:
+  ProbeUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ProbeUITests.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.simplelive.tabsUITests
+        TEST_TARGET_NAME: ""
+schemes:
+  ProbeUI:
+    build:
+      targets:
+        ProbeUITests: [test]
+    test:
+      targets: [ProbeUITests]
