@@ -347,8 +347,10 @@ void main() {
       hasLength(2),
     );
     expect(placeholderBranches, isNot(contains('_buildOhosTopBar(context)')));
-    expect(overlayBuilder, contains('return AnimatedPositioned('));
-    expect(overlayBuilder, contains('top: controlsVisible ? 0 :'));
+    expect(overlayBuilder, contains('return Positioned('));
+    expect(overlayBuilder, contains('top: 0,'));
+    expect(overlayBuilder, contains('child: PlayerControlTransition('));
+    expect(overlayBuilder, contains('visible: controlsVisible,'));
   });
 
   test('OHOS native errors are structured and sanitized', () {

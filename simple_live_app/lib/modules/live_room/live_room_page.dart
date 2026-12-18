@@ -15,6 +15,7 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/player_control_interaction.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/mpv_ohos_player.dart';
@@ -793,7 +794,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   _buildOhosTopBarOverlay(
                     context,
                     controlsVisible: controlsVisible,
-                    safePadding: safePadding,
                   ),
               ],
             );
@@ -815,7 +815,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   _buildOhosTopBarOverlay(
                     context,
                     controlsVisible: controlsVisible,
-                    safePadding: safePadding,
                   ),
               ],
             );
@@ -917,27 +916,30 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 _buildOhosTopBarOverlay(
                   context,
                   controlsVisible: controlsVisible,
-                  safePadding: safePadding,
                 ),
               if (!controller.ohosScreenshotInProgress.value)
-                AnimatedPositioned(
+                Positioned(
                   left: 0,
                   right: 0,
-                  bottom: controlsVisible
-                      ? 0
-                      : -(fullScreen ? 80 : 48) - safePadding.bottom,
-                  duration: const Duration(milliseconds: 200),
-                  child: _buildOhosBottomBar(context),
+                  bottom: 0,
+                  child: PlayerControlTransition(
+                    visible: controlsVisible,
+                    hiddenOffset: const Offset(0, 6),
+                    child: _buildOhosBottomBar(context),
+                  ),
                 ),
               if (fullScreen)
-                AnimatedPositioned(
-                  left: controller.lockControlsState.value || controlsVisible
-                      ? safePadding.left + _ohosFullscreenHorizontalInset
-                      : -(64 + safePadding.left),
+                Positioned(
+                  left: safePadding.left + _ohosFullscreenHorizontalInset,
                   top: 0,
                   bottom: 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: buildLockButton(controller),
+                  child: PlayerControlTransition(
+                    visible: controller.lockControlsState.value
+                        ? controller.showLockEdgeState.value
+                        : controlsVisible,
+                    hiddenOffset: const Offset(-6, 0),
+                    child: buildLockButton(controller),
+                  ),
                 ),
               buildGestureTip(controller),
               if (controller.listeningMode.value)
@@ -985,14 +987,16 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   Widget _buildOhosTopBarOverlay(
     BuildContext context, {
     required bool controlsVisible,
-    required EdgeInsets safePadding,
   }) {
-    return AnimatedPositioned(
+    return Positioned(
       left: 0,
       right: 0,
-      top: controlsVisible ? 0 : -(48 + safePadding.top),
-      duration: const Duration(milliseconds: 200),
-      child: _buildOhosTopBar(context),
+      top: 0,
+      child: PlayerControlTransition(
+        visible: controlsVisible,
+        hiddenOffset: const Offset(0, -6),
+        child: _buildOhosTopBar(context),
+      ),
     );
   }
 

@@ -2687,9 +2687,14 @@ mixin PlayerGestureControlMixin
   }
 
   /// 双击全屏/退出全屏
-  void onDoubleTap(TapDownDetails details) {
+  void onDoubleTap(bool controlsWereVisible) {
     if (lockControlsState.value) {
       return;
+    }
+    // The first tap already toggled the overlay. Restore it before switching
+    // layouts so the target mode inherits the original visibility and timer.
+    if (controlsWereVisible != showControlsState.value) {
+      controlsWereVisible ? showControls() : hideControls();
     }
     if (smallWindowState.value) {
       exitSmallWindow();
