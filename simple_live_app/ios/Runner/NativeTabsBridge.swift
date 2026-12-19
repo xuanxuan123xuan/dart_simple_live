@@ -24,7 +24,9 @@ private final class RootTabs: UITabBarController {
 
 @MainActor
 final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
-  private weak var host: FlutterViewController?
+  // The implicit engine may register plugins before its view is attached.
+  private let registrar: FlutterPluginRegistrar
+  private var host: FlutterViewController? { registrar.viewController as? FlutterViewController }
   private let channel: FlutterMethodChannel
   private var overlay: TabOverlay?
   private var tabs: RootTabs?
@@ -34,10 +36,10 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   private var version = 0
   private var lastInsets: [Double]?
 
-  init(controller: FlutterViewController) {
-    host = controller
+  init(registrar: FlutterPluginRegistrar) {
+    self.registrar = registrar
     channel = FlutterMethodChannel(
-      name: "simple_live/ios_tabs", binaryMessenger: controller.binaryMessenger
+      name: "simple_live/ios_tabs", binaryMessenger: registrar.messenger()
     )
     super.init()
     channel.setMethodCallHandler { [weak self] call, result in

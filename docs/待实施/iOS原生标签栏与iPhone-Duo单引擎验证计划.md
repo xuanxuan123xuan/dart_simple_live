@@ -2,7 +2,9 @@
 
 **状态**　2026-12-19 · 已开始正式 App 接入。首版为默认关闭的实验选项，尚未通过 Xcode 编译和真机验收。
 
-**本轮决定**　结束独立 Demo 的播放专项验证，不再重跑本地文件与 HTTP 的 72 次折叠对照。模拟器播放推进波动保留为未归因记录，不阻塞主标签栏接入。未修改播放器、录制逻辑和发布工作流。
+**本轮决定**　结束独立 Demo 的播放专项验证，不再重跑本地文件与 HTTP 的 72 次折叠对照。模拟器播放推进波动保留为未归因记录，不阻塞主标签栏接入。未修改播放器和录制逻辑。
+
+**IPA 构建**　[单独构建](../../.github/workflows/build_ios_ipa_ohos_branch.yml)与[全平台发布](../../.github/workflows/release_all_platforms.yml)的 iOS 任务均使用 `xcode-27`，通过[共享脚本](../../.github/scripts/setup_ios_toolchain.sh)选择并校验 Xcode 27.3（27C47）和 iPhoneOS 27.3 SDK。Flutter 与正式项目保持 3.44.7。最低部署目标从 iOS 14 调整至 iOS 15，与 IPA 源标注一致。原生标签栏的启用条件仍为 iOS 26 及以上的 iPhone。
 
 **试用与回退**　在「设置 → 主页设置 → iOS 原生标签栏（实验性）」开启，返回主页面生效。首版仅尝试在 iOS 26 及以上的 iPhone 启用。随时关闭即可恢复原有 Flutter 玻璃或普通导航。设备不支持、通道不可用、握手超时、初始布局无效或状态同步失败时，本次会话自动回退。偏好保存到本机，主页排序仍按原有规则重启后生效。
 
@@ -10,7 +12,7 @@
 
 | 工作项 | 已接入的行为 | 代码 |
 | --- | --- | --- |
-| 启动与通道 | 保留现有 storyboard、Flutter 根控制器和插件注册。通过现有 binaryMessenger 注册 `simple_live/ios_tabs`。不新增引擎或窗口。 | [AppDelegate](../../simple_live_app/ios/Runner/AppDelegate.swift)、[NativeTabsBridge](../../simple_live_app/ios/Runner/NativeTabsBridge.swift) |
+| 启动与通道 | 使用单窗口 UIScene 和 Main storyboard。隐式引擎初始化时注册插件和业务通道，原生标签栏在握手时通过 registrar 取得 Flutter 控制器。 | [Info.plist](../../simple_live_app/ios/Runner/Info.plist)、[AppDelegate](../../simple_live_app/ios/Runner/AppDelegate.swift)、[NativeTabsBridge](../../simple_live_app/ios/Runner/NativeTabsBridge.swift) |
 | 标签选择 | 按 `IndexedController.items` 的启动排序传递稳定 ID 和中文标题，复用现有 `setIndex`、按需建页、重复点击、菜单选择与更新红点。 | [IndexedPage](../../simple_live_app/lib/modules/indexed/indexed_page.dart)、[IosNativeTabs](../../simple_live_app/lib/modules/indexed/ios_native_tabs.dart)、[AppleMenuNavigation](../../simple_live_app/lib/routes/apple_menu_navigation.dart) |
 | 显隐 | 仅主路由处于当前页且转场完成时显示。侧滑取消、弹窗、底部菜单、加载遮罩与引导期间阻止误切。Toast 不参与阻断。 | [IosNativeTabs](../../simple_live_app/lib/modules/indexed/ios_native_tabs.dart) |
 | 布局 | UIKit 的内容区域换算到 Flutter 坐标。侧栏扣除横向可用宽度，底栏与系统安全区取较大值。首页、关注、分类按实际遮挡留白，Flutter 回退路径保留原来的 96。 | [IndexedNavigationLayout](../../simple_live_app/lib/modules/indexed/indexed_navigation_layout.dart) |
@@ -18,10 +20,10 @@
 
 ### 容器选择
 
-独立 Demo 曾采用同级容器和单窗口 UIScene。正式 App 现有通知、苹果菜单、图标、状态栏和后台音频通道均由根 Flutter 控制器注册。首版将透明标签容器作为该控制器的子控制器，避免在运行中替换根或重复注册插件。暂不迁移 UIScene。两种容器的层级不同，Demo 的布局和触摸结果需要在正式 Runner 复核。
+Xcode 27 要求 UIKit 应用采用 UIScene。正式 App 使用 FlutterSceneDelegate，保留现有 Flutter 根控制器，将透明标签容器作为其子控制器。通知、苹果菜单、图标、状态栏和后台音频通道在 `didInitializeImplicitFlutterEngine` 中绑定，不再从启动回调读取窗口。独立 Demo 使用同级容器，布局和触摸结果仍需在正式 Runner 复核。
 
 ```text
-UIWindow
+UIWindowScene → UIWindow
 └── FlutterViewController（现有根控制器）
     ├── Flutter 页面树 → Navigator → IndexedStack
     └── TabOverlay（只接收系统标签栏范围内的触摸）

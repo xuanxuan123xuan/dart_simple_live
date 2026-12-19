@@ -5,7 +5,7 @@ import AVFoundation
 import MediaPlayer
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var iosMenuChannel: FlutterMethodChannel?
   private var nativeTabs: NativeTabsBridge?
   private var backgroundPlaybackChannel: FlutterMethodChannel?
@@ -18,105 +18,105 @@ import MediaPlayer
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    // Flutter 3.22 的插件注册方式。上游 52318b3 改用的
-    // FlutterImplicitEngineDelegate / didInitializeImplicitFlutterEngine 是
-    // Flutter 3.35+ 才有的 API,本分支钉在 3.22,需用此经典注册方式。
-    GeneratedPluginRegistrant.register(with: self)
     UNUserNotificationCenter.current().delegate = self
-    if let controller = window?.rootViewController as? FlutterViewController {
-      let channel = FlutterMethodChannel(
-        name: "simple_live/live_notifications",
-        binaryMessenger: controller.binaryMessenger
-      )
-      iosMenuChannel = FlutterMethodChannel(
-        name: "simple_live/ios_menu",
-        binaryMessenger: controller.binaryMessenger
-      )
-      configureBackgroundPlayback(controller: controller)
-      nativeTabs = NativeTabsBridge(controller: controller)
-      channel.setMethodCallHandler { call, result in
-        if call.method == "showLiveStart" {
-          let args = call.arguments as? [String: Any]
-          let title = args?["title"] as? String ?? "特别关注开播了"
-          let body = args?["body"] as? String ?? "点击回到 Simple Live"
-          self.showLiveStartNotification(title: title, body: body)
-          result(nil)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
 
-      // 状态栏隐藏：SystemChrome 在 iOS 26 转场动画后被 scene-based 管理重置。
-      // LiveContainer 的 rootViewController 是 FlutterViewController 基类实例，
-      // 不能用子类 cast（会失败导致 channel 不注册、app 启动崩溃）。
-      // 统一走 setStatusBarHidden 全局控制 + 周期重试对抗系统恢复。
-      let statusBarChannel = FlutterMethodChannel(
-        name: "simple_live/status_bar",
-        binaryMessenger: controller.binaryMessenger
-      )
-      statusBarChannel.setMethodCallHandler { call, result in
-        if call.method == "setHidden" {
-          let hidden = (call.arguments as? Bool) ?? false
-          DispatchQueue.main.async {
-            Self.applyStatusBar(hidden: hidden, retries: 0)
-          }
-          result(nil)
-        } else {
-          result(FlutterMethodNotImplemented)
-        }
-      }
-
-      let appIconChannel = FlutterMethodChannel(
-        name: "simple_live/app_icon",
-        binaryMessenger: controller.binaryMessenger
-      )
-      appIconChannel.setMethodCallHandler { call, result in
-        guard call.method == "setIcon" else {
-          result(FlutterMethodNotImplemented)
-          return
-        }
-        guard UIApplication.shared.supportsAlternateIcons else {
-          result(FlutterError(
-            code: "APP_ICON_UNSUPPORTED",
-            message: "This device does not support alternate app icons.",
-            details: nil
-          ))
-          return
-        }
+  // UIScene creates the storyboard controller after the application launch callback.
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    let channel = FlutterMethodChannel(
+      name: "simple_live/live_notifications",
+      binaryMessenger: messenger
+    )
+    iosMenuChannel = FlutterMethodChannel(
+      name: "simple_live/ios_menu",
+      binaryMessenger: messenger
+    )
+    configureBackgroundPlayback(messenger: messenger)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SimpleLiveNativeTabs") {
+      nativeTabs = NativeTabsBridge(registrar: registrar)
+    }
+    channel.setMethodCallHandler { call, result in
+      if call.method == "showLiveStart" {
         let args = call.arguments as? [String: Any]
-        let icon = args?["icon"] as? String
-        // The primary icon is AppIcon, which resolves to AppIcon.icon on
-        // iOS 26+ (Liquid Glass) and to AppIcon.appiconset below that. Modern
-        // therefore means "no alternate". actool requires the .icon bundle and
-        // the catalog's primary set to share a name, so both are AppIcon.
-        let alternateIconName: String? =
-          (icon == "modern" || icon == "simplelive") ? nil : "AppIconSimpleLive"
-        if UIApplication.shared.alternateIconName == alternateIconName {
-          result(nil)
-          return
-        }
+        let title = args?["title"] as? String ?? "特别关注开播了"
+        let body = args?["body"] as? String ?? "点击回到 Simple Live"
+        self.showLiveStartNotification(title: title, body: body)
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
+    // 状态栏隐藏：SystemChrome 在 iOS 26 转场动画后被 scene-based 管理重置。
+    // 统一走 setStatusBarHidden 全局控制 + 周期重试对抗系统恢复。
+    let statusBarChannel = FlutterMethodChannel(
+      name: "simple_live/status_bar",
+      binaryMessenger: messenger
+    )
+    statusBarChannel.setMethodCallHandler { call, result in
+      if call.method == "setHidden" {
+        let hidden = (call.arguments as? Bool) ?? false
         DispatchQueue.main.async {
-          UIApplication.shared.setAlternateIconName(alternateIconName) { error in
-            if let error = error {
-              result(FlutterError(
-                code: "APP_ICON_SWITCH_FAILED",
-                message: error.localizedDescription,
-                details: nil
-              ))
-            } else {
-              result(nil)
-            }
+          Self.applyStatusBar(hidden: hidden, retries: 0)
+        }
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
+    let appIconChannel = FlutterMethodChannel(
+      name: "simple_live/app_icon",
+      binaryMessenger: messenger
+    )
+    appIconChannel.setMethodCallHandler { call, result in
+      guard call.method == "setIcon" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard UIApplication.shared.supportsAlternateIcons else {
+        result(FlutterError(
+          code: "APP_ICON_UNSUPPORTED",
+          message: "This device does not support alternate app icons.",
+          details: nil
+        ))
+        return
+      }
+      let args = call.arguments as? [String: Any]
+      let icon = args?["icon"] as? String
+      // The primary icon is AppIcon, which resolves to AppIcon.icon on
+      // iOS 26+ (Liquid Glass) and to AppIcon.appiconset below that. Modern
+      // therefore means "no alternate". actool requires the .icon bundle and
+      // the catalog's primary set to share a name, so both are AppIcon.
+      let alternateIconName: String? =
+        (icon == "modern" || icon == "simplelive") ? nil : "AppIconSimpleLive"
+      if UIApplication.shared.alternateIconName == alternateIconName {
+        result(nil)
+        return
+      }
+      DispatchQueue.main.async {
+        UIApplication.shared.setAlternateIconName(alternateIconName) { error in
+          if let error = error {
+            result(FlutterError(
+              code: "APP_ICON_SWITCH_FAILED",
+              message: error.localizedDescription,
+              details: nil
+            ))
+          } else {
+            result(nil)
           }
         }
       }
     }
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
-  private func configureBackgroundPlayback(controller: FlutterViewController) {
+  private func configureBackgroundPlayback(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(
       name: "simple_live/background_playback",
-      binaryMessenger: controller.binaryMessenger
+      binaryMessenger: messenger
     )
     backgroundPlaybackChannel = channel
     channel.setMethodCallHandler { [weak self] call, result in
@@ -153,8 +153,10 @@ import MediaPlayer
         result(FlutterMethodNotImplemented)
       }
     }
-    configureAudioSessionNotifications()
-    configureRemoteCommands()
+    if !remoteCommandsConfigured {
+      configureAudioSessionNotifications()
+      configureRemoteCommands()
+    }
   }
 
   private func activateAudioSession() throws {
@@ -193,7 +195,6 @@ import MediaPlayer
   }
 
   private func configureRemoteCommands() {
-    guard !remoteCommandsConfigured else { return }
     remoteCommandsConfigured = true
     let commandCenter = MPRemoteCommandCenter.shared()
     commandCenter.playCommand.isEnabled = true

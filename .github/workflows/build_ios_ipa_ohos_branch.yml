@@ -1,17 +1,6 @@
 name: 构建 iOS IPA
 
-# 本分支专用的 iOS 构建。
-#
-# 与 publish_app_release_ios_manual.yml 分开的原因：那个 workflow 钉
-# flutter-version 3.41.x，服务的是主线；本分支已随全平台升级到
-# Flutter 3.41.x（intl 0.20.2 + onPopInvokedWithResult 适配），
-# 依赖与 pubspec 保持一致。
-#
-# 注意：不读 simple_live_app/.fvmrc。HarmonyOS hap 走 build_ohos_hap.ps1 里
-# 自带的 OHOS Flutter fork（oh-3.41.9-release 线，GitHub 镜像），也不读 .fvmrc。
-#
-# Modern 图标使用 Icon Composer 的 .icon 格式，需要 Xcode 26 编译。
-#
+# iOS 工具链与全平台发布工作流保持一致。
 # 产物默认是未签名 IPA，需要 AltStore / Sideloadly 之类的工具侧载。
 # 配好证书 secrets 后可勾选 signed 产出可直接安装的已签名 IPA。
 
@@ -49,13 +38,11 @@ permissions:
   contents: write
 
 env:
-  # 与 simple_live_app/pubspec.yaml 里那 7 处 "Flutter 3.22 compatible" 对齐。
-  FLUTTER_VERSION: "3.41.x"
-  XCODE_VERSION: "26.0"
+  FLUTTER_VERSION: "3.44.7"
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
 
     steps:
@@ -64,10 +51,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - name: 选择 Xcode ${{ env.XCODE_VERSION }}
-        uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ env.XCODE_VERSION }}
+      - name: 选择 Xcode 并校验 iPhoneOS SDK
+        run: bash .github/scripts/setup_ios_toolchain.sh
 
       - name: 配置 Flutter
         uses: subosito/flutter-action@v2
@@ -84,25 +69,6 @@ jobs:
       - name: 同步派生版本文件
         run: dart run simple_live_app/tool/app_version.dart sync
 
-      # pubspec 的依赖钉版与所用 Flutter 必须一致，否则 pub get 会在
-      # flutter_localizations 的 intl 传递依赖上失败。这里提前核对，
-      # 让报错指向真正的原因而不是一长串 version solving 输出。
-      - name: 校验工具链与 pubspec 钉住版本一致
-        shell: bash
-        run: |
-          actual="$(flutter --version | sed -n 's/^Flutter \([0-9.]*\).*/\1/p' | head -1)"
-          echo "Flutter: $actual"
-          echo "Xcode:   $(xcodebuild -version | head -1)"
-          if [[ "$actual" != 3.41.* ]]; then
-            echo "::error::Flutter $actual 与 pubspec 的 3.41 pin 不符。" >&2
-            echo "本分支依赖按 Flutter 3.41 钉死（intl 0.20.2 等），换版本需同时调整这些依赖。" >&2
-            exit 1
-          fi
-          intl_pin="$(sed -n 's/^  intl:[[:space:]]*\([0-9.]*\).*/\1/p' simple_live_app/pubspec.yaml | head -1)"
-          if [[ "$intl_pin" != "0.20.2" ]]; then
-            echo "::warning::pubspec 的 intl 已改为 $intl_pin，不再是 3.41 线的 0.20.2；请确认 FLUTTER_VERSION 是否也该跟着调整。"
-          fi
-
       - name: 解析依赖
         working-directory: simple_live_app
         run: flutter pub get
@@ -114,8 +80,6 @@ jobs:
           # iOS 26+ 用 .icon 出液态玻璃，更低版本回落到 appiconset 的扁平图。
           test -f simple_live_app/ios/Runner/AppIcon.icon/icon.json
           test -f simple_live_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
-          xcode_major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')"
-          test "$xcode_major" -ge 26
 
       - name: 运行 core 单元测试（离线，不含真实平台 API 集成测试）
         if: ${{ inputs.run_tests }}
@@ -271,6 +235,8 @@ jobs:
             echo "|---|---|"
             echo "| 版本 | ${APP_VERSION} |"
             echo "| Flutter | ${FLUTTER_VERSION} |"
+            echo "| Xcode | $(xcodebuild -version | head -1) |"
+            echo "| iOS SDK | $(xcrun --sdk iphoneos --show-sdk-version) |"
             echo "| 提交 | \`${short_sha}\` |"
             echo "| 大小 | ${size} |"
             echo "| SHA-256 | \`${sha}\` |"

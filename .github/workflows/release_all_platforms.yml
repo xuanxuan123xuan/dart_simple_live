@@ -42,9 +42,7 @@ concurrency:
 env:
   # Flutter 3.44.7 includes the Android external-texture fence leak fix.
   FLUTTER_VERSION: "3.44.7"
-  # iOS 当前构建已验证通过 Xcode 26.0；macOS 的 Icon Composer 资源使用
-  # 与 macOS 26 主机匹配的较新工具链，避免 AssetCatalogAgent 崩溃。
-  APPLE_XCODE_VERSION: "26.0"
+  # iOS 单独在 setup_ios_toolchain.sh 锁定 Xcode 和 iPhoneOS SDK。
   MACOS_XCODE_VERSION: "26.6"
   FASTFORGE_VERSION: "0.6.10"
 
@@ -312,16 +310,15 @@ jobs:
   ios:
     name: iOS IPA
     needs: prepare
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: ${{ env.APPLE_XCODE_VERSION }}
+      - name: 选择 Xcode 并校验 iPhoneOS SDK
+        run: bash .github/scripts/setup_ios_toolchain.sh
 
       - uses: subosito/flutter-action@v2
         with:
@@ -346,8 +343,6 @@ jobs:
           # iOS 26+ 用 .icon 出液态玻璃，更低版本回落到 appiconset 的扁平图。
           test -f simple_live_app/ios/Runner/AppIcon.icon/icon.json
           test -f simple_live_app/ios/Runner/Assets.xcassets/AppIcon.appiconset/Contents.json
-          xcode_major="$(xcodebuild -version | sed -n 's/^Xcode \([0-9]*\).*/\1/p')"
-          test "$xcode_major" -ge 26
 
       - name: 导入签名证书与描述文件
         if: ${{ needs.prepare.outputs.signed_ios == 'true' }}
