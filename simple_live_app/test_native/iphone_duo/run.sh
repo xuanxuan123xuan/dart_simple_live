@@ -12,7 +12,6 @@ if [[ ${1:-} == preview ]]; then
   launch_status=$?
   set -e
   printf 'launchStatus=%s\n' "$launch_status" >> "$REPORT/launch.log"
-  trap 'xcrun simctl terminate "$DUO_UDID" com.simplelive.app || true' EXIT
   container_output="$REPORT/app-container.log"
   xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data \
     > "$container_output" 2>&1 &
