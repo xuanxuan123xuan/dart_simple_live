@@ -297,7 +297,9 @@ gh workflow run iphone_duo.yml --ref dev -f source=fixture -f room=100 -f video=
 - 默认 `fixture` 用本地测试视频和模拟弹幕进入直播间，复用 App 的播放器、原生姿态桥接和直播间页面。该模式可以检查播放连续性，无法验证平台直播源是否可用。
 - 测试在线房间时选择 `douyu` 或 `huya`，填写正在直播的数字房间 ID。结果会受运行节点网络和开播状态影响。
 - 在运行页面的 Artifacts 下载 `iPhone-Duo-<运行编号>-<尝试次数>`，解压整个目录后打开 `report.html`。产物保留 7 天。截图旁的 JSON 与 `posture.json` 记录分区、窗口大小、键盘高度和播放状态。
-- 重点核对 04–06 和 09–10 的视频、互动区、更多菜单和键盘是否避开铰链，07–08 的全屏切换是否保持播放，16–17 是否恢复单屏。角度扫描仅记录系统返回值，帐篷模式仍需另行验证。
+- GitHub Actions 当前可以验证 App 安装启动、双显示器截图、录屏、页面初始化和播放状态落盘。它不能通过 `xcrun simctl` 命令切换 Duo 的开合、旋转或帐篷姿态。
+- Apple 的姿态控制入口是 Simulator 的 Device Hub 图形控制按钮。当前 Runner 的 `simctl help` 没有 hinge、fold、pose 或 Device Hub 控制子命令，XCUITest 的 `XCUIDevice.hinge.angle` 在该模拟器上也返回 unsupported。因此 GitHub 产物中的姿态状态只能作为观察结果，不能作为自动切换姿态的验收证据。
+- 04–06、09–10、16–17 的交互和姿态切换需要在可操作 Device Hub 的 macOS 环境或真机执行。GitHub Actions 只保留启动截图和当前系统姿态截图，并在报告中标明未执行原生铰链切换。
 - `video=true` 时同时尝试保存 `rotation.mp4`。切换内外屏可能中断录屏，可对照逐帧截图检查。运行失败时也会尝试上传已收集的结果。
 
 ### 真机测试
