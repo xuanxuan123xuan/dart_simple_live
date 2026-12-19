@@ -80,6 +80,10 @@ Future<void> main(List<String> args) async {
   };
   runApp(AppGlassController.wrap(const app.MyApp()));
   await WidgetsBinding.instance.endOfFrame;
+  _startStateJournal(output);
+  if (Platform.environment['DUO_AUTO_ROOM'] == '1') {
+    unawaited(Future<void>.delayed(const Duration(seconds: 5), commandRoom));
+  }
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 19347);
   await for (final request in server) {
     try {
@@ -107,6 +111,25 @@ Future<void> main(List<String> args) async {
     } finally {
       await request.response.close();
     }
+  }
+}
+
+void _startStateJournal(Directory output) {
+  final stateFile = File('${output.path}/live-state.json');
+  Timer.periodic(const Duration(seconds: 1), (_) {
+    try {
+      stateFile.writeAsStringSync(jsonEncode(snapshot()));
+    } catch (_) {
+      // The first frame after a route transition can briefly lack a controller.
+    }
+  });
+}
+
+Future<void> commandRoom() async {
+  try {
+    await command('room');
+  } catch (error, stackTrace) {
+    debugPrint('Duo automatic room failed: $error\n$stackTrace');
   }
 }
 

@@ -6,26 +6,34 @@ if [[ ${1:-} == preview ]]; then
   mkdir -p "$REPORT"
   xcrun simctl install "$DUO_UDID" "$RUNNER_TEMP/duo-build/Build/Products/Debug-iphonesimulator/Runner.app"
   set +e
-  SIMCTL_CHILD_DUO_UI_TEST=1 xcrun simctl launch "$DUO_UDID" com.simplelive.app \
+  SIMCTL_CHILD_DUO_UI_TEST=1 SIMCTL_CHILD_DUO_AUTO_ROOM=1 \
+    xcrun simctl launch "$DUO_UDID" com.simplelive.app \
     -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN > "$REPORT/launch.log" 2>&1
   launch_status=$?
   set -e
   printf 'launchStatus=%s\n' "$launch_status" >> "$REPORT/launch.log"
   trap 'xcrun simctl terminate "$DUO_UDID" com.simplelive.app || true' EXIT
+  container=$(xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data || true)
+  state_file="$container/Documents/Duo/live-state.json"
+  for _ in {1..90}; do
+    [[ -s "$state_file" ]] && break
+    sleep 1
+  done
   for scene in home room; do
     if [[ "$scene" == room ]]; then
-      curl -fsS --max-time 90 -X POST http://127.0.0.1:19347/room > /dev/null \
-        2>> "$REPORT/preview-errors.log" || true
-      sleep 8
+      for _ in {1..90}; do
+        if [[ -s "$state_file" ]] && grep -q '"room":true' "$state_file"; then
+          break
+        fi
+        sleep 1
+      done
     fi
-    : > "$REPORT/preview-$scene.json"
-    for _ in {1..45}; do
-      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state \
-          > "$REPORT/preview-$scene.json" 2>> "$REPORT/preview-errors.log"; then
-        break
-      fi
-      sleep 1
-    done
+    if [[ -s "$state_file" ]]; then
+      cp "$state_file" "$REPORT/preview-$scene.json"
+    else
+      : > "$REPORT/preview-$scene.json"
+      echo "state file not found: $state_file" >> "$REPORT/preview-errors.log"
+    fi
     for display in 1 3; do
       if ! xcrun simctl io "$DUO_UDID" screenshot --display="$display" \
           "$REPORT/preview-$scene-$display.png" \
@@ -52,6 +60,11 @@ if [[ ${1:-} == collect ]]; then
       xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/last-screen-$display.png" || true
     done
   fi
+  if [[ -d "$REPORT/duo.xcresult" ]]; then
+    xcrun xcresulttool export attachments \
+      --path "$REPORT/duo.xcresult" \
+      --output-path "$REPORT/xcresult-attachments" || true
+  fi
   xcrun simctl shutdown "$DUO_UDID" || true
   exit 0
 fi
@@ -75,4 +88,5 @@ xcodebuild test-without-building -workspace Runner.xcworkspace \
   -scheme DuoUITests -configuration Debug -destination "id=$DUO_UDID" \
   -derivedDataPath "$RUNNER_TEMP/duo-build" -parallel-testing-enabled NO \
   -only-testing:DuoUITests/DuoUITests/testBookMode \
+  -resultBundlePath "$REPORT/duo.xcresult" \
   > "$log" 2>&1
