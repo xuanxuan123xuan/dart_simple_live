@@ -20,16 +20,37 @@ capture_display() {
   echo "screenshot timed out after 15 seconds" >> "$output"
   return 124
 }
+run_bounded() {
+  local seconds="$1"
+  local output="$2"
+  shift 2
+  "$@" > "$output" 2>&1 &
+  local pid=$!
+  for _ in $(seq 1 "$seconds"); do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return $?
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  echo "command timed out after ${seconds} seconds" >> "$output"
+  return 124
+}
 if [[ ${1:-} == preview ]]; then
   # This smoke test is independent of the numbered XCTest assertions.
   mkdir -p "$REPORT"
-  xcrun simctl install "$DUO_UDID" "$RUNNER_TEMP/duo-build/Build/Products/Debug-iphonesimulator/Runner.app"
-  set +e
-  SIMCTL_CHILD_DUO_UI_TEST=1 SIMCTL_CHILD_DUO_AUTO_ROOM=1 \
+  install_status=0
+  run_bounded 90 "$REPORT/install.log" xcrun simctl install "$DUO_UDID" \
+    "$RUNNER_TEMP/duo-build/Build/Products/Debug-iphonesimulator/Runner.app" || \
+    install_status=$?
+  launch_status=0
+  run_bounded 90 "$REPORT/launch.log" env \
+    SIMCTL_CHILD_DUO_UI_TEST=1 SIMCTL_CHILD_DUO_AUTO_ROOM=1 \
     xcrun simctl launch "$DUO_UDID" com.simplelive.app \
-    -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN > "$REPORT/launch.log" 2>&1
-  launch_status=$?
-  set -e
+    -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || launch_status=$?
+  printf 'installStatus=%s\n' "$install_status" >> "$REPORT/install.log"
   printf 'launchStatus=%s\n' "$launch_status" >> "$REPORT/launch.log"
   container_output="$REPORT/app-container.log"
   xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data \
