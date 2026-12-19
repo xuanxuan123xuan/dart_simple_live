@@ -19,12 +19,15 @@ import 'package:simple_live_app/services/app_update_service.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
+const _duoUiTest = bool.fromEnvironment('DUO_UI_TEST', defaultValue: false);
+const _duoAutoRoom = bool.fromEnvironment('DUO_AUTO_ROOM', defaultValue: false);
+
 // Separate Flutter target for the GitHub Actions preview. It deliberately
 // observes the current system pose and never tries to change Device Hub pose.
 Future<void> main(List<String> args) async {
   if (!kDebugMode ||
       !Platform.isIOS ||
-      Platform.environment['DUO_UI_TEST'] != '1') {
+      (!_duoUiTest && Platform.environment['DUO_UI_TEST'] != '1')) {
     throw UnsupportedError('Duo preview requires an iOS debug simulator');
   }
   WidgetsFlutterBinding.ensureInitialized();
@@ -65,7 +68,7 @@ Future<void> main(List<String> args) async {
   runApp(AppGlassController.wrap(const app.MyApp()));
   await WidgetsBinding.instance.endOfFrame;
   _startStateJournal(output);
-  if (Platform.environment['DUO_AUTO_ROOM'] == '1') {
+  if (_duoAutoRoom || Platform.environment['DUO_AUTO_ROOM'] == '1') {
     unawaited(Future<void>.delayed(const Duration(seconds: 12), commandRoom));
   }
 }

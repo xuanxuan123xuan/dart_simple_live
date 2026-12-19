@@ -62,14 +62,6 @@ capture_simulator_diagnostics() {
     --predicate 'processImagePath CONTAINS[c] "Runner" OR processImagePath CONTAINS[c] "com.simplelive" OR eventMessage CONTAINS[c] "Flutter"' || true
 }
 
-set_simulator_environment() {
-  local auto_room="$1"
-  run_bounded 15 "$REPORT/simulator-env.log" xcrun simctl spawn \
-    "$DUO_UDID" launchctl setenv DUO_UI_TEST 1
-  run_bounded 15 "$REPORT/simulator-auto-room.log" xcrun simctl spawn \
-    "$DUO_UDID" launchctl setenv DUO_AUTO_ROOM "$auto_room"
-}
-
 wait_for_state() {
   for _ in $(seq 1 60); do
     if [[ -n "${state_file:-}" && -s "$state_file" ]]; then
@@ -144,11 +136,6 @@ if [[ "$install_status" != 0 ]]; then
 fi
 
 launch_status=0
-auto_room=0
-if [[ "$DUO_SOURCE" == fixture ]]; then
-  auto_room=1
-fi
-set_simulator_environment "$auto_room"
 run_bounded 90 "$REPORT/launch.log" env \
   xcrun simctl launch "$DUO_UDID" com.simplelive.app \
   -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || launch_status=$?
