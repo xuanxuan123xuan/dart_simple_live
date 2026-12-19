@@ -189,7 +189,7 @@ class DouyuPassport {
     for (final raw in values ?? const <String>[]) {
       try {
         final cookie = Cookie.fromSetCookieValue(raw);
-        if (!_cookieDomainAllowsPassport(cookie.domain)) continue;
+        if (!_cookieDomainAllowsDouyu(cookie.domain)) continue;
         if (cookie.maxAge == 0 ||
             (cookie.expires != null &&
                 !cookie.expires!.isAfter(DateTime.now()))) {
@@ -203,7 +203,7 @@ class DouyuPassport {
     }
   }
 
-  bool _cookieDomainAllowsPassport(String? domain) {
+  bool _cookieDomainAllowsDouyu(String? domain) {
     if (domain == null || domain.trim().isEmpty) return true;
     final normalized = domain.trim().toLowerCase().replaceFirst('.', '');
     return _isDouyuHost(normalized);
