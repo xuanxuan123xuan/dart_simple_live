@@ -322,8 +322,8 @@ flutter build ios --simulator --debug --config-only --no-pub \
 然后在 Xcode 中打开 `simple_live_app/ios/Runner.xcworkspace`，运行到 iPhone Duo 模拟器。
 这个专用入口需要同时满足两类配置。`DUO_SOURCE` 和 `DUO_ROOM` 在构建时通过
 `--dart-define` 写入，`DUO_UI_TEST` 和 `DUO_AUTO_ROOM` 则必须在启动进程时通过
-`SIMCTL_CHILD_` 环境变量传入。使用 Xcode 运行时，在 Scheme 的 Run Environment
-Variables 中加入下面两个变量。
+环境变量传入。使用 Xcode 运行时，在 Scheme 的 Run Environment Variables 中加入下面
+两个变量。
 
 ```text
 DUO_UI_TEST=1
@@ -335,9 +335,9 @@ DUO_AUTO_ROOM=1
 ```sh
 UDID="设备 UUID"
 APP="simple_live_app/build/ios/iphonesimulator/Runner.app"
-export SIMCTL_CHILD_DUO_UI_TEST=1
-export SIMCTL_CHILD_DUO_AUTO_ROOM=1
 xcrun simctl install "$UDID" "$APP"
+xcrun simctl spawn "$UDID" launchctl setenv DUO_UI_TEST 1
+xcrun simctl spawn "$UDID" launchctl setenv DUO_AUTO_ROOM 1
 xcrun simctl launch "$UDID" com.simplelive.app \
   -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
 ```
