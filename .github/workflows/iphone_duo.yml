@@ -61,6 +61,20 @@ jobs:
           sed -i.bak 's#^FLUTTER_TARGET=.*#FLUTTER_TARGET=test_native/iphone_duo/simulator.dart#' \
             ios/Flutter/Generated.xcconfig
           grep '^FLUTTER_TARGET=' ios/Flutter/Generated.xcconfig
+          cd ios
+          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-document
+          ruby -rxcodeproj -e '
+            project = Xcodeproj::Project.open("Pods/Pods.xcodeproj")
+            project.targets.each do |target|
+              target.build_configurations.each do |config|
+                minimum = config.build_settings["IPHONEOS_DEPLOYMENT_TARGET"]
+                if minimum && minimum.to_f < 15
+                  config.build_settings["IPHONEOS_DEPLOYMENT_TARGET"] = "15.0"
+                end
+              end
+            end
+            project.save
+          '
       - name: 构建 Simple Live Runner
         working-directory: simple_live_app/ios
         run: |
