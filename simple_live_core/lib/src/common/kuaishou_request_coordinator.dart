@@ -500,10 +500,16 @@ class KuaishouRequestCoordinator {
     }
   }
 
-  Future<void> _waitUninterruptible(Duration duration) {
-    final completer = Completer<void>();
-    Timer(duration, completer.complete);
-    return completer.future;
+  Future<void> _waitUninterruptible(Duration duration) async {
+    // Timer truncates fractional milliseconds. Round up and check elapsed
+    // time so an early wake-up cannot shorten the minimum request interval.
+    final timer = Stopwatch()..start();
+    var remaining = duration;
+    while (remaining > Duration.zero) {
+      final milliseconds = (remaining.inMicroseconds + 999) ~/ 1000;
+      await Future<void>.delayed(Duration(milliseconds: milliseconds));
+      remaining = duration - timer.elapsed;
+    }
   }
 
   /// 缓存一个成功结果（供后续短窗口复用）。
