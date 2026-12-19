@@ -205,7 +205,8 @@ class DouyuPassport {
 
   bool _cookieDomainAllowsDouyu(String? domain) {
     if (domain == null || domain.trim().isEmpty) return true;
-    final normalized = domain.trim().toLowerCase().replaceFirst('.', '');
+    final normalized =
+        domain.trim().toLowerCase().replaceFirst(RegExp(r'^\.'), '');
     return _isDouyuHost(normalized);
   }
 

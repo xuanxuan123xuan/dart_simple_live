@@ -120,9 +120,10 @@ void main() {
     final dio = Dio()..interceptors.add(protocol);
     final passport = DouyuPassport(dio: dio);
     await passport.generateQrCode();
+    expect(await passport.poll(), DouyuQrStatus.waiting);
 
-    expect(
-      () => passport.poll(),
+    await expectLater(
+      passport.poll(),
       throwsA(isA<CoreError>()),
     );
   });
@@ -140,6 +141,7 @@ void main() {
     final passport = DouyuPassport(dio: dio);
 
     await passport.generateQrCode();
+    expect(await passport.poll(), DouyuQrStatus.waiting);
 
     expect(await passport.poll(), DouyuQrStatus.authorized);
     expect(passport.ltp0, 'refresh-1');

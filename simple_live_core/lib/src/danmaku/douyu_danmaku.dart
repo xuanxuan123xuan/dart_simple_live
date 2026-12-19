@@ -94,6 +94,25 @@ class DouyuDanmaku implements LiveDanmaku {
   }
 
   bool decodeMessage(List<int> data) {
+    // One WebSocket message may contain several length-prefixed packets.
+    // Control packets can precede chat messages in the same batch.
+    final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+    final header = ByteData.sublistView(bytes);
+    var offset = 0;
+    var accepted = false;
+    while (offset + 13 <= bytes.length) {
+      final length = header.getUint32(offset, Endian.little);
+      final end = offset + 4 + length;
+      if (length < 9 || end > bytes.length) break;
+      if (_decodePacket(Uint8List.sublistView(bytes, offset, end))) {
+        accepted = true;
+      }
+      offset = end;
+    }
+    return accepted;
+  }
+
+  bool _decodePacket(Uint8List data) {
     try {
       String? result = deserializeDouyu(data);
       if (result == null) {
@@ -144,8 +163,8 @@ class DouyuDanmaku implements LiveDanmaku {
       List<int> buffer = utf8.encode(body);
 
       var writer = BinaryWriter([]);
-      writer.writeInt(4 + 4 + body.length + 1, 4, endian: Endian.little);
-      writer.writeInt(4 + 4 + body.length + 1, 4, endian: Endian.little);
+      writer.writeInt(4 + 4 + buffer.length + 1, 4, endian: Endian.little);
+      writer.writeInt(4 + 4 + buffer.length + 1, 4, endian: Endian.little);
       writer.writeInt(clientSendToServer, 2, endian: Endian.little);
       writer.writeInt(encrypted, 1, endian: Endian.little);
       writer.writeInt(reserved, 1, endian: Endian.little);
