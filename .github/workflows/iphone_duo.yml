@@ -62,9 +62,21 @@ jobs:
             -scheme DuoUITests -configuration Debug -destination "id=$DUO_UDID" \
             -derivedDataPath "$RUNNER_TEMP/duo-build" -parallel-testing-enabled NO \
             -quiet
+      - name: 启动 Duo 并等待系统就绪
+        id: boot
+        timeout-minutes: 6
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl bootstatus "$DUO_UDID" -b
       - name: 进入直播间并切换折叠姿态
+        timeout-minutes: 8
         working-directory: simple_live_app/ios
         run: bash ../test_native/iphone_duo/run.sh
+      - name: 收集 App 截图和测试日志
+        if: always() && steps.boot.outcome == 'success'
+        timeout-minutes: 2
+        working-directory: simple_live_app/ios
+        run: bash ../test_native/iphone_duo/run.sh collect
       - name: 汇总截图和姿态，检查播放状态
         if: always()
         run: python3 .github/scripts/iphone_duo.py report
