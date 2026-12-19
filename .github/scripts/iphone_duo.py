@@ -43,6 +43,9 @@ def report(root, source):
     rows = {}
     errors = []
     cards = []
+    xctest_log = (root / "xctest.log").read_text(encoding="utf-8") \
+        if (root / "xctest.log").exists() else ""
+    hinge_skipped = "Duo hinge angle automation is disabled" in xctest_log
     for path in sorted(root.glob("[0-9][0-9]-*.json")):
         image = path.with_suffix(".png")
         if not image.is_file() or image.stat().st_size == 0:
@@ -55,37 +58,53 @@ def report(root, source):
         cards.append(f'<article><h2>{label}</h2><a href="{filename}">'
                      f'<img src="{filename}"></a><details><summary>查看姿态与播放数据</summary>'
                      f'<pre>{details}</pre></details></article>')
-    if len(rows) != 17:
-        errors.append(f"截图不完整，已采集 {len(rows)}/17")
-    for name, row in rows.items():
-        if not row.get("supported"):
-            errors.append(f"{name} 未收到原生分区信息")
-        if "home" not in name and not row.get("loaded"):
-            errors.append(f"{name} 直播间没有加载完成")
-        if "fullscreen" in name and not row.get("fullscreen"):
-            errors.append(f"{name} 没有进入全屏")
-        if "keyboard" in name and not row.get("keyboard"):
-            errors.append(f"{name} 未检测到软件键盘")
-        if ("cover" in name or "open" in name) and row.get("layoutKind") != "singlePane":
-            errors.append(f"{name} 未回到单屏")
-    modes = {row["layoutKind"] for name, row in rows.items()
-             if name in ("04-portrait", "09-landscape")}
-    for kind in sorted({"verticalBook", "horizontalSplit"} - modes):
-        errors.append(f"90° 旋转测试未观察到 {kind}，请核对系统分区与旋转方向")
-    playback = [row for name, row in rows.items() if "home" not in name]
-    if not any(row.get("playing") and row.get("videoWidth") for row in playback):
-        errors.append("未检测到视频画面")
-    if source == "fixture":
-        positions = [row.get("positionMs") or 0 for row in playback]
-        if not positions or positions[-1] <= positions[0]:
-            errors.append("测试视频进度没有前进")
-        if any(b + 500 < a for a, b in zip(positions, positions[1:])):
-            errors.append("切换姿态后测试视频进度回退")
+    for line in xctest_log.splitlines():
+        match = re.match(r"Duo ([a-z0-9-]+) captured$", line)
+        if not match:
+            continue
+        image = root / f"{match.group(1)}.png"
+        if not image.is_file():
+            continue
+        filename = html.escape(image.name)
+        cards.append(f'<article><h2>{html.escape(match.group(1))}</h2>'
+                     f'<a href="{filename}"><img src="{filename}"></a>'
+                     '<p>来自 XCUITest 附件，当前没有对应的姿态状态 JSON。</p></article>')
+    if hinge_skipped:
+        errors.append("当前模拟器未开放 hinge angle 控制，原生姿态切换未执行")
+    else:
+        if len(rows) != 17:
+            errors.append(f"截图不完整，已采集 {len(rows)}/17")
+        for name, row in rows.items():
+            if not row.get("supported"):
+                errors.append(f"{name} 未收到原生分区信息")
+            if "home" not in name and not row.get("loaded"):
+                errors.append(f"{name} 直播间没有加载完成")
+            if "fullscreen" in name and not row.get("fullscreen"):
+                errors.append(f"{name} 没有进入全屏")
+            if "keyboard" in name and not row.get("keyboard"):
+                errors.append(f"{name} 未检测到软件键盘")
+            if ("cover" in name or "open" in name) and row.get("layoutKind") != "singlePane":
+                errors.append(f"{name} 未回到单屏")
+        modes = {row["layoutKind"] for name, row in rows.items()
+                 if name in ("04-portrait", "09-landscape")}
+        for kind in sorted({"verticalBook", "horizontalSplit"} - modes):
+            errors.append(f"90° 旋转测试未观察到 {kind}，请核对系统分区与旋转方向")
+        playback = [row for name, row in rows.items() if "home" not in name]
+        if not any(row.get("playing") and row.get("videoWidth") for row in playback):
+            errors.append("未检测到视频画面")
+        if source == "fixture":
+            positions = [row.get("positionMs") or 0 for row in playback]
+            if not positions or positions[-1] <= positions[0]:
+                errors.append("测试视频进度没有前进")
+            if any(b + 500 < a for a, b in zip(positions, positions[1:])):
+                errors.append("切换姿态后测试视频进度回退")
     if (root / "flutter-errors.txt").exists():
         errors.append("Flutter 报告组件或布局异常，详见 flutter-errors.txt")
     (root / "posture.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
-    summary = [f"## iPhone Duo · {source} · {len(rows)}/17",
+    summary = [f"## iPhone Duo · {source} · {len(rows)}/{'0' if hinge_skipped else '17'}",
                "姿态按原生分区记录。角度测试无法独立证明帐篷模式。"]
+    if hinge_skipped:
+        summary.append("当前 Runner 不支持设置模拟铰链角度，已保留启动截图并跳过姿态断言。")
     if (root / "rotation.mp4").is_file():
         summary.append("录屏见 rotation.mp4，切换显示屏可能导致录屏中断。")
     else:

@@ -82,7 +82,7 @@ Future<void> main(List<String> args) async {
   await WidgetsBinding.instance.endOfFrame;
   _startStateJournal(output);
   if (Platform.environment['DUO_AUTO_ROOM'] == '1') {
-    unawaited(Future<void>.delayed(const Duration(seconds: 5), commandRoom));
+    unawaited(Future<void>.delayed(const Duration(seconds: 12), commandRoom));
   }
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 19347);
   await for (final request in server) {

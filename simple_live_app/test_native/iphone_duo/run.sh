@@ -30,10 +30,10 @@ if [[ ${1:-} == preview ]]; then
     container=$(tail -1 "$container_output" 2>/dev/null || true)
   fi
   state_file="$container/Documents/Duo/live-state.json"
-  sleep 20
+  sleep 5
   for scene in home room; do
     if [[ "$scene" == room ]]; then
-      sleep 25
+      sleep 35
     fi
     if [[ -s "$state_file" ]]; then
       cp "$state_file" "$REPORT/preview-$scene.json"
@@ -61,7 +61,7 @@ if [[ ${1:-} == preview ]]; then
 fi
 if [[ ${1:-} == collect ]]; then
   # Collect even when the Actions runner has timed out the test process.
-  grep -E '^Duo |error:|Test Case .*DuoUITests|TEST (FAILED|SUCCEEDED)|Testing failed|failed to launch|Early unexpected exit|Test runner exited' \
+  grep -E '^Duo |error:|skip|Test Case .*DuoUITests|TEST (FAILED|SUCCEEDED)|Testing failed|failed to launch|Early unexpected exit|Test runner exited' \
     "$log" | grep -viE 'https?://|cookie|token' > "$REPORT/xctest.log" || true
   tail -40 "$REPORT/xctest.log"
   container=$(xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data || true)
@@ -77,6 +77,29 @@ if [[ ${1:-} == collect ]]; then
     xcrun xcresulttool export attachments \
       --path "$REPORT/duo.xcresult" \
       --output-path "$REPORT/xcresult-attachments" || true
+    if [[ -s "$REPORT/xcresult-attachments/manifest.json" ]]; then
+      python3 - "$REPORT/xcresult-attachments/manifest.json" \
+        "$REPORT/xcresult-attachments" "$REPORT" <<'PY'
+import json
+import re
+import shutil
+import sys
+from pathlib import Path
+
+manifest, source_dir, report_dir = map(Path, sys.argv[1:])
+data = json.loads(manifest.read_text(encoding="utf-8"))
+for attachment in data.get("attachments", []):
+    exported = attachment.get("exportedFileName", "")
+    suggested = attachment.get("suggestedHumanReadableName", "")
+    if not exported.lower().endswith(".png") or not suggested:
+        continue
+    name = re.sub(r"_0_[0-9A-F-]+(?=\.png$)", "", suggested)
+    source = source_dir / exported
+    target = report_dir / name
+    if source.is_file():
+        shutil.copy2(source, target)
+PY
+    fi
   fi
   xcrun simctl shutdown "$DUO_UDID" || true
   exit 0

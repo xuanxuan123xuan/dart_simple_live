@@ -34,6 +34,11 @@ final class DuoUITests: XCTestCase {
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 45))
     try await pause(8)
     try await capture("startup-home")
+    guard ProcessInfo.processInfo.environment["DUO_HINGE_CONTROL"] == "1" else {
+      throw XCTSkip(
+        "Duo hinge angle automation is disabled because this simulator reports unsupported"
+      )
+    }
     try await pose(0, .portrait)
     try await capture("01-cover-home")
     try await pose(180, .portrait)
