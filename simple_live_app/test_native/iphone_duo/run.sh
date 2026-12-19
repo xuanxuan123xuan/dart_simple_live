@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
 set -euo pipefail
 log="$RUNNER_TEMP/duo-xctest.log"
+if [[ ${1:-} == preview ]]; then
+  # This smoke test is independent of the numbered XCTest assertions.
+  xcrun simctl install "$DUO_UDID" "$RUNNER_TEMP/duo-build/Build/Products/Debug-iphonesimulator/Runner.app"
+  SIMCTL_CHILD_DUO_UI_TEST=1 xcrun simctl launch "$DUO_UDID" com.simplelive.app \
+    -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+  trap 'xcrun simctl terminate "$DUO_UDID" com.simplelive.app || true' EXIT
+  for scene in home room; do
+    if [[ "$scene" == room ]]; then
+      curl -fsS --max-time 90 -X POST http://127.0.0.1:19347/room > /dev/null
+      sleep 8
+    fi
+    for _ in {1..45}; do
+      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-$scene.json"; then
+        break
+      fi
+      sleep 1
+    done
+    for display in 1 3; do
+      xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/preview-$scene-$display.png" || true
+    done
+    test -s "$REPORT/preview-$scene.json"
+  done
+  exit 0
+fi
 if [[ ${1:-} == collect ]]; then
   # Collect even when the Actions runner has timed out the test process.
   grep -E '^Duo |error:|Test Case .*DuoUITests|TEST (FAILED|SUCCEEDED)|Testing failed|failed to launch|Early unexpected exit|Test runner exited' \
@@ -13,24 +37,6 @@ if [[ ${1:-} == collect ]]; then
   if [[ ! -s "$REPORT/17-cover-return.png" ]]; then
     for display in 1 3; do
       xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/last-screen-$display.png" || true
-    done
-  fi
-  # Keep a real room preview if XCTest cannot drive the hinge. These files
-  # are separate from the numbered assertions and cannot make the run pass.
-  if [[ ! -s "$REPORT/03-open-room.png" ]]; then
-    SIMCTL_CHILD_DUO_UI_TEST=1 xcrun simctl launch --terminate-running-process \
-      "$DUO_UDID" com.simplelive.app -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || true
-    for _ in {1..45}; do
-      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-home.json"; then
-        curl -fsS --max-time 75 -X POST http://127.0.0.1:19347/room > /dev/null || true
-        sleep 8
-        curl -fsS --max-time 5 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-room.json" || true
-        for display in 1 3; do
-          xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/preview-room-$display.png" || true
-        done
-        break
-      fi
-      sleep 1
     done
   fi
   xcrun simctl shutdown "$DUO_UDID" || true

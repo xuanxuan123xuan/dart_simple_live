@@ -25,6 +25,7 @@ class DuoSimulatorTests(unittest.TestCase):
         del devices["sim.iOS-27-2-1"]
         devices["sim.iOS-27-2-iPhone19-4"] = [dict(duo, udid="specific")]
         self.assertEqual(iphone_duo.select(devices), ((27, 2, 0), "specific"))
+        self.assertEqual(iphone_duo.select(devices, "27.1"), ((27, 1, 0), "duo"))
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 
-def select(devices):
+def select(devices, preferred="latest"):
     candidates = []
     for runtime, entries in devices.items():
         version = re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?(?:-iPhone\d+-\d+)?$", runtime)
@@ -21,7 +21,8 @@ def select(devices):
                 candidates.append((ios, device["udid"]))
     if not candidates:
         raise RuntimeError("未找到 iOS 27.1 以上的可用 iPhone Duo 模拟器")
-    return max(candidates)
+    return max(candidates, key=lambda entry: (
+        f"{entry[0][0]}.{entry[0][1]}" == preferred, entry))
 
 
 def configure(root):
@@ -32,7 +33,7 @@ def configure(root):
     data = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"])
     devices = json.loads(data)["devices"]
     (root / "devices.json").write_bytes(data)
-    version, udid = select(devices)
+    version, udid = select(devices, os.environ.get("DUO_IOS", "latest"))
     print("iPhone Duo", version, udid)
     with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as handle:
         print(f"DUO_UDID={udid}", file=handle)

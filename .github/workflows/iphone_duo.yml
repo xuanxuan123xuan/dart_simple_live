@@ -4,6 +4,11 @@ run-name: iPhone Duo · ${{ inputs.source }} · ${{ github.ref_name }}
 on:
   workflow_dispatch:
     inputs:
+      runtime:
+        description: 优先使用的 iOS 版本（不可用时选最新）
+        type: choice
+        options: ['27.1', latest]
+        default: '27.1'
       source:
         description: 测试来源（fixture 为本地视频及模拟弹幕）
         type: choice
@@ -29,6 +34,7 @@ jobs:
     env:
       REPORT: ${{ github.workspace }}/artifacts/iphone-duo
       DUO_SOURCE: ${{ inputs.source }}
+      DUO_IOS: ${{ inputs.runtime }}
       DUO_ROOM: ${{ inputs.room }}
       RECORD_VIDEO: ${{ inputs.video }}
     steps:
@@ -67,15 +73,29 @@ jobs:
         timeout-minutes: 6
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          xcrun simctl bootstatus "$DUO_UDID" -b
           xcrun simctl help > "$REPORT/simctl.txt" 2>&1
           xcrun simctl help io >> "$REPORT/simctl.txt" 2>&1
           xcrun simctl help ui >> "$REPORT/simctl.txt" 2>&1
-          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$DUO_UDID" || true
+          xcrun simctl bootstatus "$DUO_UDID" -b
+      - name: 直接启动 App 预览首页和直播间
+        if: inputs.source == 'fixture'
+        continue-on-error: true
+        timeout-minutes: 6
+        working-directory: simple_live_app/ios
+        run: bash ../test_native/iphone_duo/run.sh preview
+      - name: 提前保存预览和设备诊断
+        if: always() && steps.boot.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Duo-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/iphone-duo/
+          retention-days: 7
       - name: 进入直播间并切换折叠姿态
         timeout-minutes: 20
         working-directory: simple_live_app/ios
-        run: bash ../test_native/iphone_duo/run.sh
+        run: |
+          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$DUO_UDID" || true
+          bash ../test_native/iphone_duo/run.sh
       - name: 收集 App 截图和测试日志
         if: always() && steps.boot.outcome == 'success'
         timeout-minutes: 5
