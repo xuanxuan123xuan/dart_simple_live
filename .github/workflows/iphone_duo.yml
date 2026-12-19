@@ -51,7 +51,7 @@ jobs:
         with:
           flutter-version: '3.44.7'
           cache: true
-      - name: 配置模拟器专用 Flutter 入口和 UI 测试
+      - name: 配置模拟器专用 Flutter 入口
         working-directory: simple_live_app
         run: |
           flutter pub get
@@ -61,14 +61,11 @@ jobs:
           sed -i.bak 's#^FLUTTER_TARGET=.*#FLUTTER_TARGET=test_native/iphone_duo/simulator.dart#' \
             ios/Flutter/Generated.xcconfig
           grep '^FLUTTER_TARGET=' ios/Flutter/Generated.xcconfig
-          cd ios
-          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-document
-          ruby ../test_native/iphone_duo/prepare.rb
-      - name: 构建 Simple Live 和 UI 测试
+      - name: 构建 Simple Live Runner
         working-directory: simple_live_app/ios
         run: |
-          xcodebuild build-for-testing -workspace Runner.xcworkspace \
-            -scheme DuoUITests -configuration Debug -destination "id=$DUO_UDID" \
+          xcodebuild build -workspace Runner.xcworkspace \
+            -scheme Runner -configuration Debug -destination "id=$DUO_UDID" \
             -derivedDataPath "$RUNNER_TEMP/duo-build" -parallel-testing-enabled NO \
             -quiet
       - name: 启动 Duo 并等待系统就绪
@@ -80,31 +77,19 @@ jobs:
           xcrun simctl help io >> "$REPORT/simctl.txt" 2>&1
           xcrun simctl help ui >> "$REPORT/simctl.txt" 2>&1
           xcrun simctl bootstatus "$DUO_UDID" -b
-      - name: 直接启动 App 预览首页和直播间
-        if: inputs.source == 'fixture'
+      - name: 启动 App 并采集当前姿态双屏截图
         continue-on-error: true
-        timeout-minutes: 6
+        timeout-minutes: 8
         working-directory: simple_live_app/ios
         run: bash ../test_native/iphone_duo/run.sh preview
-      - name: 提前保存预览和设备诊断
+      - name: 保存启动和双屏预览
         if: always() && steps.boot.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: Duo-preview-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/iphone-duo/
           retention-days: 7
-      - name: 进入直播间并切换折叠姿态
-        timeout-minutes: 20
-        working-directory: simple_live_app/ios
-        run: |
-          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$DUO_UDID" || true
-          bash ../test_native/iphone_duo/run.sh
-      - name: 收集 App 截图和测试日志
-        if: always() && steps.boot.outcome == 'success'
-        timeout-minutes: 5
-        working-directory: simple_live_app/ios
-        run: bash ../test_native/iphone_duo/run.sh collect
-      - name: 汇总截图和姿态，检查播放状态
+      - name: 汇总启动和双屏截图，检查播放状态
         if: always()
         run: python3 .github/scripts/iphone_duo.py report
       - name: 上传截图、录屏和诊断报告

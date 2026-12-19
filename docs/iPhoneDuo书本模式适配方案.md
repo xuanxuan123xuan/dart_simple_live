@@ -302,6 +302,65 @@ gh workflow run iphone_duo.yml --ref dev -f source=fixture -f room=100 -f video=
 - 04–06、09–10、16–17 的交互和姿态切换需要在可操作 Device Hub 的 macOS 环境或真机执行。GitHub Actions 只保留启动截图和当前系统姿态截图，并在报告中标明未执行原生铰链切换。
 - `video=true` 时同时尝试保存 `rotation.mp4`。切换内外屏可能中断录屏，可对照逐帧截图检查。运行失败时也会尝试上传已收集的结果。
 
+### Device Hub 手动姿态验证
+
+原生姿态验证需要一台带图形界面的 macOS 环境和 Xcode 27.1 或更高版本。Apple 将 Duo 的开合、旋转和折叠控制放在 Simulator 的 Device Hub 中，GitHub Actions 的 `simctl` 命令不负责切换这些姿态。参考 [Apple 的 iPhone Duo 准备说明](https://developer.apple.com/videos/play/tech-talks/111461/?time=135)。
+
+#### 启动 App
+
+在 macOS 上执行以下命令生成专用预览入口。
+
+```sh
+cd simple_live_app
+flutter pub get
+flutter build ios --simulator --debug --config-only --no-pub \
+  --target=test_native/iphone_duo/simulator.dart \
+  --dart-define=DUO_SOURCE=fixture \
+  --dart-define=DUO_ROOM=100
+```
+
+然后在 Xcode 中打开 `simple_live_app/ios/Runner.xcworkspace`，运行到 iPhone Duo 模拟器。也可以使用已经生成的 Runner.app 通过 `simctl install` 和 `simctl launch` 启动。
+
+#### 切换姿态
+
+打开 Simulator 的 Device Hub，使用设备控制按钮依次执行开合、旋转和折叠。每次姿态稳定后等待一秒，再保存两块屏幕的截图和状态文件。
+
+```sh
+UDID="设备 UUID"
+mkdir -p artifacts/iphone-duo-manual
+xcrun simctl io "$UDID" enumerate
+xcrun simctl io "$UDID" screenshot --display=1 \
+  artifacts/iphone-duo-manual/<姿态>-display-1.png
+xcrun simctl io "$UDID" screenshot --display=3 \
+  artifacts/iphone-duo-manual/<姿态>-display-3.png
+container=$(xcrun simctl get_app_container "$UDID" com.simplelive.app data)
+cp "$container/Documents/Duo/live-state.json" \
+  artifacts/iphone-duo-manual/<姿态>.json
+```
+
+#### 验证矩阵
+
+| Device Hub 操作 | 重点画面 | 状态检查 |
+| --- | --- | --- |
+| 外屏关闭 | 单屏直播间和全屏 | `layoutKind=singlePane` |
+| 竖屏打开书本 | 上方视频，下方互动区 | `layoutKind=verticalBook`，视频和弹幕都避开铰链 |
+| 横屏旋转书本 | 左侧视频，右侧主播信息和互动区 | `layoutKind=horizontalSplit`，左右 pane 都可操作 |
+| 帐篷姿态 | 外屏单屏直播间 | 不进入书本布局，按当前外屏状态保持 `singlePane` |
+| 完全展开 | 完整可用区域和系统保留区域 | 检查播放器、标签栏和弹窗不覆盖保留区域 |
+
+每个姿态还需要检查播放位置持续前进、切换后没有重置、更多菜单和输入键盘没有跨过铰链。`live-state.json` 用于核对 `posture`、`layoutKind`、`divisionAxis`、`hingeStatus`、`playing`、`positionMs` 和视频尺寸。截图用于确认视觉结果。
+
+#### 通过条件
+
+- 书本模式的上方或左侧只显示视频及播放器控制
+- 下方或右侧显示互动区，原生标签栏留在互动 pane
+- 铰链和系统保留区域没有被内容覆盖
+- 弹窗、更多菜单和键盘根据当前 pane 避开铰链
+- 帐篷姿态保持单屏策略
+- 播放状态和播放位置在姿态切换前后连续
+
+GitHub Actions 的启动和双屏预览可以作为构建回归证据。Device Hub 截图和状态文件才是姿态矩阵的验收证据。
+
 ### 真机测试
 
 - 外屏单独使用

@@ -12,21 +12,20 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/desktop_startup_args.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/main.dart' as app;
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
-import 'package:simple_live_app/modules/live_room/live_room_page.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
-// Separate Flutter target. No test handlers are imported by lib/main.dart.
+// Separate Flutter target for the GitHub Actions preview. It deliberately
+// observes the current system pose and never tries to change Device Hub pose.
 Future<void> main(List<String> args) async {
   if (!kDebugMode ||
       !Platform.isIOS ||
       Platform.environment['DUO_UI_TEST'] != '1') {
-    throw UnsupportedError('Duo UI tests require an iOS debug simulator');
+    throw UnsupportedError('Duo preview requires an iOS debug simulator');
   }
   WidgetsFlutterBinding.ensureInitialized();
   DesktopStartupArgs.initialize(args);
@@ -58,59 +57,16 @@ Future<void> main(List<String> args) async {
       ),
     ));
     await WidgetsBinding.instance.endOfFrame;
-    await _serveDiagnostic(output, initializationError);
     return;
   }
   AppSettingsController.instance.firstRun = false;
   AppSettingsController.instance.iosNativeTabs.value = true;
   AppUpdateService.instance.autoCheckEnabled.value = false;
-  final errors = File('${output.path}/flutter-errors.txt');
-  final previous = FlutterError.onError;
-  FlutterError.onError = (details) {
-    previous?.call(details);
-    // Never export request URLs, response payloads or account information.
-    if (details.library == 'rendering library' ||
-        details.library == 'widgets library') {
-      errors.writeAsStringSync(
-        '${details.library} ${details.exception.runtimeType} '
-        'overflow=${details.exceptionAsString().contains("overflowed")}\n',
-        mode: FileMode.append,
-      );
-    }
-  };
   runApp(AppGlassController.wrap(const app.MyApp()));
   await WidgetsBinding.instance.endOfFrame;
   _startStateJournal(output);
   if (Platform.environment['DUO_AUTO_ROOM'] == '1') {
     unawaited(Future<void>.delayed(const Duration(seconds: 12), commandRoom));
-  }
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 19347);
-  await for (final request in server) {
-    try {
-      if (request.method != 'POST') throw ArgumentError('POST required');
-      final name = request.uri.pathSegments.single;
-      if (name == 'capture') {
-        final key = request.uri.queryParameters['name'] ?? '';
-        if (key != 'startup-home' &&
-            !RegExp(r'^[0-9]{2}-[a-z0-9-]{1,48}$').hasMatch(key)) {
-          throw ArgumentError('Invalid screenshot name');
-        }
-        final sink = File('${output.path}/$key.png').openWrite();
-        await sink.addStream(request);
-        await sink.close();
-        final data = snapshot();
-        File('${output.path}/$key.json').writeAsStringSync(jsonEncode(data));
-        request.response.write(jsonEncode(data));
-      } else {
-        await command(name);
-        request.response.write(jsonEncode(snapshot()));
-      }
-    } catch (e) {
-      request.response.statusCode = 500;
-      request.response.write(e.runtimeType.toString());
-    } finally {
-      await request.response.close();
-    }
   }
 }
 
@@ -120,55 +76,28 @@ void _startStateJournal(Directory output) {
     try {
       stateFile.writeAsStringSync(jsonEncode(snapshot()));
     } catch (_) {
-      // The first frame after a route transition can briefly lack a controller.
+      // A route transition can briefly lack a controller.
     }
   });
 }
 
 Future<void> commandRoom() async {
   try {
-    await command('room');
+    const source = String.fromEnvironment('DUO_SOURCE', defaultValue: 'fixture');
+    const id = String.fromEnvironment('DUO_ROOM', defaultValue: '100');
+    final site = source == 'fixture'
+        ? Site(
+            id: 'duo',
+            name: '本地测试',
+            logo: 'assets/images/douyu.png',
+            liveSite: await _Fixture.create(),
+          )
+        : Sites.allSites[source]!;
+    Get.toNamed<void>(RoutePath.kLiveRoomDetail,
+        arguments: site, parameters: {'roomId': id});
+    await WidgetsBinding.instance.endOfFrame;
   } catch (error, stackTrace) {
     debugPrint('Duo automatic room failed: $error\n$stackTrace');
-  }
-}
-
-Future<void> _serveDiagnostic(Directory output, String error) async {
-  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 19347);
-  await for (final request in server) {
-    try {
-      if (request.method != 'POST') throw ArgumentError('POST required');
-      final name = request.uri.pathSegments.single;
-      final data = <String, Object?>{
-        'supported': false,
-        'layoutKind': 'unknown',
-        'posture': 'unknown',
-        'divisionAxis': 'none',
-        'hingeStatus': 'unknown',
-        'initializationError': error,
-        'loaded': false,
-        'playing': false,
-        'room': false,
-        'route': '/',
-      };
-      if (name == 'capture') {
-        final key = request.uri.queryParameters['name'] ?? '';
-        if (key != 'startup-home' &&
-            !RegExp(r'^[0-9]{2}-[a-z0-9-]{1,48}$').hasMatch(key)) {
-          throw ArgumentError('Invalid screenshot name');
-        }
-        final sink = File('${output.path}/$key.png').openWrite();
-        await sink.addStream(request);
-        await sink.close();
-        File('${output.path}/$key.json').writeAsStringSync(jsonEncode(data));
-      }
-      request.response.write(jsonEncode(data));
-    } catch (e) {
-      request.response.statusCode = 500;
-      request.response.write(e.runtimeType.toString());
-    } finally {
-      await request.response.close();
-    }
   }
 }
 
@@ -182,7 +111,7 @@ Map<String, Object?> snapshot() {
     ...IphoneDuoPostureService.instance.layout.value.toMap(),
     'screen': [
       view.physicalSize.width / view.devicePixelRatio,
-      view.physicalSize.height / view.devicePixelRatio
+      view.physicalSize.height / view.devicePixelRatio,
     ],
     'keyboard': view.viewInsets.bottom / view.devicePixelRatio,
     'room': inRoom,
@@ -194,45 +123,6 @@ Map<String, Object?> snapshot() {
     'videoHeight': player?.height,
     'route': Get.currentRoute.split('?').first,
   };
-}
-
-Future<void> command(String action) async {
-  switch (action) {
-    case 'state':
-      return;
-    case 'room':
-      const source =
-          String.fromEnvironment('DUO_SOURCE', defaultValue: 'fixture');
-      const id = String.fromEnvironment('DUO_ROOM', defaultValue: '100');
-      final site = source == 'fixture'
-          ? Site(
-              id: 'duo',
-              name: '本地测试',
-              logo: 'assets/images/douyu.png',
-              liveSite: await _Fixture.create())
-          : Sites.allSites[source]!;
-      Get.toNamed<void>(RoutePath.kLiveRoomDetail,
-          arguments: site, parameters: {'roomId': id});
-      break;
-    case 'more':
-      const LiveRoomPage().showMore();
-      break;
-    case 'keyboard':
-      unawaited(Utils.showEditTextDialog('', title: '输入测试', hintText: '请输入文字'));
-      break;
-    case 'dismiss':
-      Get.back<void>();
-      break;
-    case 'fullscreen':
-      await room.enterFullScreen();
-      break;
-    case 'exit':
-      await room.exitFull();
-      break;
-    default:
-      throw ArgumentError('Unknown action');
-  }
-  await WidgetsBinding.instance.endOfFrame;
 }
 
 class _Fixture extends LiveSite {
