@@ -72,6 +72,28 @@ class DuoSimulatorTests(unittest.TestCase):
         for issue in ("视频画面", "flutter-errors.txt"):
             self.assertIn(issue, str(errors))
 
+    def test_capture_diagnostic_is_warning_when_image_exists(self):
+        self.samples()
+        (self.root / "preview-errors.log").write_text(
+            "scene=room display=3 failed\n", encoding="utf-8"
+        )
+        self.assertEqual(self.report(), [])
+        page = (self.root / "report.html").read_text(encoding="utf-8")
+        self.assertIn("warning", page)
+
+    def test_missing_state_or_image_diagnostic_fails(self):
+        self.samples()
+        (self.root / "preview-room.json").unlink()
+        (self.root / "preview-room-3.png").unlink()
+        (self.root / "preview-errors.log").write_text(
+            "state file not found: /tmp/live-state.json\n"
+            "scene=room display=3 failed\n",
+            encoding="utf-8",
+        )
+        errors = self.report()
+        self.assertIn("状态文件缺失或无效", str(errors))
+        self.assertIn("3/4", str(errors))
+
 
 if __name__ == "__main__":
     unittest.main()

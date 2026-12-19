@@ -57,8 +57,39 @@ def _read_state(path):
         return {}
 
 
+def _diagnostics(root, scenes):
+    """Classify preview diagnostics without treating every line as a failure."""
+    path = root / "preview-errors.log"
+    if not path.is_file():
+        return [], []
+
+    errors = []
+    warnings = []
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        state_match = re.fullmatch(r"state file not found: .*", line)
+        capture_match = re.fullmatch(r"scene=(\w+) display=(\d+) failed", line)
+        if state_match:
+            errors.append("预览状态文件缺失，详见 preview-errors.log")
+            continue
+        if capture_match and capture_match.group(1) in scenes:
+            image = root / f"preview-{capture_match.group(1)}-{capture_match.group(2)}.png"
+            if image.is_file() and image.stat().st_size > 0:
+                warnings.append(
+                    f"截图命令返回诊断信息，但文件已生成，详见 preview-errors.log"
+                )
+            else:
+                errors.append(f"{line}，详见 preview-errors.log")
+            continue
+        warnings.append(f"预览采集诊断信息，详见 preview-errors.log")
+    return errors, warnings
+
+
 def report(root, source):
     errors = []
+    warnings = []
     cards = []
     states = {}
     scenes = ["startup"]
@@ -70,6 +101,8 @@ def report(root, source):
     for scene in scenes:
         state = _read_state(root / f"preview-{scene}.json")
         states[scene] = state
+        if not state:
+            errors.append(f"{scene} 姿态状态文件缺失或无效")
         details = html.escape(json.dumps(state, ensure_ascii=False, indent=2))
         for display in ("1", "3"):
             image = root / f"preview-{scene}-{display}.png"
@@ -97,10 +130,9 @@ def report(root, source):
         errors.append("Flutter 初始化失败，详见 initialization-error.txt")
     if (root / "flutter-errors.txt").exists():
         errors.append("Flutter 报告组件或布局异常，详见 flutter-errors.txt")
-    if (root / "preview-errors.log").exists():
-        diagnostics = (root / "preview-errors.log").read_text(encoding="utf-8")
-        if diagnostics.strip():
-            errors.append("预览采集存在诊断警告，详见 preview-errors.log")
+    diagnostic_errors, diagnostic_warnings = _diagnostics(root, scenes)
+    errors.extend(diagnostic_errors)
+    warnings.extend(diagnostic_warnings)
 
     (root / "posture.json").write_text(
         json.dumps(states, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -112,7 +144,10 @@ def report(root, source):
     ]
     if (root / "rotation.mp4").is_file():
         summary.append("录屏见 rotation.mp4。")
-    summary += ["- " + issue for issue in errors] or ["- 当前姿态预览采集完成。"]
+    summary += ["- error: " + issue for issue in errors]
+    summary += ["- warning: " + warning for warning in warnings]
+    if not errors and not warnings:
+        summary.append("- 当前姿态预览采集完成。")
 
     page = """<!doctype html><html lang="zh"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
