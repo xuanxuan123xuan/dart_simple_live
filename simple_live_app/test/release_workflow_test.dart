@@ -8,6 +8,7 @@ void main() {
     'release_all_platforms.yml',
     'release_tv.yml',
     'build_tvos_native.yml',
+    'iphone_duo.yml',
   ]) {
     test('$file parses and shell scripts have valid syntax', () async {
       final workflow =

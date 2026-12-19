@@ -1,0 +1,78 @@
+name: iPhone Duo 模拟器测试
+run-name: iPhone Duo · ${{ inputs.source }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: 测试来源（fixture 为本地视频及模拟弹幕）
+        type: choice
+        options: [fixture, douyu, huya]
+        default: fixture
+        required: true
+      room:
+        description: 真实直播间数字 ID（本地模式忽略）
+        default: '100'
+        type: string
+      video:
+        description: 同时录制模拟器屏幕
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      REPORT: ${{ github.workspace }}/artifacts/iphone-duo
+      DUO_SOURCE: ${{ inputs.source }}
+      DUO_ROOM: ${{ inputs.room }}
+      RECORD_VIDEO: ${{ inputs.video }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 选择 Xcode 并校验 SDK
+        run: bash .github/scripts/setup_ios_toolchain.sh
+      - name: 选择可用的 iPhone Duo
+        run: |
+          mkdir -p "$REPORT"
+          python3 .github/scripts/iphone_duo.py select
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.7'
+          cache: true
+      - name: 配置模拟器专用 Flutter 入口和 UI 测试
+        working-directory: simple_live_app
+        run: |
+          flutter pub get
+          flutter build ios --simulator --debug --config-only --no-pub \
+            --target=test_native/iphone_duo/simulator.dart \
+            --dart-define="DUO_SOURCE=$DUO_SOURCE" --dart-define="DUO_ROOM=$DUO_ROOM"
+          cd ios
+          ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-document
+          ruby ../test_native/iphone_duo/prepare.rb
+      - name: 构建 Simple Live 和 UI 测试
+        working-directory: simple_live_app/ios
+        run: |
+          xcodebuild build-for-testing -workspace Runner.xcworkspace \
+            -scheme DuoUITests -configuration Debug -destination "id=$DUO_UDID" \
+            -derivedDataPath "$RUNNER_TEMP/duo-build" -parallel-testing-enabled NO \
+            -quiet
+      - name: 进入直播间并切换折叠姿态
+        working-directory: simple_live_app/ios
+        run: bash ../test_native/iphone_duo/run.sh
+      - name: 汇总截图和姿态，检查播放状态
+        if: always()
+        run: python3 .github/scripts/iphone_duo.py report
+      - name: 上传截图、录屏和诊断报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPhone-Duo-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/iphone-duo/
+          retention-days: 7
+          if-no-files-found: warn
