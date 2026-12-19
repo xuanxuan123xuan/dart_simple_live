@@ -142,20 +142,27 @@ class _RouteDiagObserver extends NavigatorObserver {
 }
 
 Future<void> initializeApplication(List<String> args) async {
+  await _writeDuoInitializationStage('migrateData:start');
   if (Utils.isOhos) {
     FilePickerOhos.registerWith();
   }
   await migrateData();
+  await _writeDuoInitializationStage('migrateData:done');
   await initWindow();
+  await _writeDuoInitializationStage('initWindow:done');
   if (!Utils.isOhos) {
     MediaKit.ensureInitialized();
   }
+  await _writeDuoInitializationStage('mediaKit:done');
   await Hive.initFlutter(await resolveHivePath(args));
+  await _writeDuoInitializationStage('hive:done');
   //初始化服务
   await initServices();
+  await _writeDuoInitializationStage('services:done');
   if (!Utils.isOhos) {
     await AppGlassController.initialize();
   }
+  await _writeDuoInitializationStage('glass:done');
   if (Utils.isOhos) {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
@@ -166,6 +173,22 @@ Future<void> initializeApplication(List<String> args) async {
     systemNavigationBarColor: Colors.transparent,
   );
   SystemChrome.setSystemUIOverlayStyle(systemUiOverlayStyle);
+  await _writeDuoInitializationStage('complete');
+}
+
+Future<void> _writeDuoInitializationStage(String stage) async {
+  if (Platform.environment['DUO_UI_TEST'] != '1') return;
+  try {
+    final directory = Directory(
+      '${(await getApplicationDocumentsDirectory()).path}/Duo',
+    );
+    await directory.create(recursive: true);
+    await File('${directory.path}/initialization-stage.txt').writeAsString(
+      '$stage\n',
+    );
+  } catch (_) {
+    // Diagnostics must never change the normal initialization result.
+  }
 }
 
 class OhosBootstrapApp extends StatefulWidget {

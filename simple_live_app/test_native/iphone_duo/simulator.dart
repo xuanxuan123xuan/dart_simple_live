@@ -35,7 +35,7 @@ Future<void> main(List<String> args) async {
           .create();
   String? initializationError;
   try {
-    await app.initializeApplication(args);
+    await app.initializeApplication(args).timeout(const Duration(seconds: 60));
   } catch (error, stackTrace) {
     initializationError = error.runtimeType.toString();
     File('${output.path}/initialization-error.txt').writeAsStringSync(
