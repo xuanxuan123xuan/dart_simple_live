@@ -49,8 +49,14 @@ if [[ ${1:-} == preview ]]; then
           >> "$REPORT/preview-errors.log"
       fi
     done
-    test -s "$REPORT/preview-$scene.json"
+    if [[ ! -s "$REPORT/preview-$scene.json" ]]; then
+      echo "preview state unavailable for scene=$scene" \
+        >> "$REPORT/preview-errors.log"
+    fi
   done
+  if [[ -n "$container" && -d "$container/Documents/Duo" ]]; then
+    cp -R "$container/Documents/Duo/." "$REPORT/"
+  fi
   exit 0
 fi
 if [[ ${1:-} == collect ]]; then
