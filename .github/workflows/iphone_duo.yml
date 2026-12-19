@@ -58,6 +58,9 @@ jobs:
           flutter build ios --simulator --debug --config-only --no-pub \
             --target=test_native/iphone_duo/simulator.dart \
             --dart-define="DUO_SOURCE=$DUO_SOURCE" --dart-define="DUO_ROOM=$DUO_ROOM"
+          sed -i.bak 's#^FLUTTER_TARGET=.*#FLUTTER_TARGET=test_native/iphone_duo/simulator.dart#' \
+            ios/Flutter/Generated.xcconfig
+          grep '^FLUTTER_TARGET=' ios/Flutter/Generated.xcconfig
           cd ios
           ruby -rxcodeproj -e 'puts Xcodeproj::VERSION' || gem install xcodeproj --no-document
           ruby ../test_native/iphone_duo/prepare.rb
