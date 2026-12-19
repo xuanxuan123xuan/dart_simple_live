@@ -51,6 +51,7 @@ import 'package:simple_live_app/services/live_notification_service.dart';
 import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
+import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/services/recording/recording_service.dart';
 import 'package:simple_live_app/services/sync_service.dart';
@@ -671,6 +672,7 @@ Future initServices() async {
   await Get.put(DBService()).init();
   Get.put(CurrentRoomService());
   await Get.put(PlaybackDisplayCoordinator(), permanent: true).initialize();
+  await IphoneDuoPostureService.instance.initialize();
   //初始化设置控制器
   Get.put(AppSettingsController());
 

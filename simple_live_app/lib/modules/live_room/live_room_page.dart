@@ -22,6 +22,7 @@ import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
@@ -435,22 +436,81 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   }
 
   Widget buildPageUI() {
-    return OrientationBuilder(
-      builder: (context, orientation) {
-        final shortestSide = MediaQuery.sizeOf(context).shortestSide;
-        final isCompactMobile = shortestSide < 600;
-        final usePortraitLayout = PlatformUtils.isMobileApp &&
-            isCompactMobile &&
-            !controller.fullScreenState.value &&
-            !controller.smallWindowState.value;
-        final effectiveOrientation =
-            usePortraitLayout ? Orientation.portrait : orientation;
-        final hasLandscapeActionPanel =
-            effectiveOrientation == Orientation.landscape;
-        if (_isDesktop) {
-          final body = effectiveOrientation == Orientation.portrait
-              ? buildPhoneUI(context)
-              : buildTabletUI(context);
+    return Obx(() {
+      final duoLayout = IphoneDuoPostureService.instance.layout.value;
+      return OrientationBuilder(
+        builder: (context, orientation) {
+          final shortestSide = MediaQuery.sizeOf(context).shortestSide;
+          final isCompactMobile = shortestSide < 600;
+          final usePortraitLayout = PlatformUtils.isMobileApp &&
+              isCompactMobile &&
+              !controller.fullScreenState.value &&
+              !controller.smallWindowState.value;
+          final useBookLayout = Platform.isIOS &&
+              duoLayout.isBookMode &&
+              !controller.fullScreenState.value &&
+              !controller.smallWindowState.value;
+          final effectiveOrientation =
+              usePortraitLayout ? Orientation.portrait : orientation;
+          final hasLandscapeActionPanel =
+              effectiveOrientation == Orientation.landscape;
+          if (useBookLayout) {
+            return PopScope(
+              canPop: _allowsNativePopGesture(),
+              onPopInvokedWithResult: (didPop, result) async {
+                if (didPop) {
+                  await controller.cancelAutoPipOnLeave();
+                  return;
+                }
+                await _handleBack(context);
+              },
+              child: Scaffold(
+                body: buildBookModeUI(context, duoLayout),
+              ),
+            );
+          }
+          if (_isDesktop) {
+            final body = effectiveOrientation == Orientation.portrait
+                ? buildPhoneUI(context)
+                : buildTabletUI(context);
+            return PopScope(
+              canPop: _allowsNativePopGesture(),
+              onPopInvokedWithResult: (didPop, result) async {
+                if (didPop) {
+                  await controller.cancelAutoPipOnLeave();
+                  return;
+                }
+                await _handleBack(context);
+              },
+              child: Scaffold(
+                body: MouseRegion(
+                  onEnter: (_) => controller.showControls(),
+                  onHover: (_) => controller.showControls(),
+                  child: Stack(
+                    children: [
+                      body,
+                      _buildDesktopOverlayButtons(
+                        context,
+                        hasLandscapeActionPanel: hasLandscapeActionPanel,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }
+          final scaffold = Scaffold(
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              titleSpacing: 0,
+              title: hasLandscapeActionPanel
+                  ? _buildLandscapeAppBarTitle(context)
+                  : _buildMobileAppBarTitle(context),
+            ),
+            body: effectiveOrientation == Orientation.portrait
+                ? buildPhoneUI(context)
+                : buildTabletUI(context),
+          );
           return PopScope(
             canPop: _allowsNativePopGesture(),
             onPopInvokedWithResult: (didPop, result) async {
@@ -460,48 +520,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               }
               await _handleBack(context);
             },
-            child: Scaffold(
-              body: MouseRegion(
-                onEnter: (_) => controller.showControls(),
-                onHover: (_) => controller.showControls(),
-                child: Stack(
-                  children: [
-                    body,
-                    _buildDesktopOverlayButtons(
-                      context,
-                      hasLandscapeActionPanel: hasLandscapeActionPanel,
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: scaffold,
           );
-        }
-        final scaffold = Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            titleSpacing: 0,
-            title: hasLandscapeActionPanel
-                ? _buildLandscapeAppBarTitle(context)
-                : _buildMobileAppBarTitle(context),
-          ),
-          body: effectiveOrientation == Orientation.portrait
-              ? buildPhoneUI(context)
-              : buildTabletUI(context),
-        );
-        return PopScope(
-          canPop: _allowsNativePopGesture(),
-          onPopInvokedWithResult: (didPop, result) async {
-            if (didPop) {
-              await controller.cancelAutoPipOnLeave();
-              return;
-            }
-            await _handleBack(context);
-          },
-          child: scaffold,
-        );
-      },
-    );
+        },
+      );
+    });
   }
 
   Future<void> _handleBack(BuildContext context) async {
@@ -553,6 +576,86 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         ],
       );
     });
+  }
+
+  Widget buildBookModeUI(
+    BuildContext context,
+    IphoneDuoLayoutState layout,
+  ) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableHeight = constraints.maxHeight;
+        final divisionHeight = layout.divisionFrame?.height ?? 0;
+        final fallbackPaneHeight =
+            math.max(0, (availableHeight - divisionHeight) / 2);
+        final rawTopHeight = layout.primaryPane?.height ?? fallbackPaneHeight;
+        final rawBottomHeight =
+            layout.secondaryPane?.height ?? fallbackPaneHeight;
+        final rawTotal = rawTopHeight + divisionHeight + rawBottomHeight;
+        final scale = rawTotal > 0 ? availableHeight / rawTotal : 1.0;
+        final topHeight = rawTopHeight * scale;
+        final hingeHeight = divisionHeight * scale;
+        final bottomHeight = rawBottomHeight * scale;
+
+        return ColoredBox(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Column(
+            children: [
+              SizedBox(
+                height: topHeight,
+                child: _buildBookVideoPane(context),
+              ),
+              SizedBox(
+                height: hingeHeight,
+                child: const ColoredBox(color: Colors.black),
+              ),
+              SizedBox(
+                height: bottomHeight,
+                child: _buildBookContentPane(context),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBookVideoPane(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        buildMediaPlayer(),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: _buildMobileAppBarTitle(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBookContentPane(BuildContext context) {
+    final glassOff =
+        AppSettingsController.instance.glassMode.value == AppGlassMode.off;
+    return SafeArea(
+      top: false,
+      bottom: true,
+      child: Column(
+        children: [
+          buildUserProfile(
+            context,
+            useStaticSurface: glassOff,
+            showDividers: !glassOff,
+          ),
+          buildMessageArea(),
+          buildBottomActions(context),
+        ],
+      ),
+    );
   }
 
   Widget buildTabletUI(BuildContext context) {

@@ -8,6 +8,7 @@ import MediaPlayer
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var iosMenuChannel: FlutterMethodChannel?
   private var nativeTabs: NativeTabsBridge?
+  private var iphoneDuoPosture: IphoneDuoPostureBridge?
   private var backgroundPlaybackChannel: FlutterMethodChannel?
   private var nowPlayingInfo: [String: Any] = [:]
   private var backgroundPlaybackIsPlaying = false
@@ -37,6 +38,9 @@ import MediaPlayer
     configureBackgroundPlayback(messenger: messenger)
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SimpleLiveNativeTabs") {
       nativeTabs = NativeTabsBridge(registrar: registrar)
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SimpleLiveIphoneDuoPosture") {
+      iphoneDuoPosture = IphoneDuoPostureBridge(registrar: registrar)
     }
     channel.setMethodCallHandler { call, result in
       if call.method == "showLiveStart" {
