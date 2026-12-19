@@ -34,7 +34,7 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
               () => ReorderableListView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                onReorder: controller.updateLiveRoomTabSort,
+                onReorderItem: controller.updateLiveRoomTabSort,
                 children: controller.liveRoomTabSort.map(
                   (key) {
                     final item = Constant.allLiveRoomTabs[key]!;
@@ -64,7 +64,7 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
               () => ReorderableListView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                onReorder: controller.updateLiveRoomQuickAccessSort,
+                onReorderItem: controller.updateLiveRoomQuickAccessSort,
                 children: controller.liveRoomQuickAccessSort.map(
                   (key) {
                     final item = Constant.allLiveRoomQuickAccess[key]!;

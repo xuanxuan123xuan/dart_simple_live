@@ -74,16 +74,14 @@ Widget _buildLiveListeningControls(LiveRoomController controller) {
             isOffline:
                 controller.roomLiveState.value == LiveStatusState.offline,
             errorMessage: controller.errorMsg.value,
-            volume: ((volumeSnapshot.data ?? 0) / 100)
-                .clamp(0.0, 1.0)
-                .toDouble(),
+            volume:
+                ((volumeSnapshot.data ?? 0) / 100).clamp(0.0, 1.0).toDouble(),
             onTogglePlayback: () =>
                 unawaited(_toggleListeningPlayback(controller)),
             onVolumeChanged: (volume) => unawaited(
               controller.setSessionPlayerVolume(volume * 100, persist: true),
             ),
-            onReturnToVideo: () =>
-                unawaited(controller.toggleListeningMode()),
+            onReturnToVideo: () => unawaited(controller.toggleListeningMode()),
             showFullscreenExit: controller.fullScreenState.value,
             onExitFullscreen: () {
               if (controller.smallWindowState.value) {
@@ -306,13 +304,15 @@ Widget _buildRecordingIndicator(LiveRoomController controller) {
                 key: const ValueKey('live-room-recording-indicator'),
                 borderRadius: BorderRadius.circular(20),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     const Icon(Icons.fiber_manual_record,
-                      color: Colors.redAccent, size: 14),
+                        color: Colors.redAccent, size: 14),
                     const SizedBox(width: 6),
                     Text('$hours:$minutes:$remainder',
-                      style: const TextStyle(color: Colors.white, fontSize: 12)),
+                        style:
+                            const TextStyle(color: Colors.white, fontSize: 12)),
                   ]),
                 ),
               ),
@@ -966,21 +966,33 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
                     if (!context.mounted || !videoState.mounted) return null;
                     final root = videoState.context.findRenderObject();
                     final overlay = context.findRenderObject();
-                    final source = videoState.widget.controller.notifier.value?.rect.value;
-                    if (root is! RenderBox || overlay is! RenderBox ||
-                        !root.hasSize || source == null || source.isEmpty) return null;
+                    final source =
+                        videoState.widget.controller.notifier.value?.rect.value;
+                    if (root is! RenderBox ||
+                        overlay is! RenderBox ||
+                        !root.hasSize ||
+                        source == null ||
+                        source.isEmpty) {
+                      return null;
+                    }
                     final params = videoState.videoViewParametersNotifier.value;
                     return recordingVideoRect(
-                      source: Size(params.aspectRatio == null ? source.width :
-                          source.height * params.aspectRatio!, source.height),
-                      viewport: root.size, fit: params.fit,
+                      source: Size(
+                          params.aspectRatio == null
+                              ? source.width
+                              : source.height * params.aspectRatio!,
+                          source.height),
+                      viewport: root.size,
+                      fit: params.fit,
                       alignment: params.alignment,
-                      danmakuOrigin: root.globalToLocal(overlay.localToGlobal(Offset.zero)),
+                      danmakuOrigin: root
+                          .globalToLocal(overlay.localToGlobal(Offset.zero)),
                     );
                   };
                 }
                 return DanmakuScreen(
-                  captureController: Utils.isOhos ? null : controller.recording.capture,
+                  captureController:
+                      Utils.isOhos ? null : controller.recording.capture,
                   key: controller.globalDanmuKey,
                   createdController: controller.initDanmakuController,
                   option: DanmakuOption(
@@ -1169,8 +1181,8 @@ void showPlayerSettings(LiveRoomController controller) {
               ),
             ),
             RadioGroup<LivePlayerLayoutMode>(
-              groupValue: AppSettingsController
-                  .instance.dualScreenLayoutMode.value,
+              groupValue:
+                  AppSettingsController.instance.dualScreenLayoutMode.value,
               onChanged: (mode) {
                 if (mode != null) {
                   controller.setDualScreenLayoutMode(mode);

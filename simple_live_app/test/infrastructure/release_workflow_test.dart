@@ -17,7 +17,9 @@ void main() {
           if (script is! String) continue;
           if (step['shell'] == 'pwsh' ||
               (step['shell'] == null &&
-                  job['runs-on'].toString().contains('windows'))) continue;
+                  job['runs-on'].toString().contains('windows'))) {
+            continue;
+          }
           final bash = Platform.isWindows
               ? r'C:\Program Files\Git\bin\bash.exe'
               : 'bash';

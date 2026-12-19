@@ -31,9 +31,9 @@ void main() {
                     iconBuilder: (_, active) =>
                         active ? Icons.circle : Icons.circle_outlined,
                   ),
-                  Expanded(
+                  const Expanded(
                     child: TabBarView(
-                      children: const [
+                      children: [
                         Center(child: Text('Chat page')),
                         Center(child: Text('Follow page')),
                         Center(child: Text('Settings page')),

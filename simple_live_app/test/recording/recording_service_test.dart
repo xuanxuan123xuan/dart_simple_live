@@ -96,8 +96,9 @@ class FakeBackend implements RecordingBackend {
   Future<void> remux(String input, String output,
       {Duration? duration, Duration start = Duration.zero}) async {
     remuxes++;
-    if (remuxStarted != null && !remuxStarted!.isCompleted)
+    if (remuxStarted != null && !remuxStarted!.isCompleted) {
       remuxStarted!.complete();
+    }
     remuxCalls
         .add((input: input, output: output, duration: duration, start: start));
     await gate?.future;
@@ -540,8 +541,9 @@ void main() {
     await service.cancelExport(oldSession.id);
     final scanStarted = Completer<void>();
     void listener() {
-      if (service.isScanningDirectory && !scanStarted.isCompleted)
+      if (service.isScanningDirectory && !scanStarted.isCompleted) {
         scanStarted.complete();
+      }
     }
 
     service.addListener(listener);

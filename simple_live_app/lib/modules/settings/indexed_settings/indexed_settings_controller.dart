@@ -26,9 +26,6 @@ class IndexedSettingsController extends GetxController {
 
   void updateSiteSort(int oldIndex, int newIndex) {
     final reordered = siteSort.toList();
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final String item = reordered.removeAt(oldIndex);
     reordered.insert(newIndex, item);
     AppSettingsController.instance.setSiteSort(reordered);
@@ -43,9 +40,6 @@ class IndexedSettingsController extends GetxController {
       AppSettingsController.instance.setSiteVisible(id, visible);
 
   void updateHomeSort(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final String item = homeSort.removeAt(oldIndex);
     homeSort.insert(newIndex, item);
     // ignore: invalid_use_of_protected_member
@@ -53,9 +47,6 @@ class IndexedSettingsController extends GetxController {
   }
 
   void updateLiveRoomTabSort(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final String item = liveRoomTabSort.removeAt(oldIndex);
     liveRoomTabSort.insert(newIndex, item);
     // ignore: invalid_use_of_protected_member
@@ -63,9 +54,6 @@ class IndexedSettingsController extends GetxController {
   }
 
   void updateLiveRoomQuickAccessSort(int oldIndex, int newIndex) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final String item = liveRoomQuickAccessSort.removeAt(oldIndex);
     liveRoomQuickAccessSort.insert(newIndex, item);
     AppSettingsController.instance.setLiveRoomQuickAccessSort(

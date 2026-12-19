@@ -21,7 +21,6 @@ import 'package:simple_live_app/app/custom_throttle.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:simple_live_app/modules/live_room/live_room_auto_quality_buffer_tracker.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
 import 'package:simple_live_app/modules/live_room/player/player_volume_session_policy.dart';
@@ -171,7 +170,8 @@ mixin PlayerMixin {
     final existing = _playerLifecycleReadyFuture;
     if (existing != null) return existing;
     late final Future<void> readyFuture;
-    readyFuture = _preparePlayerView().catchError((Object error, StackTrace stack) {
+    readyFuture =
+        _preparePlayerView().catchError((Object error, StackTrace stack) {
       if (!lifecycleClosing) {
         playerViewReady.value = false;
       }
@@ -230,8 +230,8 @@ mixin PlayerMixin {
 
   void onListeningModeChanged() {}
 
-  LiveListeningSession get _listening => _listeningSession ??=
-      LiveListeningSession(
+  LiveListeningSession get _listening =>
+      _listeningSession ??= LiveListeningSession(
         writeVideoEnabled: setListeningVideoEnabled,
         canChange: () => listeningPlaybackAvailable && !listeningRecordingBusy,
         prepareToListen: prepareListeningPlayback,
@@ -318,7 +318,8 @@ mixin PlayerMixin {
   String? _recordingDeferredError;
 
   bool get recordingNativeMutationQuiet =>
-      _recordingNativeMutationDepth > 0 || (_recordingRecheckTimer?.isActive ?? false);
+      _recordingNativeMutationDepth > 0 ||
+      (_recordingRecheckTimer?.isActive ?? false);
 
   Future<void> runRecordingNativeMutation(
       Future<void> Function() operation) async {
@@ -1483,8 +1484,7 @@ mixin PlayerDanmakuMixin on PlayerStateMixin {
 
   int get danmakuOverlayMessageCount => _danmakuOverlayMessageCount;
 
-  int get danmakuOverlayImageMessageCount =>
-      _danmakuOverlayImageMessageCount;
+  int get danmakuOverlayImageMessageCount => _danmakuOverlayImageMessageCount;
 
   int get danmakuViewRebuildCount => _danmakuViewRebuildCount;
 
@@ -1825,9 +1825,9 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
           }
           await WidgetsBinding.instance.endOfFrame;
           if (Platform.isWindows) {
-            final transitionCompleted = await WindowsFullscreenService
-                .completeEnter()
-                .timeout(const Duration(seconds: 2));
+            final transitionCompleted =
+                await WindowsFullscreenService.completeEnter()
+                    .timeout(const Duration(seconds: 2));
             if (!transitionCompleted) {
               await _setWindowsFullScreenState(false);
               fullScreenState.value = false;
@@ -4038,7 +4038,8 @@ class PlayerController extends BaseController
           return;
         }
         Log.i("正在重启解码器...");
-        await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+        await beforePlayerMutationForRecording(
+            resumeRecordingAfterMutation: true);
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
         }
@@ -4053,17 +4054,20 @@ class PlayerController extends BaseController
           return;
         }
         _lastPlayerOpenAt = now;
-        await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+        await beforePlayerMutationForRecording(
+            resumeRecordingAfterMutation: true);
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
         }
         await openListeningMedia(
           currentMedia,
-          isCurrent: () => !_playerClosing &&
+          isCurrent: () =>
+              !_playerClosing &&
               expectedGeneration == _livePlaybackGeneration &&
               canonicalizeLivePlaybackSource(
-                _currentPlaylistMedia()?.uri.toString() ?? '',
-              ) == sourceIdentity,
+                    _currentPlaylistMedia()?.uri.toString() ?? '',
+                  ) ==
+                  sourceIdentity,
         );
         if (_playerClosing || expectedGeneration != _livePlaybackGeneration) {
           return;
@@ -4258,7 +4262,8 @@ class PlayerController extends BaseController
       await suspendLiveLatencyChase(
         MpvLiveLatencyProtectionReason.playbackStalled,
       );
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       await player.pause();
       await Future.delayed(const Duration(milliseconds: 300));
       if (!_isCurrentSurfaceRecovery(
@@ -4301,9 +4306,11 @@ class PlayerController extends BaseController
       if (_decodeFailureCount >= _maxDecodeFailuresBeforeFallback) {
         await _applySoftwareDecodeFallback();
       }
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       if (!_isCurrentSurfaceRecovery(
-        token: recoveryToken, generation: generation,
+        token: recoveryToken,
+        generation: generation,
         sourceIdentity: sourceIdentity,
       )) {
         return;

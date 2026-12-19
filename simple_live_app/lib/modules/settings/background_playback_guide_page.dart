@@ -19,7 +19,7 @@ class BackgroundPlaybackGuidePage extends StatelessWidget {
           const _IntroCard(),
           const SizedBox(height: 16),
           const _SectionTitle('通用设置'),
-          SettingsCard(
+          const SettingsCard(
             child: Column(
               children: [
                 _ActionTile(
@@ -28,21 +28,21 @@ class BackgroundPlaybackGuidePage extends StatelessWidget {
                   subtitle: '允许 Simple Live 在后台继续运行',
                   action: 'openBatteryOptimization',
                 ),
-                const Divider(height: 1),
+                Divider(height: 1),
                 _ActionTile(
                   icon: Icons.battery_alert_outlined,
                   title: '应用电池管理',
                   subtitle: '选择“不限制”或“允许后台活动”',
                   action: 'openAppBatteryManagement',
                 ),
-                const Divider(height: 1),
+                Divider(height: 1),
                 _ActionTile(
                   icon: Icons.autorenew,
                   title: '自启动管理',
                   subtitle: '允许应用在后台自动恢复播放',
                   action: 'openAutostart',
                 ),
-                const Divider(height: 1),
+                Divider(height: 1),
                 _ActionTile(
                   icon: Icons.notifications_none,
                   title: '通知权限',
@@ -174,8 +174,7 @@ class _ActionTile extends StatelessWidget {
     final service = BackgroundPlaybackGuideService.instance;
     final opened = switch (action) {
       'openBatteryOptimization' => await service.openBatteryOptimization(),
-      'openAppBatteryManagement' =>
-        await service.openAppBatteryManagement(),
+      'openAppBatteryManagement' => await service.openAppBatteryManagement(),
       'openAutostart' => await service.openAutostart(),
       'openNotifications' => await service.openNotifications(),
       _ => false,

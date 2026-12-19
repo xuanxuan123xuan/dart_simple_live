@@ -15,7 +15,7 @@ class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
     return WillPopScope(
       onWillPop: controller.prepareToClose,
       child: Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
         appBar: AppBar(
           title: Text(controller.isChallengeFlow
               ? "完成快手安全验证"
@@ -49,7 +49,7 @@ class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
               child: ListTile(
                 dense: true,
-                leading: Icon(Icons.cookie_outlined),
+                leading: const Icon(Icons.cookie_outlined),
                 title: Text(controller.isChallengeFlow
                     ? "请在页面内完成滑块验证，完成后点击右上角“完成验证”。"
                     : "完成快手网页登录后会自动保存并返回；右上角保存可用于手动重试。"),

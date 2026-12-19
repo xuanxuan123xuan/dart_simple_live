@@ -6,8 +6,8 @@ void main() {
   testWidgets('transparent shadow cards keep transparent fallback surfaces',
       (tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: const ShadowCard(
+      const MaterialApp(
+        home: ShadowCard(
           backgroundColor: Colors.transparent,
           child: SizedBox.square(dimension: 48),
         ),

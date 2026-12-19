@@ -21,7 +21,9 @@ void main() {
           if (script is! String) continue;
           if (step['shell'] == 'pwsh' ||
               (step['shell'] == null &&
-                  job['runs-on'].toString().contains('windows'))) continue;
+                  job['runs-on'].toString().contains('windows'))) {
+            continue;
+          }
           final bash = Platform.isWindows
               ? r'C:\Program Files\Git\bin\bash.exe'
               : 'bash';
@@ -39,7 +41,8 @@ void main() {
           (s) => s['run']?.toString().contains('release_notes.py') ?? false);
       expect(notes['run'], isNot(contains('sed -E')));
       if (file == 'release_tv.yml') {
-        expect(jobs['tvos']['uses'], './.github/workflows/build_tvos_native.yml');
+        expect(
+            jobs['tvos']['uses'], './.github/workflows/build_tvos_native.yml');
         expect(jobs['release']['needs'], contains('tvos'));
         expect(notes['run'], contains('-tvos-swift-unsigned.ipa'));
         final publish = steps

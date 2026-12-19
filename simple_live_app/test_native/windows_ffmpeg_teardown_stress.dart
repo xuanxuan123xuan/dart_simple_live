@@ -136,7 +136,9 @@ Future<void> main(List<String> args) async {
       (Statistics statistics) {
         if (firstStatisticsSeen ||
             statistics.getVideoFrameNumber() < 1 ||
-            statistics.getTime() <= 0) return;
+            statistics.getTime() <= 0) {
+          return;
+        }
         firstStatisticsSeen = true;
         unawaited(closeAfterNativeProgress(statistics));
       },

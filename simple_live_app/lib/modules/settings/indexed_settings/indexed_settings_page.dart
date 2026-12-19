@@ -44,7 +44,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
               () => ReorderableListView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                onReorder: controller.updateHomeSort,
+                onReorderItem: controller.updateHomeSort,
                 children: controller.homeSort.map(
                   (key) {
                     var e = Constant.allHomePages[key]!;
@@ -80,7 +80,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 buildDefaultDragHandles: false,
-                onReorder: controller.updateSiteSort,
+                onReorderItem: controller.updateSiteSort,
                 children: controller.siteSort.asMap().entries.map(
                   (entry) {
                     final index = entry.key;

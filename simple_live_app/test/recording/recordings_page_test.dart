@@ -29,8 +29,9 @@ class _PageService extends RecordingService {
   List<RecordingSession> get sessions => List.unmodifiable(entries);
   @override
   Future<void> initialize(String path) async {
-    if (rejectSwitch && path.endsWith('another'))
+    if (rejectSwitch && path.endsWith('another')) {
       throw StateError('Recording is busy');
+    }
   }
 }
 
@@ -86,8 +87,9 @@ void main() {
     await tester.pumpWidget(app(RecordingsPage(
         service: service,
         resolveDirectory: () async {
-          if (++attempts == 1)
-            throw FileSystemException('temporarily unavailable');
+          if (++attempts == 1) {
+            throw const FileSystemException('temporarily unavailable');
+          }
           return root;
         })));
     await tester.pumpAndSettle();

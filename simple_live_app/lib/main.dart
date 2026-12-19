@@ -373,7 +373,6 @@ Future<void> _exitDesktopFullScreen() async {
   }
 }
 
-
 Future<void> setupDesktopWindowLifecycle() async {
   if (!(Platform.isMacOS || Platform.isWindows || Platform.isLinux)) {
     return;
