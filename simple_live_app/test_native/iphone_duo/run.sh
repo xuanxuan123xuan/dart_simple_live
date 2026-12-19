@@ -3,23 +3,36 @@ set -euo pipefail
 log="$RUNNER_TEMP/duo-xctest.log"
 if [[ ${1:-} == preview ]]; then
   # This smoke test is independent of the numbered XCTest assertions.
+  mkdir -p "$REPORT"
   xcrun simctl install "$DUO_UDID" "$RUNNER_TEMP/duo-build/Build/Products/Debug-iphonesimulator/Runner.app"
+  set +e
   SIMCTL_CHILD_DUO_UI_TEST=1 xcrun simctl launch "$DUO_UDID" com.simplelive.app \
-    -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+    -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN > "$REPORT/launch.log" 2>&1
+  launch_status=$?
+  set -e
+  printf 'launchStatus=%s\n' "$launch_status" >> "$REPORT/launch.log"
   trap 'xcrun simctl terminate "$DUO_UDID" com.simplelive.app || true' EXIT
   for scene in home room; do
     if [[ "$scene" == room ]]; then
-      curl -fsS --max-time 90 -X POST http://127.0.0.1:19347/room > /dev/null
+      curl -fsS --max-time 90 -X POST http://127.0.0.1:19347/room > /dev/null \
+        2>> "$REPORT/preview-errors.log" || true
       sleep 8
     fi
+    : > "$REPORT/preview-$scene.json"
     for _ in {1..45}; do
-      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-$scene.json"; then
+      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state \
+          > "$REPORT/preview-$scene.json" 2>> "$REPORT/preview-errors.log"; then
         break
       fi
       sleep 1
     done
     for display in 1 3; do
-      xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/preview-$scene-$display.png" || true
+      if ! xcrun simctl io "$DUO_UDID" screenshot --display="$display" \
+          "$REPORT/preview-$scene-$display.png" \
+          > "$REPORT/screenshot-$scene-$display.log" 2>&1; then
+        printf 'scene=%s display=%s failed\n' "$scene" "$display" \
+          >> "$REPORT/preview-errors.log"
+      fi
     done
     test -s "$REPORT/preview-$scene.json"
   done

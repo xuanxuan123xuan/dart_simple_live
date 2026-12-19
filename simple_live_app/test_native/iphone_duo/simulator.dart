@@ -30,13 +30,40 @@ Future<void> main(List<String> args) async {
   }
   WidgetsFlutterBinding.ensureInitialized();
   DesktopStartupArgs.initialize(args);
-  await app.initializeApplication(args);
-  AppSettingsController.instance.firstRun = false;
-  AppSettingsController.instance.iosNativeTabs.value = true;
-  AppUpdateService.instance.autoCheckEnabled.value = false;
   final output =
       await Directory('${(await getApplicationDocumentsDirectory()).path}/Duo')
           .create();
+  String? initializationError;
+  try {
+    await app.initializeApplication(args);
+  } catch (error, stackTrace) {
+    initializationError = error.runtimeType.toString();
+    File('${output.path}/initialization-error.txt').writeAsStringSync(
+      'stage=initializeApplication\n'
+      'error=$initializationError\n'
+      'message=${error.toString().split('\n').first}\n'
+      'stack=${stackTrace.toString().split('\n').take(8).join(' | ')}\n',
+    );
+  }
+  if (initializationError != null) {
+    runApp(MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: Text(
+            'Duo 初始化失败\n$initializationError',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    ));
+    await WidgetsBinding.instance.endOfFrame;
+    await _serveDiagnostic(output, initializationError);
+    return;
+  }
+  AppSettingsController.instance.firstRun = false;
+  AppSettingsController.instance.iosNativeTabs.value = true;
+  AppUpdateService.instance.autoCheckEnabled.value = false;
   final errors = File('${output.path}/flutter-errors.txt');
   final previous = FlutterError.onError;
   FlutterError.onError = (details) {
@@ -74,6 +101,45 @@ Future<void> main(List<String> args) async {
         await command(name);
         request.response.write(jsonEncode(snapshot()));
       }
+    } catch (e) {
+      request.response.statusCode = 500;
+      request.response.write(e.runtimeType.toString());
+    } finally {
+      await request.response.close();
+    }
+  }
+}
+
+Future<void> _serveDiagnostic(Directory output, String error) async {
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 19347);
+  await for (final request in server) {
+    try {
+      if (request.method != 'POST') throw ArgumentError('POST required');
+      final name = request.uri.pathSegments.single;
+      final data = <String, Object?>{
+        'supported': false,
+        'layoutKind': 'unknown',
+        'posture': 'unknown',
+        'divisionAxis': 'none',
+        'hingeStatus': 'unknown',
+        'initializationError': error,
+        'loaded': false,
+        'playing': false,
+        'room': false,
+        'route': '/',
+      };
+      if (name == 'capture') {
+        final key = request.uri.queryParameters['name'] ?? '';
+        if (key != 'startup-home' &&
+            !RegExp(r'^[0-9]{2}-[a-z0-9-]{1,48}$').hasMatch(key)) {
+          throw ArgumentError('Invalid screenshot name');
+        }
+        final sink = File('${output.path}/$key.png').openWrite();
+        await sink.addStream(request);
+        await sink.close();
+        File('${output.path}/$key.json').writeAsStringSync(jsonEncode(data));
+      }
+      request.response.write(jsonEncode(data));
     } catch (e) {
       request.response.statusCode = 500;
       request.response.write(e.runtimeType.toString());
