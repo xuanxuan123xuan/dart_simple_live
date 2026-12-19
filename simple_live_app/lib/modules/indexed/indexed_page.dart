@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -9,6 +10,8 @@ import 'package:simple_live_app/services/app_update_service.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 import 'indexed_controller.dart';
+import 'indexed_navigation_layout.dart';
+import 'ios_native_tabs.dart';
 
 class IndexedPage extends GetView<IndexedController> {
   const IndexedPage({Key? key, this.glassEnabled = true}) : super(key: key);
@@ -21,47 +24,60 @@ class IndexedPage extends GetView<IndexedController> {
 
   @override
   Widget build(BuildContext context) {
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        Get.isRegistered<AppSettingsController>()) {
+      return Obx(() => IosNativeTabs(
+            enabled: AppSettingsController.instance.iosNativeTabs.value,
+            controller: controller,
+            builder: (_, insets) => _buildRoot(insets, ios: true),
+          ));
+    }
+    return _buildRoot(null);
+  }
+
+  Widget _buildRoot(EdgeInsets? nativeInsets, {bool ios = false}) {
     final stack = _IndexedPageStack(controller: controller);
     return LiquidGlassScope(
       child: Builder(
         builder: (context) => Scaffold(
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          // All window sizes use the same floating bottom navigation. The
-          // indexed pages already reserve 96 px at the end of their scroll
-          // views, so initial content stays clear while scrolled content can
-          // travel behind the glass surface.
           extendBody: true,
           body: GlassBackgroundSource(
             enabled: glassEnabled,
             child: ColoredBox(
               key: const ValueKey('root-page-background'),
               color: Theme.of(context).scaffoldBackgroundColor,
-              child: stack,
+              child: ios
+                  ? IndexedNavigationLayout(insets: nativeInsets, child: stack)
+                  : stack,
             ),
           ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width =
-                    constraints.maxWidth > 600 ? 600.0 : constraints.maxWidth;
-                return Center(
-                  heightFactor: 1,
-                  child: SizedBox(
-                    width: width,
-                    child: IndexedBottomNavigationBar(
-                      items: controller.items,
-                      selectedIndex: controller.index,
-                      onDestinationSelected: controller.setIndex,
-                      glassEnabled: glassEnabled,
-                      backgroundKey: LiquidGlassScope.of(context),
-                    ),
+          bottomNavigationBar: nativeInsets != null
+              ? null
+              : SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth > 600
+                          ? 600.0
+                          : constraints.maxWidth;
+                      return Center(
+                        heightFactor: 1,
+                        child: SizedBox(
+                          width: width,
+                          child: IndexedBottomNavigationBar(
+                            items: controller.items,
+                            selectedIndex: controller.index,
+                            onDestinationSelected: controller.setIndex,
+                            glassEnabled: glassEnabled,
+                            backgroundKey: LiquidGlassScope.of(context),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
-          ),
+                ),
         ),
       ),
     );
@@ -95,6 +111,7 @@ class _IndexedPageStack extends StatelessWidget {
 
 class IndexedBottomNavigationBar extends StatelessWidget {
   const IndexedBottomNavigationBar({
+    super.key,
     required this.items,
     required this.selectedIndex,
     required this.onDestinationSelected,

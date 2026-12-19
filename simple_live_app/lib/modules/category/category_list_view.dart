@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/category/category_list_controller.dart';
+import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
@@ -67,7 +68,7 @@ class CategoryListView extends StatelessWidget {
               SliverPadding(
                 padding: AppStyle.edgeInsetsA12.copyWith(
                   top: 0,
-                  bottom: 96,
+                  bottom: IndexedNavigationLayout.listBottom(context),
                 ),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(

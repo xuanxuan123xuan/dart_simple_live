@@ -96,6 +96,8 @@ class AppSettingsController extends GetxController {
 
   void _loadFromStorage() {
     final storage = LocalStorageService.instance;
+    iosNativeTabs.value =
+        storage.getValue(LocalStorageService.kIosNativeTabs, false);
     themeMode.value = LocalStorageService.instance
         .getValue(LocalStorageService.kThemeMode, 0);
     glassMode.value = AppGlassMode.fromStorage(
@@ -2198,6 +2200,14 @@ class AppSettingsController extends GetxController {
       _replaceHiddenSiteIds(normalizedHidden);
       _saveHiddenSiteIds();
     }
+  }
+
+  final iosNativeTabs = false.obs;
+
+  void setIosNativeTabs(bool enabled) {
+    iosNativeTabs.value = enabled;
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kIosNativeTabs, enabled);
   }
 
   RxList<String> homeSort = RxList<String>();

@@ -1,0 +1,170 @@
+import Flutter
+import UIKit
+
+// Keep the storyboard FlutterViewController rooted in its original window.
+// Only the transparent tab placeholders participate in UIKit tab transitions.
+private final class TabOverlay: UIView {
+  weak var tabs: UITabBarController?
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let bar = tabs?.tabBar, !bar.isHidden,
+          bar.point(inside: convert(point, to: bar), with: event) else { return nil }
+    return super.hitTest(point, with: event)
+  }
+}
+
+private final class RootTabs: UITabBarController {
+  var onLayout: (() -> Void)?
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    onLayout?()
+  }
+}
+
+@MainActor
+final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
+  private weak var host: FlutterViewController?
+  private let channel: FlutterMethodChannel
+  private var overlay: TabOverlay?
+  private var tabs: RootTabs?
+  private var ids: [String] = []
+  private var session: String?
+  private var request = 0
+  private var version = 0
+  private var lastInsets: [Double]?
+
+  init(controller: FlutterViewController) {
+    host = controller
+    channel = FlutterMethodChannel(
+      name: "simple_live/ios_tabs", binaryMessenger: controller.binaryMessenger
+    )
+    super.init()
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self, let args = call.arguments as? [String: Any],
+            let token = args["session"] as? String else { result(false); return }
+      switch call.method {
+      case "configure":
+        self.remove()
+        guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone,
+              let items = args["items"] as? [[String: String]],
+              let selected = args["selected"] as? String,
+              self.install(token, items, selected) else {
+          self.remove()
+          result(false)
+          return
+        }
+        result(self.lastInsets)
+      case "applyState":
+        result(self.session == token && self.apply(args))
+      case "dispose":
+        if self.session == token { self.remove() }
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  @available(iOS 26.0, *)
+  private func install(_ token: String, _ items: [[String: String]], _ selected: String) -> Bool {
+    let symbols = ["recommend": "house", "follow": "heart",
+                   "category": "square.grid.2x2", "user": "person"]
+    ids = items.compactMap { $0["id"] }
+    guard items.count == symbols.count, Set(ids) == Set(symbols.keys),
+          let index = ids.firstIndex(of: selected),
+          let host, let view = host.viewIfLoaded, view.window != nil else { return false }
+
+    let tabs = RootTabs()
+    tabs.viewControllers = items.enumerated().map { i, item in
+      let page = UIViewController()
+      let symbol = symbols[ids[i]]!
+      page.tabBarItem = UITabBarItem(title: item["title"], image: UIImage(systemName: symbol),
+                                    selectedImage: UIImage(systemName: symbol + ".fill"))
+      page.view.backgroundColor = .clear
+      page.view.accessibilityElementsHidden = true
+      return page
+    }
+    tabs.selectedIndex = index
+    tabs.delegate = self
+    let overlay = TabOverlay(frame: view.bounds)
+    overlay.tabs = tabs
+    overlay.isHidden = true
+    overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    session = token
+    self.tabs = tabs
+    self.overlay = overlay
+    host.addChild(tabs)
+    view.addSubview(overlay)
+    tabs.view.backgroundColor = .clear
+    tabs.view.frame = overlay.bounds
+    tabs.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    overlay.addSubview(tabs.view)
+    tabs.didMove(toParent: host)
+    tabs.view.setNeedsLayout()
+    tabs.view.layoutIfNeeded()
+    guard !tabs.tabBar.isHidden, !tabs.tabBar.bounds.isEmpty,
+          tabs.tabBar.window != nil, let initial = layoutInsets() else { return false }
+    lastInsets = initial
+    tabs.onLayout = { [weak self] in
+      guard let self, self.session == token,
+            let insets = self.layoutInsets(), insets != self.lastInsets else { return }
+      self.lastInsets = insets
+      self.channel.invokeMethod("layoutChanged", arguments: ["session": token, "insets": insets])
+    }
+    return true
+  }
+
+  @available(iOS 26.0, *)
+  private func layoutInsets() -> [Double]? {
+    guard let tabs, let view = host?.viewIfLoaded else { return nil }
+    let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: view)
+    let bounds = view.bounds
+    guard !content.intersection(bounds).isEmpty else { return nil }
+    return [Double(max(0, content.minX - bounds.minX)),
+            Double(max(0, bounds.maxX - content.maxX)),
+            Double(max(0, bounds.maxY - content.maxY))]
+  }
+
+  private func apply(_ state: [String: Any]) -> Bool {
+    guard let tabs, let overlay, overlay.window != nil, tabs.tabBar.window != nil,
+          let revision = state["version"] as? Int,
+          let acknowledged = state["request"] as? Int,
+          let id = state["selected"] as? String, let index = ids.firstIndex(of: id),
+          let visible = state["visible"] as? Bool else { return false }
+    guard revision > version else { return true }
+    version = revision
+    if acknowledged >= request && tabs.selectedIndex != index {
+      tabs.selectedIndex = index
+    }
+    if let user = ids.firstIndex(of: "user") {
+      tabs.viewControllers?[user].tabBarItem.badgeValue = state["badge"] as? Bool == true ? "" : nil
+    }
+    overlay.isHidden = !visible
+    return true
+  }
+
+  func tabBarController(_ tabBarController: UITabBarController, didSelect viewController: UIViewController) {
+    guard let session, tabBarController === tabs, overlay?.isHidden == false,
+          let index = tabBarController.viewControllers?.firstIndex(of: viewController) else { return }
+    request += 1
+    channel.invokeMethod("selectIntent", arguments: [
+      "session": session, "request": request, "id": ids[index]
+    ])
+  }
+
+  private func remove() {
+    tabs?.onLayout = nil
+    tabs?.delegate = nil
+    tabs?.willMove(toParent: nil)
+    tabs?.view.removeFromSuperview()
+    tabs?.removeFromParent()
+    overlay?.removeFromSuperview()
+    tabs = nil
+    overlay = nil
+    session = nil
+    lastInsets = nil
+    request = 0
+    version = 0
+  }
+}

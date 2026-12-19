@@ -1,0 +1,233 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
+import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/services/app_update_service.dart';
+import 'package:simple_live_app/services/guide_service.dart';
+
+import 'indexed_controller.dart';
+
+/// Null insets keep the original Flutter bar, including during the handshake.
+class IosNativeTabs extends StatefulWidget {
+  const IosNativeTabs({
+    super.key,
+    required this.enabled,
+    required this.controller,
+    required this.builder,
+  });
+
+  final bool enabled;
+  final IndexedController controller;
+  final Widget Function(BuildContext, EdgeInsets?) builder;
+
+  @override
+  State<IosNativeTabs> createState() => _IosNativeTabsState();
+}
+
+class _IosNativeTabsState extends State<IosNativeTabs> {
+  static const _channel = MethodChannel('simple_live/ios_tabs');
+  static String? _owner;
+  static int _nextId = 0;
+  String? _session;
+  ModalRoute<dynamic>? _route;
+  List<String> _ids = const [];
+  EdgeInsets? _insets;
+  bool _ready = false;
+  int _request = 0;
+  int _version = 0;
+  ({String selected, bool visible, bool badge, int request})? _last;
+  Worker? _badgeWorker;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) _start();
+  }
+
+  @override
+  void didUpdateWidget(IosNativeTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled == widget.enabled &&
+        oldWidget.controller == widget.controller) {
+      return;
+    }
+    _stop();
+    if (widget.enabled) _start();
+  }
+
+  void _start() {
+    final session = '${DateTime.now().microsecondsSinceEpoch}-${++_nextId}';
+    _session = _owner = session;
+    _request = _version = 0;
+    _ids = [
+      for (final item in widget.controller.items)
+        Constant.allHomePages.entries
+            .firstWhere((e) => e.value.index == item.index)
+            .key,
+    ];
+    _channel.setMethodCallHandler(_handle);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!_owns(session)) return;
+      final initialLayout = await _send('configure', {
+        'session': session,
+        'items': [
+          for (final id in _ids)
+            {'id': id, 'title': Constant.allHomePages[id]!.title},
+        ],
+        'selected': _selected,
+      });
+      if (!_owns(session)) return;
+      final initial = _parseInsets(initialLayout);
+      if (initial == null) {
+        _stop();
+        return;
+      }
+      _insets ??= initial;
+      setState(() => _ready = true);
+      _badgeWorker =
+          ever(AppUpdateService.instance.updateAvailable, (_) => _sync());
+      _watchFrame(session);
+    });
+  }
+
+  bool _owns(String token) => mounted && token == _session && token == _owner;
+  String get _selected => _ids[widget.controller.index.value];
+
+  bool get _visible {
+    final route = _route;
+    if (route == null ||
+        !route.isCurrent ||
+        route.animation?.isCompleted == false ||
+        route.secondaryAnimation?.isDismissed == false ||
+        route.navigator?.userGestureInProgress == true) {
+      return false;
+    }
+    if (Get.isRegistered<GuideService>() && Get.find<GuideService>().isActive) {
+      return false;
+    }
+    return !SmartDialog.checkExist(dialogTypes: const {
+      SmartAllDialogType.custom,
+      SmartAllDialogType.attach,
+      SmartAllDialogType.loading,
+    });
+  }
+
+  // SmartDialog overlays do not push routes. Observe only frames the app
+  // already renders and send a message only when the snapshot changes.
+  void _watchFrame(String session) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_owns(session)) return;
+      _sync();
+      _watchFrame(session);
+    });
+  }
+
+  Future<void> _sync() async {
+    final session = _session;
+    if (session == null || !_owns(session) || !_ready) return;
+    final state = (
+      selected: _selected,
+      visible: _visible,
+      badge: AppUpdateService.instance.updateAvailable.value,
+      request: _request,
+    );
+    if (_last == state) return;
+    _last = state;
+    final ok = await _send('applyState', {
+      'session': session,
+      'version': ++_version,
+      'request': state.request,
+      'visible': state.visible,
+      'selected': state.selected,
+      'badge': state.badge,
+    });
+    if (ok != true && _owns(session)) setState(_stop);
+  }
+
+  EdgeInsets? _parseInsets(Object? values) {
+    if (values is! List ||
+        values.length != 3 ||
+        !values.every((v) => v is num && v.isFinite && v >= 0)) {
+      return null;
+    }
+    return EdgeInsets.only(
+        left: values[0].toDouble(),
+        right: values[1].toDouble(),
+        bottom: values[2].toDouble());
+  }
+
+  Future<void> _handle(MethodCall call) async {
+    final args = call.arguments;
+    final session = _session;
+    if (args is! Map ||
+        session == null ||
+        !_owns(session) ||
+        args['session'] != session) {
+      return;
+    }
+    switch (call.method) {
+      case 'layoutChanged':
+        final next = _parseInsets(args['insets']);
+        if (next == null || next == _insets) return;
+        if (_ready) {
+          setState(() => _insets = next);
+        } else {
+          _insets = next;
+        }
+      case 'selectIntent':
+        final request = args['request'];
+        if (!_ready || request is! int || request <= _request) return;
+        _request = request;
+        final index = _ids.indexWhere((id) => id == args['id']);
+        if (index >= 0 && _visible && _last?.visible == true) {
+          widget.controller.setIndex(index);
+        }
+        await _sync();
+    }
+  }
+
+  Future<Object?> _send(String method, Map<String, Object> args) async {
+    try {
+      return await _channel
+          .invokeMethod<Object>(method, args)
+          .timeout(const Duration(seconds: 2));
+    } on Exception catch (error) {
+      debugPrint('iOS tabs $method: $error');
+      return false;
+    }
+  }
+
+  void _stop() {
+    _badgeWorker?.dispose();
+    _badgeWorker = null;
+    final session = _session;
+    if (session != null && _owner == session) {
+      _owner = null;
+      _channel.setMethodCallHandler(null);
+      unawaited(_send('dispose', {'session': session}));
+    }
+    _session = null;
+    _last = null;
+    _ready = false;
+    _insets = null;
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _ready ? _insets : null);
+}

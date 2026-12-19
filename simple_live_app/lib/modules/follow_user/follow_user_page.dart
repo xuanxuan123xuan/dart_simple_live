@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
+import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/multi_room/desktop_multi_room_dialog.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_backup_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -202,10 +203,10 @@ class _FollowUserPageState extends State<FollowUserPage> {
               // Establish the dependency for the selected multi-room count.
               controller.selectedMultiRoomCount.value;
               final layout = _resolveLayoutSpec(context, controller);
-              const gridPadding = EdgeInsets.only(
+              final gridPadding = EdgeInsets.only(
                 left: 8,
                 right: 8,
-                bottom: 96,
+                bottom: IndexedNavigationLayout.listBottom(context),
               );
               return GestureDetector(
                 behavior: HitTestBehavior.translucent,

@@ -7,6 +7,7 @@ import MediaPlayer
 @main
 @objc class AppDelegate: FlutterAppDelegate {
   private var iosMenuChannel: FlutterMethodChannel?
+  private var nativeTabs: NativeTabsBridge?
   private var backgroundPlaybackChannel: FlutterMethodChannel?
   private var nowPlayingInfo: [String: Any] = [:]
   private var backgroundPlaybackIsPlaying = false
@@ -32,6 +33,7 @@ import MediaPlayer
         binaryMessenger: controller.binaryMessenger
       )
       configureBackgroundPlayback(controller: controller)
+      nativeTabs = NativeTabsBridge(controller: controller)
       channel.setMethodCallHandler { call, result in
         if call.method == "showLiveStart" {
           let args = call.arguments as? [String: Any]
