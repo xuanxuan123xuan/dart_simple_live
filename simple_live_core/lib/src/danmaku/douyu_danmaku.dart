@@ -105,7 +105,8 @@ class DouyuDanmaku implements LiveDanmaku {
       }
 
       var type = jsonData["type"]?.toString();
-      final isBusinessMessage = const {"chatmsg", "uenter", "dgb"}.contains(type);
+      final isBusinessMessage =
+          const {"chatmsg", "uenter", "dgb"}.contains(type);
       if (!isBusinessMessage) {
         return false;
       }

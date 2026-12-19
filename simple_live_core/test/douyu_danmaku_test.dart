@@ -15,7 +15,9 @@ void main() {
     danmaku.onMessage = messages.add;
 
     expect(
-      danmaku.decodeMessage(danmaku.serializeDouyu('type@=uenter/')), isTrue);
+      danmaku.decodeMessage(danmaku.serializeDouyu('type@=uenter/')),
+      isTrue,
+    );
     expect(
       danmaku.decodeMessage(danmaku.serializeDouyu('type@=dgb/gfid@=1/')),
       isTrue,

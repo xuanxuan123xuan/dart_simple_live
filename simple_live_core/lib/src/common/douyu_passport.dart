@@ -22,7 +22,7 @@ class DouyuPassport {
 
   final Dio _dio;
   static final Uri _base = Uri.parse('https://passport.douyu.com/');
-  static const String _passportHost = 'passport.douyu.com';
+  static const String _douyuDomain = 'douyu.com';
   final Map<String, Cookie> _cookies = <String, Cookie>{};
   CancelToken? _cancelToken;
   String _code = '';
@@ -140,7 +140,7 @@ class DouyuPassport {
     }
     for (var redirects = 0; redirects < 5; redirects++) {
       _assertGeneration(generation);
-      if (uri.scheme != 'https' || uri.host != _passportHost) {
+      if (uri.scheme != 'https' || !_isDouyuHost(uri.host)) {
         throw CoreError('斗鱼登录地址无效');
       }
       final response = await _dio.requestUri<String>(
@@ -206,8 +206,11 @@ class DouyuPassport {
   bool _cookieDomainAllowsPassport(String? domain) {
     if (domain == null || domain.trim().isEmpty) return true;
     final normalized = domain.trim().toLowerCase().replaceFirst('.', '');
-    return normalized == _passportHost || normalized == 'douyu.com';
+    return _isDouyuHost(normalized);
   }
+
+  bool _isDouyuHost(String host) =>
+      host == _douyuDomain || host.endsWith('.$_douyuDomain');
 
   String _canonicalCookieName(String name) {
     switch (name.toLowerCase()) {

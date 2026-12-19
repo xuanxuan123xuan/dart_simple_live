@@ -5,9 +5,17 @@ import 'package:simple_live_core/simple_live_core.dart';
 import 'package:test/test.dart';
 
 class _PassportProtocolMock extends Interceptor {
-  _PassportProtocolMock({this.confirmationLocation = '/scan/confirm'});
+  _PassportProtocolMock({
+    this.confirmationLocation = '/scan/confirm',
+    this.confirmationCookies = const [
+      'LTP0=refresh-1; Domain=.douyu.com; Path=/',
+      'acf_auth=auth-1; Domain=.douyu.com; Path=/',
+      'acf_uid=42; Domain=.douyu.com; Path=/',
+    ],
+  });
 
   final String confirmationLocation;
+  final List<String> confirmationCookies;
   int pollCount = 0;
   final requests = <RequestOptions>[];
 
@@ -51,11 +59,7 @@ class _PassportProtocolMock extends Interceptor {
       handler.resolve(_response(
         options,
         {'error': 0},
-        setCookies: const [
-          'LTP0=refresh-1; Domain=.douyu.com; Path=/',
-          'acf_auth=auth-1; Domain=.douyu.com; Path=/',
-          'acf_uid=42; Domain=.douyu.com; Path=/',
-        ],
+        setCookies: confirmationCookies,
       ));
       return;
     }
@@ -120,6 +124,29 @@ void main() {
     expect(
       () => passport.poll(),
       throwsA(isA<CoreError>()),
+    );
+  });
+
+  test('follows the confirmation redirect to the Douyu web host', () async {
+    final protocol = _PassportProtocolMock(
+      confirmationLocation: 'https://www.douyu.com/scan/confirm',
+      confirmationCookies: const [
+        'LTP0=refresh-1; Domain=www.douyu.com; Path=/',
+        'acf_auth=auth-1; Domain=www.douyu.com; Path=/',
+        'acf_uid=42; Domain=www.douyu.com; Path=/',
+      ],
+    );
+    final dio = Dio()..interceptors.add(protocol);
+    final passport = DouyuPassport(dio: dio);
+
+    await passport.generateQrCode();
+
+    expect(await passport.poll(), DouyuQrStatus.authorized);
+    expect(passport.ltp0, 'refresh-1');
+    expect(passport.hasAuthenticatedSession, isTrue);
+    expect(
+      protocol.requests.map((request) => request.uri.host),
+      contains('www.douyu.com'),
     );
   });
 }
