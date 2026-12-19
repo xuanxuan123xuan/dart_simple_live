@@ -34,7 +34,9 @@ tests.build_configurations.each do |config|
   )
 end
 project.save
-scheme = Xcodeproj::XCScheme.new
-scheme.configure_with_targets(runner, tests, launch_target: true)
+# Flutter adds a build pre-action to stage Flutter.framework for SwiftPM.
+# Keep it and the Debug launch settings when adding the UI tests.
+scheme = Xcodeproj::XCScheme.new('Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme')
+scheme.add_test_target(tests)
 scheme.add_build_target(tests, false)
 scheme.save_as(project.path, 'DuoUITests', true)
