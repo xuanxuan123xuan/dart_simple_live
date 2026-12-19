@@ -51,7 +51,7 @@ class DouyuDanmaku implements LiveDanmaku {
       reconnectDelay: const Duration(seconds: 5),
       heartBeatTime: heartbeatTime,
       onMessage: (e) {
-        decodeMessage(e);
+        return decodeMessage(e);
       },
       onReady: () {
         onReady?.call();
@@ -93,20 +93,27 @@ class DouyuDanmaku implements LiveDanmaku {
     webScoketUtils?.close();
   }
 
-  void decodeMessage(List<int> data) {
+  bool decodeMessage(List<int> data) {
     try {
       String? result = deserializeDouyu(data);
       if (result == null) {
-        return;
+        return false;
       }
       var jsonData = sttToJObject(result);
+      if (jsonData is! Map) {
+        return false;
+      }
 
       var type = jsonData["type"]?.toString();
+      final isBusinessMessage = const {"chatmsg", "uenter", "dgb"}.contains(type);
+      if (!isBusinessMessage) {
+        return false;
+      }
       //斗鱼好像不会返回人气值
       if (type == "chatmsg") {
         // 屏蔽阴间弹幕
         if (jsonData["dms"] == null) {
-          return;
+          return true;
         }
         var col = int.tryParse(jsonData["col"].toString()) ?? 0;
         var liveMsg = LiveMessage(
@@ -120,8 +127,10 @@ class DouyuDanmaku implements LiveDanmaku {
 
         onMessage?.call(liveMsg);
       }
+      return true;
     } catch (e) {
       CoreLog.error(e);
+      return false;
     }
   }
 

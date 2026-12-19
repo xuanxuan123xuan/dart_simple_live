@@ -177,6 +177,41 @@ void main() {
     socket.close();
   });
 
+  test('a rejected message does not reset the retry counter', () async {
+    final connection = _FakeConnection();
+    final timers = <_FakeTimer>[];
+    var calls = 0;
+    final socket = WebScoketUtils(
+      url: 'wss://primary.test/ws',
+      heartBeatTime: 0,
+      connector: (_, __) {
+        calls += 1;
+        if (calls == 1) throw StateError('first failure');
+        return connection;
+      },
+      retryTimerFactory: (_, callback) {
+        final timer = _FakeTimer(callback);
+        timers.add(timer);
+        return timer;
+      },
+      onMessage: (message) => message == 'business',
+    );
+
+    await socket.connect();
+    timers.single.fire();
+    await _flushAsync();
+    expect(socket.reconnectTime, 1);
+
+    connection.controller.add('type@=err');
+    await _flushAsync();
+    expect(socket.reconnectTime, 1);
+
+    connection.controller.add('business');
+    await _flushAsync();
+    expect(socket.reconnectTime, 0);
+    socket.close();
+  });
+
   test('manual close cancels a pending retry', () async {
     final timers = <_FakeTimer>[];
     var calls = 0;

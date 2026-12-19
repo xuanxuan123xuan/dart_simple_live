@@ -260,9 +260,16 @@ class WebScoketUtils {
   }
 
   void receiveMessage(dynamic data) {
+    // Existing handlers return null, which keeps the historical behavior that
+    // any received message confirms the connection. A protocol handler can
+    // return false when the frame is only an error or control response and
+    // does not prove that the connection reached its usable state.
+    final messageAccepted = onMessage?.call(data);
+    if (messageAccepted is bool && !messageAccepted) {
+      return;
+    }
     reconnectTime = 0;
     _nextUrlIndex = 0;
-    onMessage?.call(data);
   }
 
   Future<void> _handleDisconnect(
