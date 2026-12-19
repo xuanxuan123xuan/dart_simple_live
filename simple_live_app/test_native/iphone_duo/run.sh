@@ -29,19 +29,71 @@ capture_display() {
 }
 
 resolve_container() {
-  local output="$REPORT/app-container.log"
-  run_bounded 15 "$output" xcrun simctl get_app_container \
-    "$DUO_UDID" com.simplelive.app data || true
-  tail -1 "$output" 2>/dev/null || true
+  local combined="$REPORT/app-container.log"
+  : > "$combined"
+  for attempt in 1 2 3; do
+    local output="$REPORT/app-container-$attempt.log"
+    : > "$output"
+    if run_bounded 20 "$output" xcrun simctl get_app_container \
+        "$DUO_UDID" com.simplelive.app data; then
+      local candidate
+      candidate="$(grep -E '^/' "$output" | tail -1 || true)"
+      cat "$output" >> "$combined"
+      if [[ -n "$candidate" && -d "$candidate" ]]; then
+        printf 'attempt=%s\n%s\n' "$attempt" "$candidate" >> "$combined"
+        printf '%s\n' "$candidate"
+        return 0
+      fi
+    else
+      cat "$output" >> "$combined"
+    fi
+    printf 'container lookup attempt %s did not return a usable path\n' \
+      "$attempt" >> "$combined"
+    sleep 2
+  done
+  return 1
+}
+
+capture_simulator_diagnostics() {
+  run_bounded 15 "$REPORT/appinfo.log" xcrun simctl appinfo \
+    "$DUO_UDID" com.simplelive.app || true
+  run_bounded 15 "$REPORT/simulator-log.log" xcrun simctl spawn \
+    "$DUO_UDID" log show --last 5m --style compact \
+    --predicate 'processImagePath CONTAINS[c] "Runner" OR processImagePath CONTAINS[c] "com.simplelive" OR eventMessage CONTAINS[c] "Flutter"' || true
+}
+
+wait_for_state() {
+  for _ in $(seq 1 60); do
+    if [[ -n "${state_file:-}" && -s "$state_file" ]]; then
+      return 0
+    fi
+    if [[ -n "${container:-}" && -s "$container/Documents/Duo/initialization-error.txt" ]]; then
+      return 1
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+wait_for_playback() {
+  for _ in $(seq 1 45); do
+    if [[ -s "$state_file" ]] && grep -q '"playing":true' "$state_file" \
+        && grep -q '"videoWidth":[1-9]' "$state_file"; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
 }
 
 copy_state() {
   local scene="$1"
-  if [[ -s "$state_file" ]]; then
+  if [[ -n "${state_file:-}" && -s "$state_file" ]]; then
     cp "$state_file" "$REPORT/preview-$scene.json"
   else
     : > "$REPORT/preview-$scene.json"
-    echo "state file not found: $state_file" >> "$REPORT/preview-errors.log"
+    echo "state file not found: ${state_file:-<container unavailable>}" \
+      >> "$REPORT/preview-errors.log"
   fi
 }
 
@@ -97,8 +149,12 @@ if [[ "$launch_status" != 0 ]]; then
   exit "$launch_status"
 fi
 
-container=$(resolve_container)
-state_file="$container/Documents/Duo/live-state.json"
+container="$(resolve_container || true)"
+state_file=""
+if [[ -n "$container" ]]; then
+  state_file="$container/Documents/Duo/live-state.json"
+fi
+capture_simulator_diagnostics
 if [[ "$RECORD_VIDEO" == true ]]; then
   xcrun simctl io "$DUO_UDID" recordVideo --display=3 --codec=h264 \
     "$REPORT/rotation.mp4" &
@@ -107,10 +163,11 @@ fi
 
 # The first capture is the current system pose. The App enters the fixture room
 # after its startup frame, so the second capture is a stable room preview.
+wait_for_state || true
 sleep 5
 capture_scene startup
 if [[ "$DUO_SOURCE" == fixture ]]; then
-  sleep 35
+  wait_for_playback || true
   capture_scene room
 fi
 
@@ -118,3 +175,4 @@ if [[ -n "$container" && -d "$container/Documents/Duo" ]]; then
   cp -R "$container/Documents/Duo/." "$REPORT/"
 fi
 stop_recorder
+capture_simulator_diagnostics
