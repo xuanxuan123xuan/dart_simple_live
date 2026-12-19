@@ -1,6 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 log="$RUNNER_TEMP/duo-xctest.log"
+capture_display() {
+  local display="$1"
+  local target="$2"
+  local output="$3"
+  xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$target" \
+    > "$output" 2>&1 &
+  local pid=$!
+  for _ in {1..15}; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"
+      return $?
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  echo "screenshot timed out after 15 seconds" >> "$output"
+  return 124
+}
 if [[ ${1:-} == preview ]]; then
   # This smoke test is independent of the numbered XCTest assertions.
   mkdir -p "$REPORT"
@@ -41,9 +60,8 @@ if [[ ${1:-} == preview ]]; then
       echo "state file not found: $state_file" >> "$REPORT/preview-errors.log"
     fi
     for display in 1 3; do
-      if ! xcrun simctl io "$DUO_UDID" screenshot --display="$display" \
-          "$REPORT/preview-$scene-$display.png" \
-          > "$REPORT/screenshot-$scene-$display.log" 2>&1; then
+      if ! capture_display "$display" "$REPORT/preview-$scene-$display.png" \
+          "$REPORT/screenshot-$scene-$display.log"; then
         printf 'scene=%s display=%s failed\n' "$scene" "$display" \
           >> "$REPORT/preview-errors.log"
       fi
@@ -69,7 +87,8 @@ if [[ ${1:-} == collect ]]; then
   fi
   if [[ ! -s "$REPORT/17-cover-return.png" ]]; then
     for display in 1 3; do
-      xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/last-screen-$display.png" || true
+      capture_display "$display" "$REPORT/last-screen-$display.png" \
+        "$REPORT/last-screen-$display.log" || true
     done
   fi
   if [[ -d "$REPORT/duo.xcresult" ]]; then
