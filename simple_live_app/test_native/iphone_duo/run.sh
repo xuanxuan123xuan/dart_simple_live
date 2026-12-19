@@ -13,20 +13,27 @@ if [[ ${1:-} == preview ]]; then
   set -e
   printf 'launchStatus=%s\n' "$launch_status" >> "$REPORT/launch.log"
   trap 'xcrun simctl terminate "$DUO_UDID" com.simplelive.app || true' EXIT
-  container=$(xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data || true)
-  state_file="$container/Documents/Duo/live-state.json"
-  for _ in {1..90}; do
-    [[ -s "$state_file" ]] && break
+  container_output="$REPORT/app-container.log"
+  xcrun simctl get_app_container "$DUO_UDID" com.simplelive.app data \
+    > "$container_output" 2>&1 &
+  container_pid=$!
+  for _ in {1..10}; do
+    kill -0 "$container_pid" 2>/dev/null || break
     sleep 1
   done
+  if kill -0 "$container_pid" 2>/dev/null; then
+    kill "$container_pid" 2>/dev/null || true
+    container=""
+    echo "get_app_container timed out" >> "$REPORT/preview-errors.log"
+  else
+    wait "$container_pid" || true
+    container=$(tail -1 "$container_output" 2>/dev/null || true)
+  fi
+  state_file="$container/Documents/Duo/live-state.json"
+  sleep 20
   for scene in home room; do
     if [[ "$scene" == room ]]; then
-      for _ in {1..90}; do
-        if [[ -s "$state_file" ]] && grep -q '"room":true' "$state_file"; then
-          break
-        fi
-        sleep 1
-      done
+      sleep 25
     fi
     if [[ -s "$state_file" ]]; then
       cp "$state_file" "$REPORT/preview-$scene.json"
