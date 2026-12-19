@@ -60,7 +60,8 @@ Future<void> main(List<String> args) async {
       final name = request.uri.pathSegments.single;
       if (name == 'capture') {
         final key = request.uri.queryParameters['name'] ?? '';
-        if (!RegExp(r'^[0-9]{2}-[a-z0-9-]{1,48}$').hasMatch(key)) {
+        if (key != 'startup-home' &&
+            !RegExp(r'^[0-9]{2}-[a-z0-9-]{1,48}$').hasMatch(key)) {
           throw ArgumentError('Invalid screenshot name');
         }
         final sink = File('${output.path}/$key.png').openWrite();

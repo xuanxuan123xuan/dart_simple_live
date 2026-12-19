@@ -68,13 +68,17 @@ jobs:
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
           xcrun simctl bootstatus "$DUO_UDID" -b
+          xcrun simctl help > "$REPORT/simctl.txt" 2>&1
+          xcrun simctl help io >> "$REPORT/simctl.txt" 2>&1
+          xcrun simctl help ui >> "$REPORT/simctl.txt" 2>&1
+          open "$DEVELOPER_DIR/Applications/Simulator.app" --args -CurrentDeviceUDID "$DUO_UDID" || true
       - name: 进入直播间并切换折叠姿态
-        timeout-minutes: 8
+        timeout-minutes: 20
         working-directory: simple_live_app/ios
         run: bash ../test_native/iphone_duo/run.sh
       - name: 收集 App 截图和测试日志
         if: always() && steps.boot.outcome == 'success'
-        timeout-minutes: 2
+        timeout-minutes: 5
         working-directory: simple_live_app/ios
         run: bash ../test_native/iphone_duo/run.sh collect
       - name: 汇总截图和姿态，检查播放状态

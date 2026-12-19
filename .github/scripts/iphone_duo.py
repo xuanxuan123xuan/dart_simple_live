@@ -11,7 +11,7 @@ import sys
 def select(devices):
     candidates = []
     for runtime, entries in devices.items():
-        version = re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?$", runtime)
+        version = re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?(?:-iPhone\d+-\d+)?$", runtime)
         if not version:
             continue
         ios = tuple(int(n or 0) for n in version.groups())

@@ -11,7 +11,27 @@ if [[ ${1:-} == collect ]]; then
     cp -R "$container/Documents/Duo/." "$REPORT/"
   fi
   if [[ ! -s "$REPORT/17-cover-return.png" ]]; then
-    xcrun simctl io "$DUO_UDID" screenshot "$REPORT/last-screen.png" || true
+    for display in 1 3; do
+      xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/last-screen-$display.png" || true
+    done
+  fi
+  # Keep a real room preview if XCTest cannot drive the hinge. These files
+  # are separate from the numbered assertions and cannot make the run pass.
+  if [[ ! -s "$REPORT/03-open-room.png" ]]; then
+    SIMCTL_CHILD_DUO_UI_TEST=1 xcrun simctl launch --terminate-running-process \
+      "$DUO_UDID" com.simplelive.app -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN || true
+    for _ in {1..45}; do
+      if curl -fs --max-time 3 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-home.json"; then
+        curl -fsS --max-time 75 -X POST http://127.0.0.1:19347/room > /dev/null || true
+        sleep 8
+        curl -fsS --max-time 5 -X POST http://127.0.0.1:19347/state > "$REPORT/preview-room.json" || true
+        for display in 1 3; do
+          xcrun simctl io "$DUO_UDID" screenshot --display="$display" "$REPORT/preview-room-$display.png" || true
+        done
+        break
+      fi
+      sleep 1
+    done
   fi
   xcrun simctl shutdown "$DUO_UDID" || true
   exit 0
@@ -26,7 +46,8 @@ stop_recorder() {
   kill -KILL "$recorder" 2>/dev/null || true
 }
 if [[ "$RECORD_VIDEO" == true ]]; then
-  xcrun simctl io "$DUO_UDID" recordVideo --codec=h264 "$REPORT/rotation.mp4" &
+  # Duo exposes the cover as LCD (1) and the folding display as LCD-1 (3).
+  xcrun simctl io "$DUO_UDID" recordVideo --display=3 --codec=h264 "$REPORT/rotation.mp4" &
   recorder=$!
   trap stop_recorder EXIT
 fi

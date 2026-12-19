@@ -7,7 +7,6 @@ final class DuoUITests: XCTestCase {
   @MainActor
   func testBookMode() async throws {
     let device = XCUIDevice.shared
-    let hinge = try XCTUnwrap(device.hinge, "Selected simulator has no hinge")
     let app = XCUIApplication(bundleIdentifier: "com.simplelive.app")
     let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let session = URLSession(configuration: .ephemeral)
@@ -28,6 +27,7 @@ final class DuoUITests: XCTestCase {
     }
     func pose(_ degrees: Int, _ orientation: UIDeviceOrientation) async throws {
       device.orientation = orientation
+      let hinge = try XCTUnwrap(device.hinge, "Selected simulator has no hinge")
       hinge.angle = CGFloat(degrees) * .pi / 180
       try await pause(1.8)
     }
@@ -36,13 +36,11 @@ final class DuoUITests: XCTestCase {
       XCTAssertEqual(app.state, .runningForeground)
       let shot = XCUIScreen.main.screenshot()
       let state = try await post("capture?name=" + name, shot.pngRepresentation)
-      print("Duo \(name) angle=\(hinge.angle) layout=\(state["layoutKind"] ?? "?")")
+      print("Duo \(name) angle=\(state["hingeAngle"] ?? "?") layout=\(state["layoutKind"] ?? "?")")
       if name.contains("fullscreen") { XCTAssertEqual(state["fullscreen"] as? Bool, true) }
       if !name.contains("home") { XCTAssertEqual(state["loaded"] as? Bool, true) }
     }
 
-    hinge.angle = 0
-    device.orientation = .portrait
     app.launchEnvironment["DUO_UI_TEST"] = "1"
     app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
     app.launch()
@@ -60,6 +58,8 @@ final class DuoUITests: XCTestCase {
       XCTFail("Flutter did not start the Duo debug entrypoint")
       return
     }
+    try await capture("startup-home")
+    try await pose(0, .portrait)
     try await capture("01-cover-home")
     try await pose(180, .portrait)
     try await capture("02-open-home")
