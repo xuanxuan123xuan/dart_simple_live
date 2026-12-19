@@ -1,6 +1,19 @@
 # Run inside simple_live_app/ios after Flutter has configured the debug target.
 require 'xcodeproj'
 
+# Xcode 27 rejects older targets even for Pods' privacy resource bundles.
+# Match Runner's minimum in this generated simulator project only.
+pods = Xcodeproj::Project.open('Pods/Pods.xcodeproj')
+pods.targets.each do |target|
+  target.build_configurations.each do |config|
+    minimum = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+    if minimum && minimum.to_f < 15
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
+  end
+end
+pods.save
+
 project = Xcodeproj::Project.open('Runner.xcodeproj')
 runner = project.targets.find { |target| target.name == 'Runner' }
 abort 'Runner target missing' unless runner
@@ -12,6 +25,8 @@ tests.build_configurations.each do |config|
   config.build_settings.merge!(
     'SWIFT_VERSION' => '5.0',
     'GENERATE_INFOPLIST_FILE' => 'YES',
+    'PRODUCT_NAME' => '$(TARGET_NAME)',
+    'IPHONEOS_DEPLOYMENT_TARGET' => '27.1',
     'PRODUCT_BUNDLE_IDENTIFIER' => 'com.simplelive.app.DuoUITests',
     'TEST_TARGET_NAME' => 'Runner',
     'TARGETED_DEVICE_FAMILY' => '1',

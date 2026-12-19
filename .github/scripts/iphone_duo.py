@@ -69,8 +69,8 @@ def report(root, source):
             errors.append(f"{name} 未回到单屏")
     modes = {row["layoutKind"] for name, row in rows.items()
              if name in ("04-portrait", "09-landscape")}
-    if not {"verticalBook", "horizontalSplit"} <= modes:
-        errors.append("未同时观察到上下和左右书本模式，请核对系统分区与旋转方向")
+    for kind in sorted({"verticalBook", "horizontalSplit"} - modes):
+        errors.append(f"90° 旋转测试未观察到 {kind}，请核对系统分区与旋转方向")
     playback = [row for name, row in rows.items() if "home" not in name]
     if not any(row.get("playing") and row.get("videoWidth") for row in playback):
         errors.append("未检测到视频画面")
