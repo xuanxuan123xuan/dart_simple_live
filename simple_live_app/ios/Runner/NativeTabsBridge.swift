@@ -89,7 +89,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     }
     tabs.selectedIndex = index
     tabs.delegate = self
-    let overlay = TabOverlay(frame: view.bounds)
+    let overlay = TabOverlay(frame: foldAwareOverlayFrame(in: view))
     overlay.tabs = tabs
     overlay.isHidden = true
     overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -119,13 +119,37 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
 
   @available(iOS 26.0, *)
   private func layoutInsets() -> [Double]? {
-    guard let tabs, let view = host?.viewIfLoaded else { return nil }
+    guard let tabs, let overlay, let view = host?.viewIfLoaded else { return nil }
+    let frame = foldAwareOverlayFrame(in: view)
+    if overlay.frame != frame {
+      overlay.frame = frame
+      tabs.view.frame = overlay.bounds
+    }
     let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: view)
     let bounds = view.bounds
     guard !content.intersection(bounds).isEmpty else { return nil }
     return [Double(max(0, content.minX - bounds.minX)),
             Double(max(0, bounds.maxX - content.maxX)),
             Double(max(0, bounds.maxY - content.maxY))]
+  }
+
+  @available(iOS 26.0, *)
+  private func foldAwareOverlayFrame(in view: UIView) -> CGRect {
+    let bounds = view.bounds
+    guard let division = view.reservedRegions(kind: .division)
+      .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
+      else { return bounds }
+    let frame = division.frame.standardized.intersection(bounds)
+    guard !frame.isNull, !frame.isEmpty, frame.width >= frame.height else {
+      return bounds
+    }
+    let bottom = CGRect(
+      x: bounds.minX,
+      y: frame.maxY,
+      width: bounds.width,
+      height: max(0, bounds.maxY - frame.maxY)
+    )
+    return bottom.isEmpty ? bounds : bottom
   }
 
   private func apply(_ state: [String: Any]) -> Bool {

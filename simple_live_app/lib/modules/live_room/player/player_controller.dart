@@ -38,6 +38,7 @@ import 'package:simple_live_app/services/mpv_live_latency_chase_sampling_loop.da
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_app/services/ohos_pip_service.dart';
 import 'package:simple_live_app/services/ios_video_output_size.dart';
+import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
 import 'package:simple_live_app/services/player_resource_lifecycle.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -1770,6 +1771,11 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       }
     } else if (Platform.isAndroid || Platform.isIOS) {
       fullScreenState.value = true;
+      if (Platform.isIOS) {
+        await IphoneDuoPostureService.instance.refresh();
+      }
+      final iphoneDuoBookMode = Platform.isIOS &&
+          IphoneDuoPostureService.instance.layout.value.isBookMode;
       if (Platform.isAndroid) {
         await _refreshAndroidWindowState();
         final canLockAndroidOrientation =
@@ -1798,8 +1804,9 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       }
       // 开关开启时全屏总是横屏：iPad 竖屏系统强制显示状态栏，
       // 只有横屏才能可靠隐藏。默认关闭并跟随视频方向。
-      if (!isVertical.value ||
-          AppSettingsController.instance.fullScreenForceLandscape.value) {
+      if (!iphoneDuoBookMode &&
+          (!isVertical.value ||
+              AppSettingsController.instance.fullScreenForceLandscape.value)) {
         //横屏
         await setLandscapeOrientation();
       }
@@ -1905,6 +1912,8 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     }
     final hadAndroidExternalLandscape =
         Platform.isAndroid && _androidLandscapePendingAfterExternalWindow;
+    final iphoneDuoBookMode = Platform.isIOS &&
+        IphoneDuoPostureService.instance.layout.value.isBookMode;
     _androidLandscapePendingAfterExternalWindow = false;
     _androidExternalWindowExitGeneration += 1;
     if (Utils.isOhos) {
@@ -1951,7 +1960,9 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       _playbackDisplayLease?.setImmersiveSystemUi(false);
       await PlaybackDisplayCoordinator.instance.settle();
       if (_mobileSystemUiApplied || !Platform.isAndroid) {
-        await resetPreferredOrientation();
+        if (!iphoneDuoBookMode) {
+          await resetPreferredOrientation();
+        }
         _mobileSystemUiApplied = false;
       } else if (hadAndroidExternalLandscape) {
         await resetPreferredOrientation();

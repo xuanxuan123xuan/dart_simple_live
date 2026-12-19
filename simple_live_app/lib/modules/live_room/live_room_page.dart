@@ -411,13 +411,16 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         );
       }
       if (controller.fullScreenState.value) {
+        final duoLayout = IphoneDuoPostureService.instance.layout.value;
         return PopScope(
           canPop: false,
           onPopInvokedWithResult: (didPop, result) {
             controller.exitPlayerWindowMode();
           },
           child: Scaffold(
-            body: buildMediaPlayer(),
+            body: Platform.isIOS && duoLayout.isBookMode
+                ? buildBookModeUI(context, duoLayout, fullscreen: true)
+                : buildMediaPlayer(),
           ),
         );
       }
@@ -581,6 +584,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   Widget buildBookModeUI(
     BuildContext context,
     IphoneDuoLayoutState layout,
+    {bool fullscreen = false},
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -603,7 +607,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             children: [
               SizedBox(
                 height: topHeight,
-                child: _buildBookVideoPane(context),
+                child: fullscreen
+                    ? buildMediaPlayer()
+                    : _buildBookVideoPane(context),
               ),
               SizedBox(
                 height: hingeHeight,
@@ -611,7 +617,9 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               ),
               SizedBox(
                 height: bottomHeight,
-                child: _buildBookContentPane(context),
+                child: fullscreen
+                    ? _buildBookFullscreenContentPane(context)
+                    : _buildBookContentPane(context),
               ),
             ],
           ),
@@ -651,6 +659,19 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             useStaticSurface: glassOff,
             showDividers: !glassOff,
           ),
+          buildMessageArea(),
+          buildBottomActions(context),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBookFullscreenContentPane(BuildContext context) {
+    return SafeArea(
+      top: false,
+      bottom: true,
+      child: Column(
+        children: [
           buildMessageArea(),
           buildBottomActions(context),
         ],
