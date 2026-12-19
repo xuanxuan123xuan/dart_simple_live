@@ -39,7 +39,13 @@ class IphoneDuoLayoutState {
   final String hingeStatus;
   final bool supported;
 
-  bool get isBookMode => kind == IphoneDuoLayoutKind.verticalBook;
+  bool get isBookMode =>
+      kind == IphoneDuoLayoutKind.verticalBook ||
+      kind == IphoneDuoLayoutKind.horizontalSplit;
+
+  bool get isVerticalBookMode => kind == IphoneDuoLayoutKind.verticalBook;
+
+  bool get isHorizontalBookMode => kind == IphoneDuoLayoutKind.horizontalSplit;
 
   static IphoneDuoLayoutState fromMap(Map<Object?, Object?> raw) {
     final kind = _parseKind(raw['layoutKind']);

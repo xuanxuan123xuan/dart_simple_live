@@ -586,6 +586,25 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     IphoneDuoLayoutState layout,
     {bool fullscreen = false},
   ) {
+    if (layout.isHorizontalBookMode) {
+      return _buildHorizontalBookModeUI(
+        context,
+        layout,
+        fullscreen: fullscreen,
+      );
+    }
+    return _buildVerticalBookModeUI(
+      context,
+      layout,
+      fullscreen: fullscreen,
+    );
+  }
+
+  Widget _buildVerticalBookModeUI(
+    BuildContext context,
+    IphoneDuoLayoutState layout, {
+    required bool fullscreen,
+  }) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableHeight = constraints.maxHeight;
@@ -617,6 +636,53 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               ),
               SizedBox(
                 height: bottomHeight,
+                child: fullscreen
+                    ? _buildBookFullscreenContentPane(context)
+                    : _buildBookContentPane(context),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildHorizontalBookModeUI(
+    BuildContext context,
+    IphoneDuoLayoutState layout, {
+    required bool fullscreen,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.maxWidth;
+        final divisionWidth = layout.divisionFrame?.width ?? 0;
+        final fallbackPaneWidth =
+            math.max(0, (availableWidth - divisionWidth) / 2);
+        final rawLeftWidth = layout.primaryPane?.width ?? fallbackPaneWidth;
+        final rawRightWidth =
+            layout.secondaryPane?.width ?? fallbackPaneWidth;
+        final rawTotal = rawLeftWidth + divisionWidth + rawRightWidth;
+        final scale = rawTotal > 0 ? availableWidth / rawTotal : 1.0;
+        final leftWidth = rawLeftWidth * scale;
+        final hingeWidth = divisionWidth * scale;
+        final rightWidth = rawRightWidth * scale;
+
+        return ColoredBox(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Row(
+            children: [
+              SizedBox(
+                width: leftWidth,
+                child: fullscreen
+                    ? buildMediaPlayer()
+                    : _buildBookVideoPane(context),
+              ),
+              SizedBox(
+                width: hingeWidth,
+                child: const ColoredBox(color: Colors.black),
+              ),
+              SizedBox(
+                width: rightWidth,
                 child: fullscreen
                     ? _buildBookFullscreenContentPane(context)
                     : _buildBookContentPane(context),

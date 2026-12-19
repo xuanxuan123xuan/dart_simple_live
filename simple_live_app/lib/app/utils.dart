@@ -13,6 +13,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 typedef TextValidate = bool Function(String text);
@@ -720,6 +721,9 @@ class _HorizontalInsets {
   EdgeInsets get asPadding => EdgeInsets.only(left: left, right: right);
 }
 
+IphoneDuoLayoutState _currentIphoneDuoLayout() =>
+    IphoneDuoPostureService.instance.layout.value;
+
 /// A route-local right-side panel.
 ///
 /// Keeping this panel in the Navigator avoids adding it to SmartDialog's
@@ -978,23 +982,40 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final mediaQuery = MediaQuery.of(context);
+    final fold = _currentIphoneDuoLayout();
+    final horizontalBook =
+        fold.isHorizontalBookMode && fold.secondaryPane != null;
+    final verticalBook = fold.isVerticalBookMode && fold.secondaryPane != null;
     final heightFactor = maxHeightFactor;
-    final maxHeight = mediaQuery.size.height * (heightFactor ?? .85);
+    final baseMaxHeight = mediaQuery.size.height * (heightFactor ?? .85);
+    final maxHeight = verticalBook
+        ? baseMaxHeight
+            .clamp(0.0, fold.secondaryPane!.height)
+            .toDouble()
+        : baseMaxHeight;
     // 弹窗居中且受 maxWidth 限制，两侧留白各占剩余宽度的一半；只有留白不足
     // 时才需要让开安全区（横屏导航条/挖孔）。
-    final sheetWidth =
-        maxWidth < mediaQuery.size.width ? maxWidth : mediaQuery.size.width;
-    final freeSide = (mediaQuery.size.width - sheetWidth) / 2;
+    final requestedWidth = horizontalBook
+        ? maxWidth.clamp(0.0, fold.secondaryPane!.width).toDouble()
+        : maxWidth;
+    final sheetWidth = requestedWidth < mediaQuery.size.width
+        ? requestedWidth
+        : mediaQuery.size.width;
+    final freeLeft = horizontalBook
+        ? mediaQuery.size.width - sheetWidth
+        : (mediaQuery.size.width - sheetWidth) / 2;
+    final freeRight = horizontalBook ? 0.0 : freeLeft;
     final insets = _HorizontalInsets.forBox(
       padding: mediaQuery.padding,
-      freeLeft: freeSide,
-      freeRight: freeSide,
+      freeLeft: freeLeft,
+      freeRight: freeRight,
     );
     return Align(
-      alignment: Alignment.bottomCenter,
+      alignment:
+          horizontalBook ? Alignment.bottomRight : Alignment.bottomCenter,
       child: Container(
         constraints: BoxConstraints(
-          maxWidth: maxWidth,
+          maxWidth: requestedWidth,
           maxHeight: maxHeight,
         ),
         // 可读性玻璃层内部提供 Material：内容多为 ListTile，缺少 Material
@@ -1128,22 +1149,43 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     Animation<double> secondaryAnimation,
   ) {
     final mediaQuery = MediaQuery.of(context);
-    final maxHeight = isScrollControlled
+    final fold = _currentIphoneDuoLayout();
+    final horizontalBook =
+        fold.isHorizontalBookMode && fold.secondaryPane != null;
+    final verticalBook = fold.isVerticalBookMode && fold.secondaryPane != null;
+    final baseMaxHeight = isScrollControlled
         ? mediaQuery.size.height * 0.9
         : mediaQuery.size.height * 0.5;
+    final constrainedMaxHeight = constraints?.maxHeight;
+    final routeMaxHeight = constrainedMaxHeight != null &&
+            constrainedMaxHeight.isFinite
+        ? baseMaxHeight.clamp(0.0, constrainedMaxHeight).toDouble()
+        : baseMaxHeight;
+    final isCenteredDialog = alignment == Alignment.center;
+    final verticalPopupHeight = isCenteredDialog
+        ? fold.primaryPane?.height
+        : fold.secondaryPane?.height;
+    final maxHeight = verticalBook && verticalPopupHeight != null
+        ? routeMaxHeight.clamp(0.0, verticalPopupHeight).toDouble()
+        : routeMaxHeight;
     // 与 _RightSideSheetRoute 同理：受 maxWidth 约束居中时两侧本就有留白，
     // 够躲开安全区就不必再让，否则内容白缩一截（横屏导航条那侧尤其明显）。
-    final isCenteredDialog = alignment == Alignment.center;
-    final maxSheetWidth =
+    final requestedMaxWidth =
         constraints?.maxWidth ?? (isCenteredDialog ? 560.0 : double.infinity);
+    final maxSheetWidth = horizontalBook
+        ? requestedMaxWidth.clamp(0.0, fold.secondaryPane!.width).toDouble()
+        : requestedMaxWidth;
     final sheetWidth = maxSheetWidth < mediaQuery.size.width
         ? maxSheetWidth
         : mediaQuery.size.width;
-    final freeSide = (mediaQuery.size.width - sheetWidth) / 2;
+    final freeLeft = horizontalBook
+        ? mediaQuery.size.width - sheetWidth
+        : (mediaQuery.size.width - sheetWidth) / 2;
+    final freeRight = horizontalBook ? 0.0 : freeLeft;
     final insets = _HorizontalInsets.forBox(
       padding: mediaQuery.padding,
-      freeLeft: freeSide,
-      freeRight: freeSide,
+      freeLeft: freeLeft,
+      freeRight: freeRight,
     );
     final useGlassSurface = !Utils.isOhos &&
         (backgroundColor == null || backgroundColor == Colors.transparent);
@@ -1226,7 +1268,11 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
             child: panelContent,
           );
     final aligned = Align(
-      alignment: alignment,
+      alignment: horizontalBook
+          ? (isCenteredDialog ? Alignment.centerRight : Alignment.bottomRight)
+          : (verticalBook && isCenteredDialog
+              ? Alignment.topCenter
+              : alignment),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: maxSheetWidth,

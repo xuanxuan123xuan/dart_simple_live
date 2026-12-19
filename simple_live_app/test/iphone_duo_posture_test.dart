@@ -38,6 +38,21 @@ void main() {
       expect(unknown.isBookMode, isFalse);
     });
 
+    test('recognizes a left and right horizontal book layout', () {
+      final state = IphoneDuoLayoutState.fromMap({
+        'supported': true,
+        'layoutKind': 'horizontalSplit',
+        'divisionAxis': 'vertical',
+        'divisionFrame': [402, 0, 12, 844],
+        'primaryPane': [0, 0, 402, 844],
+        'secondaryPane': [414, 0, 402, 844],
+      });
+
+      expect(state.isBookMode, isTrue);
+      expect(state.isHorizontalBookMode, isTrue);
+      expect(state.isVerticalBookMode, isFalse);
+    });
+
     test('serializes pane geometry using logical point rectangles', () {
       const state = IphoneDuoLayoutState(
         kind: IphoneDuoLayoutKind.verticalBook,

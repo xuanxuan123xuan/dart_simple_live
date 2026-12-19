@@ -113,6 +113,20 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
       ]
     }
 
+    // A closed or fully open hinge has one usable continuous surface. Keep
+    // both states on the normal single-pane path even if UIKit still exposes
+    // a stale division during the transition animation.
+    if hingeStatus == "closed" || hingeStatus == "fullyOpen" {
+      return [
+        "supported": true,
+        "layoutKind": "singlePane",
+        "posture": hingeStatus,
+        "divisionAxis": "none",
+        "hingeStatus": hingeStatus,
+        "hingeAngle": hingeAngle ?? NSNull(),
+      ]
+    }
+
     let bounds = view.bounds.standardized
     let frame = division.frame.standardized.intersection(bounds)
     guard !frame.isNull, !frame.isEmpty else {
@@ -122,6 +136,24 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
     let rects = paneRects(bounds: bounds, division: frame)
     guard let primary = rects.primary, let secondary = rects.secondary else {
       return unknownState()
+    }
+
+    // A valid split must leave useful space on both sides. This also keeps
+    // transient or unsupported tent-like geometry on the normal single-pane
+    // path instead of opening a nearly unusable second pane.
+    let minimumPaneDimension: CGFloat = 160
+    guard primary.width >= minimumPaneDimension,
+          primary.height >= minimumPaneDimension,
+          secondary.width >= minimumPaneDimension,
+          secondary.height >= minimumPaneDimension else {
+      return [
+        "supported": true,
+        "layoutKind": "singlePane",
+        "posture": hingeStatus,
+        "divisionAxis": "none",
+        "hingeStatus": hingeStatus,
+        "hingeAngle": hingeAngle ?? NSNull(),
+      ]
     }
 
     let isHorizontalDivision = frame.width >= frame.height

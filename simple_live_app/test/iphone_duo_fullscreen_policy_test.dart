@@ -16,6 +16,7 @@ void main() {
       contains('buildBookModeUI(context, duoLayout, fullscreen: true)'),
     );
     expect(page, contains('_buildBookFullscreenContentPane'));
+    expect(page, contains('_buildHorizontalBookModeUI'));
     expect(controller, contains('IphoneDuoPostureService.instance.layout.value'));
     expect(
       controller,

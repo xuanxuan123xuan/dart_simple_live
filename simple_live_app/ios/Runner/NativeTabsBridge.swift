@@ -140,16 +140,26 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
       else { return bounds }
     let frame = division.frame.standardized.intersection(bounds)
-    guard !frame.isNull, !frame.isEmpty, frame.width >= frame.height else {
+    guard !frame.isNull, !frame.isEmpty else {
       return bounds
     }
-    let bottom = CGRect(
-      x: bounds.minX,
-      y: frame.maxY,
-      width: bounds.width,
-      height: max(0, bounds.maxY - frame.maxY)
+    if frame.width >= frame.height {
+      let bottom = CGRect(
+        x: bounds.minX,
+        y: frame.maxY,
+        width: bounds.width,
+        height: max(0, bounds.maxY - frame.maxY)
+      )
+      return bottom.isEmpty ? bounds : bottom
+    }
+
+    let right = CGRect(
+      x: frame.maxX,
+      y: bounds.minY,
+      width: max(0, bounds.maxX - frame.maxX),
+      height: bounds.height
     )
-    return bottom.isEmpty ? bounds : bottom
+    return right.isEmpty ? bounds : right
   }
 
   private func apply(_ state: [String: Any]) -> Bool {
