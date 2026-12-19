@@ -583,109 +583,46 @@ class LiveRoomPage extends GetView<LiveRoomController> {
 
   Widget buildBookModeUI(
     BuildContext context,
-    IphoneDuoLayoutState layout,
-    {bool fullscreen = false},
-  ) {
-    if (layout.isHorizontalBookMode) {
-      return _buildHorizontalBookModeUI(
-        context,
-        layout,
-        fullscreen: fullscreen,
-      );
-    }
-    return _buildVerticalBookModeUI(
-      context,
-      layout,
-      fullscreen: fullscreen,
-    );
-  }
-
-  Widget _buildVerticalBookModeUI(
-    BuildContext context,
     IphoneDuoLayoutState layout, {
-    required bool fullscreen,
+    bool fullscreen = false,
   }) {
+    final horizontal = layout.isHorizontalBookMode;
+    double extent(Rect? rect, double fallback) =>
+        (horizontal ? rect?.width : rect?.height) ?? fallback;
+
     return LayoutBuilder(
       builder: (context, constraints) {
-        final availableHeight = constraints.maxHeight;
-        final divisionHeight = layout.divisionFrame?.height ?? 0;
-        final fallbackPaneHeight =
-            math.max(0, (availableHeight - divisionHeight) / 2);
-        final rawTopHeight = layout.primaryPane?.height ?? fallbackPaneHeight;
-        final rawBottomHeight =
-            layout.secondaryPane?.height ?? fallbackPaneHeight;
-        final rawTotal = rawTopHeight + divisionHeight + rawBottomHeight;
-        final scale = rawTotal > 0 ? availableHeight / rawTotal : 1.0;
-        final topHeight = rawTopHeight * scale;
-        final hingeHeight = divisionHeight * scale;
-        final bottomHeight = rawBottomHeight * scale;
+        final available =
+            horizontal ? constraints.maxWidth : constraints.maxHeight;
+        final division = extent(layout.divisionFrame, 0);
+        final fallback = math.max(0.0, (available - division) / 2);
+        final primary = extent(layout.primaryPane, fallback);
+        final secondary = extent(layout.secondaryPane, fallback);
+        final total = primary + division + secondary;
+        final scale = total > 0 ? available / total : 1.0;
+        Widget pane(double length, Widget child) => SizedBox(
+              width: horizontal ? length * scale : null,
+              height: horizontal ? null : length * scale,
+              child: child,
+            );
 
+        // Keep the same Flex and video element across a change of hinge axis.
         return ColoredBox(
           color: Theme.of(context).scaffoldBackgroundColor,
-          child: Column(
+          child: Flex(
+            direction: horizontal ? Axis.horizontal : Axis.vertical,
+            textDirection: TextDirection.ltr,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(
-                height: topHeight,
+              pane(
+                primary,
+                fullscreen ? buildMediaPlayer() : _buildBookVideoPane(context),
+              ),
+              pane(division, const ColoredBox(color: Colors.black)),
+              Expanded(
                 child: fullscreen
-                    ? buildMediaPlayer()
-                    : _buildBookVideoPane(context),
-              ),
-              SizedBox(
-                height: hingeHeight,
-                child: const ColoredBox(color: Colors.black),
-              ),
-              SizedBox(
-                height: bottomHeight,
-                child: fullscreen
-                    ? _buildBookFullscreenContentPane(context)
-                    : _buildBookContentPane(context),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildHorizontalBookModeUI(
-    BuildContext context,
-    IphoneDuoLayoutState layout, {
-    required bool fullscreen,
-  }) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final availableWidth = constraints.maxWidth;
-        final divisionWidth = layout.divisionFrame?.width ?? 0;
-        final fallbackPaneWidth =
-            math.max(0, (availableWidth - divisionWidth) / 2);
-        final rawLeftWidth = layout.primaryPane?.width ?? fallbackPaneWidth;
-        final rawRightWidth =
-            layout.secondaryPane?.width ?? fallbackPaneWidth;
-        final rawTotal = rawLeftWidth + divisionWidth + rawRightWidth;
-        final scale = rawTotal > 0 ? availableWidth / rawTotal : 1.0;
-        final leftWidth = rawLeftWidth * scale;
-        final hingeWidth = divisionWidth * scale;
-        final rightWidth = rawRightWidth * scale;
-
-        return ColoredBox(
-          color: Theme.of(context).scaffoldBackgroundColor,
-          child: Row(
-            children: [
-              SizedBox(
-                width: leftWidth,
-                child: fullscreen
-                    ? buildMediaPlayer()
-                    : _buildBookVideoPane(context),
-              ),
-              SizedBox(
-                width: hingeWidth,
-                child: const ColoredBox(color: Colors.black),
-              ),
-              SizedBox(
-                width: rightWidth,
-                child: fullscreen
-                    ? _buildBookFullscreenContentPane(context)
-                    : _buildBookContentPane(context),
+                    ? _buildBookFullscreenContentPane(context, horizontal)
+                    : _buildBookContentPane(context, horizontal),
               ),
             ],
           ),
@@ -712,11 +649,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  Widget _buildBookContentPane(BuildContext context) {
+  Widget _buildBookContentPane(BuildContext context, bool horizontal) {
     final glassOff =
         AppSettingsController.instance.glassMode.value == AppGlassMode.off;
     return SafeArea(
-      top: false,
+      top: horizontal,
       bottom: true,
       child: Column(
         children: [
@@ -732,9 +669,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  Widget _buildBookFullscreenContentPane(BuildContext context) {
+  Widget _buildBookFullscreenContentPane(
+      BuildContext context, bool horizontal) {
     return SafeArea(
-      top: false,
+      top: horizontal,
       bottom: true,
       child: Column(
         children: [
@@ -809,7 +747,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                           ),
                         ),
                       ),
-                      if (AppSettingsController.instance.playerShowPlayUrl.value)
+                      if (AppSettingsController
+                          .instance.playerShowPlayUrl.value)
                         _buildGlassActionButton(
                           context,
                           label: "复制播放直链",
@@ -1671,8 +1610,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   label: "分享",
                   icon: Remix.share_line,
                   onPressed: () => controller.share(
-                    sharePositionOrigin:
-                        _sharePositionOrigin(buttonContext),
+                    sharePositionOrigin: _sharePositionOrigin(buttonContext),
                   ),
                 ),
               ),
@@ -1902,7 +1840,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   reverse: false,
                   separatorBuilder: (_, i) => SizedBox(
                     // *2与原来的EdgeInsets.symmetric(vertical: )做兼容
-                    height: AppSettingsController.instance.chatTextGap.value * 2,
+                    height:
+                        AppSettingsController.instance.chatTextGap.value * 2,
                   ),
                   padding: AppStyle.edgeInsetsA12.copyWith(right: 18),
                   itemCount: controller.messages.length,

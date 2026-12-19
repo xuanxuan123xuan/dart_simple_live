@@ -154,10 +154,7 @@ class Utils {
   static double activeRightDialogPanelWidth(Size screenSize) {
     final route = _rightDialogRoute;
     if (route is! _RightSideDialogRoute || !route.isActive) return 0;
-    return rightDialogPanelWidth(
-      requestedWidth: route.width,
-      screenSize: screenSize,
-    );
+    return route.panelWidthFor(screenSize, _currentIphoneDuoLayout());
   }
 
   static void showRightDialog({
@@ -843,20 +840,35 @@ class _RightSideDialogRoute extends PopupRoute<void> {
   @override
   Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
 
+  double panelWidthFor(Size size, IphoneDuoLayoutState fold) {
+    final requested = Utils.rightDialogPanelWidth(
+      requestedWidth: width,
+      screenSize: size,
+    );
+    final pane = fold.secondaryPane;
+    return fold.isHorizontalBookMode && pane != null
+        ? requested.clamp(0.0, pane.width).toDouble()
+        : requested;
+  }
+
   @override
   Widget buildPage(
     BuildContext context,
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    return Obx(() => _buildPanel(context, _currentIphoneDuoLayout()));
+  }
+
+  Widget _buildPanel(BuildContext context, IphoneDuoLayoutState fold) {
     final mediaQuery = MediaQuery.of(context);
     // `width` is the panel's final visual width. Keep the system-safe inset
     // inside that width; adding it here makes Android landscape panels wider
     // whenever the navigation bar occupies the right edge.
-    final panelWidth = Utils.rightDialogPanelWidth(
-      requestedWidth: width,
-      screenSize: mediaQuery.size,
-    );
+    final panelWidth = panelWidthFor(mediaQuery.size, fold);
+    final panelHeight = fold.isVerticalBookMode
+        ? fold.secondaryPane?.height ?? mediaQuery.size.height
+        : mediaQuery.size.height;
     // 面板贴屏幕右缘：右侧安全区全额让开，左缘落在屏幕内部时不用让。
     final insets = _HorizontalInsets.forBox(
       padding: mediaQuery.padding,
@@ -864,11 +876,11 @@ class _RightSideDialogRoute extends PopupRoute<void> {
       freeRight: 0,
     );
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: Alignment.bottomRight,
       child: SizedBox(
         key: const ValueKey<String>('right-side-dialog-panel'),
         width: panelWidth,
-        height: mediaQuery.size.height,
+        height: panelHeight,
         child: GlassOverlaySurface(
           radius: 12,
           liveBackdrop: true,
@@ -981,17 +993,18 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    return Obx(() => _buildPanel(context, _currentIphoneDuoLayout()));
+  }
+
+  Widget _buildPanel(BuildContext context, IphoneDuoLayoutState fold) {
     final mediaQuery = MediaQuery.of(context);
-    final fold = _currentIphoneDuoLayout();
     final horizontalBook =
         fold.isHorizontalBookMode && fold.secondaryPane != null;
     final verticalBook = fold.isVerticalBookMode && fold.secondaryPane != null;
     final heightFactor = maxHeightFactor;
     final baseMaxHeight = mediaQuery.size.height * (heightFactor ?? .85);
     final maxHeight = verticalBook
-        ? baseMaxHeight
-            .clamp(0.0, fold.secondaryPane!.height)
-            .toDouble()
+        ? baseMaxHeight.clamp(0.0, fold.secondaryPane!.height).toDouble()
         : baseMaxHeight;
     // 弹窗居中且受 maxWidth 限制，两侧留白各占剩余宽度的一半；只有留白不足
     // 时才需要让开安全区（横屏导航条/挖孔）。
@@ -1148,8 +1161,11 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
+    return Obx(() => _buildPanel(context, _currentIphoneDuoLayout()));
+  }
+
+  Widget _buildPanel(BuildContext context, IphoneDuoLayoutState fold) {
     final mediaQuery = MediaQuery.of(context);
-    final fold = _currentIphoneDuoLayout();
     final horizontalBook =
         fold.isHorizontalBookMode && fold.secondaryPane != null;
     final verticalBook = fold.isVerticalBookMode && fold.secondaryPane != null;
@@ -1157,16 +1173,20 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
         ? mediaQuery.size.height * 0.9
         : mediaQuery.size.height * 0.5;
     final constrainedMaxHeight = constraints?.maxHeight;
-    final routeMaxHeight = constrainedMaxHeight != null &&
-            constrainedMaxHeight.isFinite
-        ? baseMaxHeight.clamp(0.0, constrainedMaxHeight).toDouble()
-        : baseMaxHeight;
+    final routeMaxHeight =
+        constrainedMaxHeight != null && constrainedMaxHeight.isFinite
+            ? baseMaxHeight.clamp(0.0, constrainedMaxHeight).toDouble()
+            : baseMaxHeight;
     final isCenteredDialog = alignment == Alignment.center;
-    final verticalPopupHeight = isCenteredDialog
-        ? fold.primaryPane?.height
-        : fold.secondaryPane?.height;
-    final maxHeight = verticalBook && verticalPopupHeight != null
-        ? routeMaxHeight.clamp(0.0, verticalPopupHeight).toDouble()
+    // Keep the hinge clear after the outer SafeArea or keyboard padding
+    // shifts the popup away from its screen edge.
+    final keyboard = isScrollControlled ? mediaQuery.viewInsets.bottom : 0.0;
+    final paneHeight = isCenteredDialog
+        ? (fold.primaryPane?.height ?? mediaQuery.size.height) -
+            mediaQuery.padding.top
+        : (fold.secondaryPane?.height ?? mediaQuery.size.height) - keyboard;
+    final maxHeight = verticalBook
+        ? paneHeight.clamp(0.0, routeMaxHeight).toDouble()
         : routeMaxHeight;
     // 与 _RightSideSheetRoute 同理：受 maxWidth 约束居中时两侧本就有留白，
     // 够躲开安全区就不必再让，否则内容白缩一截（横屏导航条那侧尤其明显）。

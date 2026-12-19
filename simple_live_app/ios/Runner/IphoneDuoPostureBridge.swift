@@ -91,7 +91,7 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
   }
 
   private func currentState() -> [String: Any] {
-    guard #available(iOS 26.0, *),
+    guard #available(iOS 27.1, *),
           let view = host?.viewIfLoaded,
           view.window != nil else {
       return unknownState()
@@ -183,7 +183,7 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
     ]
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 27.1, *)
   private func installHingeInteraction(on view: UIView) {
     if hingeInteraction != nil {
       return
@@ -200,11 +200,11 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
       self.hingeAngle = Double(hinge.angle)
       self.emitCurrentState()
     }
-    view.addInteraction(interaction)
     hingeInteraction = interaction
+    view.addInteraction(interaction)
   }
 
-  @available(iOS 26.0, *)
+  @available(iOS 27.1, *)
   private static func hingeStatusText(_ status: UIHinge.Status) -> String {
     switch status {
     case .closed:

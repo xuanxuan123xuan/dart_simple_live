@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
@@ -121,8 +120,7 @@ class IphoneDuoPostureService with WidgetsBindingObserver {
     EventChannel? eventChannel,
     bool Function()? isIOS,
   })  : _channel = channel ?? const MethodChannel(_channelName),
-        _eventChannel =
-            eventChannel ?? const EventChannel(_eventChannelName),
+        _eventChannel = eventChannel ?? const EventChannel(_eventChannelName),
         _isIOS = isIOS ?? (() => Platform.isIOS);
 
   static const _channelName = 'simple_live/iphone_duo_posture';
@@ -147,9 +145,9 @@ class IphoneDuoPostureService with WidgetsBindingObserver {
     _initialized = true;
     WidgetsBinding.instance.addObserver(this);
     _events = _eventChannel.receiveBroadcastStream().listen(
-      _applyEvent,
-      onError: (_, __) {},
-    );
+          _applyEvent,
+          onError: (_, __) {},
+        );
     await refresh();
   }
 

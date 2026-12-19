@@ -8,6 +8,7 @@ void main() {
       'ios/Runner/NativeTabsBridge.swift',
     ).readAsStringSync();
 
+    expect(source, contains('guard #available(iOS 27.1, *)'));
     expect(source, contains('reservedRegions(kind: .division)'));
     expect(source, contains('foldAwareOverlayFrame(in: view)'));
     expect(source, contains('y: frame.maxY'));

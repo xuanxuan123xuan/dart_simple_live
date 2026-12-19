@@ -136,6 +136,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   @available(iOS 26.0, *)
   private func foldAwareOverlayFrame(in view: UIView) -> CGRect {
     let bounds = view.bounds
+    guard #available(iOS 27.1, *) else { return bounds }
     guard let division = view.reservedRegions(kind: .division)
       .max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height })
       else { return bounds }
