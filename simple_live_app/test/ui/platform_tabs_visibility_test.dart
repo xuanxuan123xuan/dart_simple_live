@@ -155,7 +155,10 @@ void main() {
     final params = tester.widget<UiKitView>(native).creationParams as Map;
     expect(params['items'].map((item) => item['title']),
         original.map((site) => site.name));
+    expect(params['items'].map((item) => item['asset']),
+        original.map((site) => site.logo));
     expect(params['iconOnly'], false);
+    expect(tester.getSize(native), const Size(560, 48));
     await messenger.handlePlatformMessage(
         channel.name,
         const StandardMethodCodec()
@@ -184,6 +187,7 @@ void main() {
         lessThanOrEqualTo(tester.getRect(search).left - 8));
     expect((tester.widget<UiKitView>(native).creationParams as Map)['iconOnly'],
         true);
+    expect(tester.getSize(native).height, 44);
     available = false;
     controller.tabController.animateTo(1);
     await tester.pumpAndSettle();

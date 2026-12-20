@@ -24,6 +24,8 @@ final class NativeSiteTabsFactory: NSObject, FlutterPlatformViewFactory {
 private final class NativeSiteTabs: NSObject, FlutterPlatformView {
   private let control = UISegmentedControl()
   private let channel: FlutterMethodChannel
+  private var labels: [Int: (normal: UIImage, selected: UIImage)] = [:]
+  private var highlightedIndex = UISegmentedControl.noSegment
 
   init(registrar: FlutterPluginRegistrar, id: Int64, args: [String: Any]) {
     channel = FlutterMethodChannel(
@@ -31,22 +33,27 @@ private final class NativeSiteTabs: NSObject, FlutterPlatformView {
     )
     super.init()
     control.overrideUserInterfaceStyle = args["dark"] as? Bool == true ? .dark : .light
+    let iconOnly = args["iconOnly"] as? Bool == true
+    let traits = UITraitCollection(userInterfaceStyle: control.overrideUserInterfaceStyle)
+    let textColor = UIColor.label.resolvedColor(with: traits)
+    let accent = UIColor.systemBlue.resolvedColor(with: traits)
     let items = args["items"] as? [[String: String]] ?? []
     for (index, item) in items.enumerated() {
       let title = item["title"] ?? ""
-      if args["iconOnly"] as? Bool == true, let asset = item["asset"],
+      if let asset = item["asset"],
          let logo = UIImage(named: registrar.lookupKey(forAsset: asset)) {
-        let size = CGSize(width: 21, height: 21)
-        let icon = UIGraphicsImageRenderer(size: size).image { _ in
-          logo.draw(in: CGRect(origin: .zero, size: size))
-        }.withRenderingMode(.alwaysOriginal)
-        icon.accessibilityLabel = title
-        control.insertSegment(with: icon, at: index, animated: false)
+        let normal = Self.segmentImage(logo, title: title, color: iconOnly ? nil : textColor)
+        if !iconOnly {
+          let selected = Self.segmentImage(logo, title: title, color: accent, selected: true)
+          labels[index] = (normal, selected)
+        }
+        control.insertSegment(with: normal, at: index, animated: false)
       } else {
         control.insertSegment(withTitle: title, at: index, animated: false)
       }
     }
     control.selectedSegmentIndex = args["selected"] as? Int ?? 0
+    updateHighlight()
     control.addTarget(self, action: #selector(selected), for: .valueChanged)
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, call.method == "select", let index = call.arguments as? Int,
@@ -55,13 +62,49 @@ private final class NativeSiteTabs: NSObject, FlutterPlatformView {
         return
       }
       self.control.selectedSegmentIndex = index
+      self.updateHighlight()
       result(true)
     }
   }
 
   func view() -> UIView { control }
 
+  // UIKit accepts either an image or a title per segment. Draw both into
+  // one original-color image and keep the site name as its VoiceOver label.
+  private static func segmentImage(_ logo: UIImage, title: String, color: UIColor?,
+                                   selected: Bool = false) -> UIImage {
+    let side: CGFloat = color == nil ? 21 : 18
+    let label = color.map {
+      NSAttributedString(string: title, attributes: [
+        .font: UIFont.systemFont(ofSize: 12, weight: selected ? .semibold : .regular),
+        .foregroundColor: $0
+      ])
+    }
+    let textSize = label?.size() ?? .zero
+    let textY = side + (label == nil ? 0 : 5)
+    let size = CGSize(width: max(side, ceil(textSize.width)), height: textY + ceil(textSize.height))
+    let image = UIGraphicsImageRenderer(size: size).image { _ in
+      logo.draw(in: CGRect(x: (size.width - side) / 2, y: 0, width: side, height: side))
+      label?.draw(at: CGPoint(x: (size.width - textSize.width) / 2, y: textY))
+    }.withRenderingMode(.alwaysOriginal)
+    image.accessibilityLabel = title
+    return image
+  }
+
+  private func updateHighlight() {
+    let index = control.selectedSegmentIndex
+    guard index != highlightedIndex else { return }
+    if let previous = labels[highlightedIndex] {
+      control.setImage(previous.normal, forSegmentAt: highlightedIndex)
+    }
+    if let current = labels[index] {
+      control.setImage(current.selected, forSegmentAt: index)
+    }
+    highlightedIndex = index
+  }
+
   @objc private func selected() {
+    updateHighlight()
     channel.invokeMethod("selected", arguments: control.selectedSegmentIndex)
   }
 

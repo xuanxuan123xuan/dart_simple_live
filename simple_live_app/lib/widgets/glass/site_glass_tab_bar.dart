@@ -44,7 +44,7 @@ class SiteGlassTabBar extends StatelessWidget {
         return Center(
           child: SizedBox(
             width: metrics.barWidth,
-            height: 44,
+            height: icons ? 44 : 48,
             child: IosSiteTabs(
               key: ValueKey((controller, icons, dark)),
               controller: controller,
