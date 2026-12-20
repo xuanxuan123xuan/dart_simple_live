@@ -216,7 +216,11 @@ mixin PlayerMixin {
         await _iosPip.start(
           handle: await player.handle,
           setVideoEnabled: setListeningVideoEnabled,
-          activateAudio: syncBackgroundPlaybackForCurrentState,
+          activateAudio: () async {
+            final service = BackgroundPlaybackService.instance;
+            await service.start(requireAudioSession: true);
+            await service.updatePlaybackState(playing: player.state.playing);
+          },
           canStart: canStart,
         );
       });
@@ -225,9 +229,17 @@ mixin PlayerMixin {
       if (!iosPipActive.value) return;
       await _finishIosPip(false);
       if (!_listeningClosed && !lifecycleClosing) {
-        SmartDialog.showToast(
-          error is UnsupportedError ? '设备不支持小窗播放' : '开启小窗失败，请稍后重试',
-        );
+        SmartDialog.showToast(switch (error) {
+          UnsupportedError() => '设备不支持小窗播放',
+          PlatformException(code: 'AUDIO_SESSION_START_FAILED') =>
+            '小窗启动失败，无法激活音频会话',
+          PlatformException(code: 'pip_start_failed', details: final code) =>
+            '系统未能启动画中画（错误 $code）',
+          PlatformException(code: 'pip_timeout', message: 'no_frame') =>
+            '小窗未收到视频画面，请刷新直播后重试',
+          PlatformException(code: 'pip_timeout') => '等待系统启动画中画超时',
+          _ => '开启小窗失败，请稍后重试',
+        });
       }
     }
   }

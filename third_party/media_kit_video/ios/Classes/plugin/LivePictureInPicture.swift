@@ -58,7 +58,10 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
     }
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
       guard let self = self, self.startResult != nil else { return }
-      self.stop()
+      let reason = !self.lastFrame.isValid ? "no_frame" :
+        (self.requested ? "start_timeout" : "not_possible")
+      if self.requested { self.controller.stopPictureInPicture() }
+      self.finish(error: FlutterError(code: "pip_timeout", message: reason, details: nil))
     }
   }
 
@@ -105,7 +108,7 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
     finish()
   }
 
-  private func finish() {
+  private func finish(error: FlutterError? = nil) {
     guard let cleanup = onFinish else { return }
     onFinish = nil
     readiness = nil
@@ -116,7 +119,11 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
     cleanup()
     if let result = startResult {
       startResult = nil
-      result(false)
+      if let error = error {
+        result(error)
+      } else {
+        result(false)
+      }
     } else {
       channel.invokeMethod("stopped", arguments: ["handle": handle, "restoring": restoring])
     }
@@ -129,8 +136,12 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
 
   func pictureInPictureController(_ controller: AVPictureInPictureController,
                                   failedToStartPictureInPictureWithError error: Error) {
-    NSLog("Live PiP: \(error.localizedDescription)")
-    finish()
+    let failure = error as NSError
+    finish(error: FlutterError(
+      code: "pip_start_failed",
+      message: "\(failure.domain): \(failure.localizedDescription)",
+      details: failure.code
+    ))
   }
 
   func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {

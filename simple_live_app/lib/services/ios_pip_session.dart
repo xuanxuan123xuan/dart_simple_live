@@ -32,6 +32,9 @@ class IosPipSession {
       final needsSwitch = await channel.invokeMethod<bool>('check', args);
       if (needsSwitch == null) throw UnsupportedError('PiP unavailable');
       checkCurrent();
+      // Fail before interrupting the video track if iOS rejects playback.
+      await activateAudio();
+      checkCurrent();
       if (needsSwitch) {
         // Detach libmpv's video output before replacing its render context.
         // Audio and the original live connection stay on the same player.
@@ -45,8 +48,6 @@ class IosPipSession {
           await setVideoEnabled(true);
         }
       }
-      checkCurrent();
-      await activateAudio();
       checkCurrent();
       channel.setMethodCallHandler(_receive);
       _requested = true;

@@ -47,7 +47,7 @@ class BackgroundPlaybackService {
     _androidControlHandler = handler;
   }
 
-  Future<void> start() async {
+  Future<void> start({bool requireAudioSession = false}) async {
     if (!_isSupported()) {
       return;
     }
@@ -59,7 +59,7 @@ class BackgroundPlaybackService {
       if (metadata != null) {
         await _channel.invokeMethod('updateMetadata', metadata);
       }
-    });
+    }, propagateErrors: requireAudioSession);
   }
 
   Future<void> updateMetadata({
@@ -108,14 +108,16 @@ class BackgroundPlaybackService {
     });
   }
 
-  Future<void> _enqueue(Future<void> Function() operation) {
-    _transition = _transition.then((_) async {
-      try {
-        await operation();
-      } catch (e) {
-        Log.logPrint(e);
-      }
+  Future<void> _enqueue(
+    Future<void> Function() operation, {
+    bool propagateErrors = false,
+  }) {
+    final result = _transition.then((_) => operation());
+    // PiP needs the actual activation result. Keep the queue usable for
+    // retries and preserve best-effort behavior for background controls.
+    _transition = result.catchError((Object error) {
+      Log.logPrint(error);
     });
-    return _transition;
+    return propagateErrors ? result : _transition;
   }
 }

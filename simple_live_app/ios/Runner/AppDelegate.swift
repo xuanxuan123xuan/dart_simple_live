@@ -134,10 +134,11 @@ import MediaPlayer
           try self.activateAudioSession()
           result(nil)
         } catch {
+          let failure = error as NSError
           result(FlutterError(
             code: "AUDIO_SESSION_START_FAILED",
-            message: error.localizedDescription,
-            details: nil
+            message: failure.localizedDescription,
+            details: ["domain": failure.domain, "code": failure.code] as [String: Any]
           ))
         }
       case "updateMetadata":
@@ -165,7 +166,9 @@ import MediaPlayer
 
   private func activateAudioSession() throws {
     let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playback, mode: .moviePlayback, options: [.allowBluetoothA2DP])
+    // Playback routes to A2DP automatically. Explicitly requesting the
+    // play-and-record option here can fail with kAudio_ParamError (-50).
+    try session.setCategory(.playback, mode: .moviePlayback, options: [])
     try session.setActive(true)
     UIApplication.shared.beginReceivingRemoteControlEvents()
   }

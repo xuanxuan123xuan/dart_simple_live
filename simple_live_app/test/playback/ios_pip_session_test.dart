@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_live_app/services/background_playback_service.dart';
 import 'package:simple_live_app/services/ios_pip_session.dart';
 
 void main() {
@@ -13,12 +14,12 @@ void main() {
   late List<String> calls;
   bool? needsSwitch;
   late bool prepare;
-  late bool start;
+  PlatformException? startFailure;
 
-  Future<void> open() => session.start(
+  Future<void> open({Future<void> Function()? activateAudio}) => session.start(
         handle: 42,
         setVideoEnabled: (enabled) async => calls.add('video:$enabled'),
-        activateAudio: () async => calls.add('audio'),
+        activateAudio: activateAudio ?? () async => calls.add('audio'),
         canStart: () => true,
       );
 
@@ -35,7 +36,8 @@ void main() {
   setUp(() {
     calls = [];
     needsSwitch = true;
-    prepare = start = true;
+    prepare = true;
+    startFailure = null;
     session = IosPipSession(
       channel: channel,
       onControl: (action) async => calls.add(action),
@@ -50,7 +52,8 @@ void main() {
         case 'prepare':
           return prepare;
         case 'start':
-          return start;
+          if (startFailure != null) throw startFailure!;
+          return true;
         case 'playing':
           expect(call.arguments['playing'], isFalse);
       }
@@ -68,7 +71,7 @@ void main() {
     await open();
     await open();
     expect(calls,
-        ['check', 'video:false', 'prepare', 'video:true', 'audio', 'start']);
+        ['check', 'audio', 'video:false', 'prepare', 'video:true', 'start']);
     calls.clear();
     await send('pause', handle: 99);
     await send('pause');
@@ -86,10 +89,49 @@ void main() {
     expect(calls, ['check']);
   });
 
+  test('OSStatus -50 aborts before switching tracks and allows a retry',
+      () async {
+    const audio = MethodChannel('simple_live/ios_pip_audio_test');
+    final service = BackgroundPlaybackService.test(channel: audio);
+    var rejectAudio = true;
+    messenger.setMockMethodCallHandler(audio, (call) async {
+      calls.add('audio:${call.method}');
+      if (rejectAudio) {
+        throw PlatformException(
+          code: 'AUDIO_SESSION_START_FAILED',
+          details: {'domain': 'NSOSStatusErrorDomain', 'code': -50},
+        );
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(audio, null));
+    Future<void> activate() => service.start(requireAudioSession: true);
+
+    await expectLater(
+      open(activateAudio: activate),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'AUDIO_SESSION_START_FAILED')
+          .having((e) => e.details['code'], 'OSStatus', -50)),
+    );
+    expect(calls, ['check', 'audio:start']);
+
+    calls.clear();
+    rejectAudio = false;
+    await open(activateAudio: activate);
+    expect(calls, [
+      'check',
+      'audio:start',
+      'video:false',
+      'prepare',
+      'video:true',
+      'start',
+    ]);
+  });
+
   test('failed renderer switch restores video before a retry', () async {
     prepare = false;
     await expectLater(open(), throwsStateError);
-    expect(calls, ['check', 'video:false', 'prepare', 'video:true']);
+    expect(calls, ['check', 'audio', 'video:false', 'prepare', 'video:true']);
     calls.clear();
     needsSwitch = false;
     await open();
@@ -97,13 +139,18 @@ void main() {
     expect(calls, ['check', 'audio', 'start', 'restore:false']);
   });
 
-  test('AVKit failure detaches the session and allows another request',
+  test('AVKit failure preserves the native error and allows another request',
       () async {
     needsSwitch = false;
-    start = false;
-    await expectLater(open(), throwsStateError);
+    startFailure = PlatformException(code: 'pip_start_failed', details: -1001);
+    await expectLater(
+      open(),
+      throwsA(isA<PlatformException>()
+          .having((e) => e.code, 'code', 'pip_start_failed')
+          .having((e) => e.details, 'native code', -1001)),
+    );
     await session.updatePlaying(false);
-    start = true;
+    startFailure = null;
     await open();
     await session.stop();
     await session.stop();
@@ -127,6 +174,6 @@ void main() {
     await session.stop();
     release.complete();
     await expectLater(opening, throwsStateError);
-    expect(calls, ['check', 'video:false', 'prepare', 'video:true']);
+    expect(calls, ['check', 'audio', 'video:false', 'prepare', 'video:true']);
   });
 }
