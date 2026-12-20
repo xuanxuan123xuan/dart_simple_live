@@ -101,6 +101,14 @@ bool shouldResumeLiveRoomAfterInlineMultiRoom({
   return playing || buffering;
 }
 
+@visibleForTesting
+bool shouldRefreshLiveRoomAfterInlineMultiRoom({
+  required bool returnedToOriginalRoom,
+  required bool shouldResume,
+}) {
+  return returnedToOriginalRoom && shouldResume;
+}
+
 /// 从当前房间之后开始环绕查找，并在切换前实时确认候选仍在直播。
 @visibleForTesting
 Future<T?> findNextConfirmedLiveRoom<T>({
@@ -7387,6 +7395,7 @@ class LiveRoomController extends PlayerController
     }
     final shouldResumeSingleRoom = _shouldResumeAfterInlineMultiRoom();
     final positionBeforeMultiRoom = _lastKnownPlayerPosition;
+    var returnedToOriginalRoom = true;
     try {
       if (Utils.isOhos) {
         final main = ohosVideoController;
@@ -7405,6 +7414,7 @@ class LiveRoomController extends PlayerController
       if (result is MultiRoomOpenSingleResult &&
           !_roomDisposed &&
           !isPlayerClosing) {
+        returnedToOriginalRoom = result.room.key == currentRoom.key;
         ohosResumePaused = false;
         await resetRoom(result.room.site, result.room.roomId);
       }
@@ -7412,8 +7422,14 @@ class LiveRoomController extends PlayerController
       if (!_roomDisposed && !isPlayerClosing) {
         if (Utils.isOhos) {
           ohosMultiRoomActive.value = false;
-        } else if (shouldResumeSingleRoom) {
-          await _resumeAfterInlineMultiRoom(positionBeforeMultiRoom);
+        } else if (shouldRefreshLiveRoomAfterInlineMultiRoom(
+          returnedToOriginalRoom: returnedToOriginalRoom,
+          shouldResume: shouldResumeSingleRoom,
+        )) {
+          await _resumeAfterInlineMultiRoom(
+            positionBeforeMultiRoom,
+            refreshPlayback: true,
+          );
         }
         if (fullScreenState.value) {
           await restoreFullScreenSystemUi();
@@ -7446,7 +7462,8 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _resumeAfterInlineMultiRoom(
-    Duration? positionBeforeMultiRoom,
+    Duration? positionBeforeMultiRoom, {
+    bool refreshPlayback = false,
   ) async {
     if (Utils.isOhos) {
       final controller = ohosVideoController;
@@ -7457,6 +7474,16 @@ class LiveRoomController extends PlayerController
         updateOhosVideoState(controller.value);
       }
       return;
+    }
+    if (refreshPlayback) {
+      Log.d("多开返回原单直播间，刷新播放流以追上直播进度");
+      final reopened = await setPlayer(
+        refreshUrls: true,
+        reconnectReason: LiveReconnectReason.playbackUrlRefresh,
+      );
+      if (reopened) {
+        return;
+      }
     }
     await player.play();
     await resumeLiveLatencyChase();
