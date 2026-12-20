@@ -100,6 +100,30 @@ void main() {
         isFalse,
       );
     });
+
+    test('refreshes only when returning to the original single room', () {
+      expect(
+        shouldRefreshLiveRoomAfterInlineMultiRoom(
+          returnedToOriginalRoom: true,
+          shouldResume: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldRefreshLiveRoomAfterInlineMultiRoom(
+          returnedToOriginalRoom: false,
+          shouldResume: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRefreshLiveRoomAfterInlineMultiRoom(
+          returnedToOriginalRoom: true,
+          shouldResume: false,
+        ),
+        isFalse,
+      );
+    });
   });
 
   group('offline room refresh guard', () {

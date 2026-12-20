@@ -96,6 +96,14 @@ bool shouldResumeLiveRoomAfterInlineMultiRoom({
 }
 
 @visibleForTesting
+bool shouldRefreshLiveRoomAfterInlineMultiRoom({
+  required bool returnedToOriginalRoom,
+  required bool shouldResume,
+}) {
+  return returnedToOriginalRoom && shouldResume;
+}
+
+@visibleForTesting
 bool shouldAcceptOfflineRoomRefresh({
   required bool playbackActive,
   required int consecutiveOfflineReports,
@@ -6169,6 +6177,7 @@ class LiveRoomController extends PlayerController
     await Future.delayed(const Duration(milliseconds: 220));
     final shouldResumeSingleRoom = _shouldResumeAfterInlineMultiRoom();
     final positionBeforeMultiRoom = _lastKnownPlayerPosition;
+    var returnedToOriginalRoom = true;
     try {
       if (shouldResumeSingleRoom) {
         await _pauseForInlineMultiRoom();
@@ -6180,12 +6189,19 @@ class LiveRoomController extends PlayerController
       if (result is MultiRoomOpenSingleResult &&
           !_roomDisposed &&
           !isPlayerClosing) {
+        returnedToOriginalRoom = result.room.key == currentRoom.key;
         await resetRoom(result.room.site, result.room.roomId);
       }
     } finally {
       if (!_roomDisposed && !isPlayerClosing) {
-        if (shouldResumeSingleRoom) {
-          await _resumeAfterInlineMultiRoom(positionBeforeMultiRoom);
+        if (shouldRefreshLiveRoomAfterInlineMultiRoom(
+          returnedToOriginalRoom: returnedToOriginalRoom,
+          shouldResume: shouldResumeSingleRoom,
+        )) {
+          await _resumeAfterInlineMultiRoom(
+            positionBeforeMultiRoom,
+            refreshPlayback: true,
+          );
         }
         if (fullScreenState.value) {
           await restoreFullScreenSystemUi();
@@ -6208,8 +6224,19 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _resumeAfterInlineMultiRoom(
-    Duration? positionBeforeMultiRoom,
-  ) async {
+    Duration? positionBeforeMultiRoom, {
+    bool refreshPlayback = false,
+  }) async {
+    if (refreshPlayback) {
+      Log.d("多开返回原单直播间，刷新播放流以追上直播进度");
+      final reopened = await setPlayer(
+        refreshUrls: true,
+        reconnectReason: LiveReconnectReason.playbackUrlRefresh,
+      );
+      if (reopened) {
+        return;
+      }
+    }
     await player.play();
     await resumeLiveLatencyChase();
     await Future.delayed(const Duration(milliseconds: 800));
