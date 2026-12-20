@@ -5,8 +5,10 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/home/home_controller.dart';
 import 'package:simple_live_app/modules/home/home_list_view.dart';
+import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
+import 'package:simple_live_app/widgets/ios_search_button.dart';
 
 const double _homeTopBarCompactLeftInset = 12;
 const double _homeTopBarSearchExtent = 56;
@@ -31,6 +33,28 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+
+  Widget _searchButton(BuildContext context) {
+    final fallback = GlassSurface(
+      role: GlassSurfaceRole.navigation,
+      circular: true,
+      liveBackdrop: true,
+      fallbackBorder: true,
+      showEdgeHighlight: false,
+      child: IconButton(
+        onPressed: onSearch,
+        icon: const Icon(Icons.search),
+      ),
+    );
+    if (!IndexedNavigationLayout.usesNativeTabs(context)) return fallback;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return IosSearchButton(
+      key: ValueKey(dark),
+      dark: dark,
+      onSearch: onSearch,
+      fallback: fallback,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -78,17 +102,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
           child: SizedBox.square(
             key: const ValueKey<String>('home-top-search-action'),
             dimension: _homeTopBarSearchExtent,
-            child: GlassSurface(
-              role: GlassSurfaceRole.navigation,
-              circular: true,
-              liveBackdrop: true,
-              fallbackBorder: true,
-              showEdgeHighlight: false,
-              child: IconButton(
-                onPressed: onSearch,
-                icon: const Icon(Icons.search),
-              ),
-            ),
+            child: _searchButton(context),
           ),
         )
       ],

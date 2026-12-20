@@ -44,6 +44,10 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     )
     super.init()
     registrar.register(NativeSiteTabsFactory(registrar: registrar), withId: "simple_live/ios_site_tabs")
+    if #available(iOS 26.0, *) {
+      registrar.register(NativeSearchButtonFactory(messenger: registrar.messenger()),
+                         withId: "simple_live/ios_search_button")
+    }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, let args = call.arguments as? [String: Any],
             let token = args["session"] as? String else { result(false); return }

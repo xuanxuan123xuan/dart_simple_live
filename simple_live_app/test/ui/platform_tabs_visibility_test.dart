@@ -104,10 +104,17 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     final selections = <int>[];
     late MethodChannel channel;
+    late MethodChannel searchChannel;
+    final searches = <String>[];
     var available = true;
     messenger.setMockMethodCallHandler(SystemChannels.platform_views,
         (call) async {
       if (call.method == 'create') {
+        if (call.arguments['viewType'] == 'simple_live/ios_search_button') {
+          searchChannel = MethodChannel(
+              'simple_live/ios_search_button/${call.arguments["id"]}');
+          return null;
+        }
         expect(call.arguments['viewType'], 'simple_live/ios_site_tabs');
         channel =
             MethodChannel('simple_live/ios_site_tabs/${call.arguments["id"]}');
@@ -129,7 +136,8 @@ void main() {
               appBar: HomeTopBar(
                 controller: tabs.controller,
                 sites: tabs.sites,
-                onSearch: () {},
+                onSearch: () =>
+                    searches.add(tabs.sites[tabs.controller.index].id),
               ),
               body: TabBarView(
                 controller: tabs.controller,
@@ -144,12 +152,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final native = find.byType(UiKitView);
+    Finder nativeView(String type) => find.byWidgetPredicate(
+        (widget) => widget is UiKitView && widget.viewType == type);
+    final native = nativeView('simple_live/ios_site_tabs');
+    final nativeSearch = nativeView('simple_live/ios_search_button');
+    Future<void> pressSearch() async {
+      await messenger.handlePlatformMessage(
+          searchChannel.name,
+          const StandardMethodCodec()
+              .encodeMethodCall(const MethodCall('search')),
+          (_) {});
+    }
+
     final fallback = find.byKey(const ValueKey('site-tab-bar-fallback'));
     await mount(null);
     expect(fallback, findsOneWidget);
+    expect(nativeSearch, findsNothing);
     await mount(const EdgeInsets.only(bottom: 83));
     expect(native, findsOneWidget);
+    expect(tester.getSize(nativeSearch), const Size.square(48));
+    expect(find.byIcon(Icons.search), findsNothing);
     expect(selections, [0]);
     final original = Sites.visibleSites;
     final params = tester.widget<UiKitView>(native).creationParams as Map;
@@ -166,6 +188,8 @@ void main() {
         (_) {});
     await tester.pumpAndSettle();
     expect(find.text(original[2].id), findsOneWidget);
+    await pressSearch();
+    expect(searches, [original[2].id]);
     await tester.fling(find.byType(TabBarView), const Offset(-550, 0), 1200);
     await tester.pumpAndSettle();
     expect(selections.last, 3);
@@ -194,7 +218,11 @@ void main() {
     expect(fallback, findsOneWidget);
     expect(native, findsNothing);
     expect(controller.tabController.index, 1);
+    await pressSearch();
+    expect(searches, [original[2].id, Sites.visibleSites[1].id]);
     await tester.pumpWidget(const SizedBox());
+    await pressSearch();
+    expect(searches, hasLength(2));
   });
 
   testWidgets('reorder and hide keep selector, page and selected ID aligned',
