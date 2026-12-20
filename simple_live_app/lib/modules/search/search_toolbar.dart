@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_search_field.dart';
 
 class SearchToolbar extends StatelessWidget {
   const SearchToolbar({
@@ -26,6 +28,20 @@ class SearchToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final field = TextField(
+      controller: controller,
+      autofocus: true,
+      textInputAction: TextInputAction.search,
+      textAlign: TextAlign.center,
+      textAlignVertical: TextAlignVertical.center,
+      onSubmitted: (_) => onSearch(),
+      decoration: const InputDecoration(
+        hintText: "搜点什么吧",
+        isDense: true,
+        border: InputBorder.none,
+        contentPadding: EdgeInsets.symmetric(horizontal: 8),
+      ),
+    );
     return GlassSurface(
       role: GlassSurfaceRole.navigation,
       radius: 22,
@@ -64,20 +80,15 @@ class SearchToolbar extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: TextField(
-                controller: controller,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                textAlign: TextAlign.center,
-                textAlignVertical: TextAlignVertical.center,
-                onSubmitted: (_) => onSearch(),
-                decoration: const InputDecoration(
-                  hintText: "搜点什么吧",
-                  isDense: true,
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(horizontal: 8),
-                ),
-              ),
+              child: IosNativeTabs.isReady
+                  ? IosSearchField(
+                      key: ValueKey((controller, theme.brightness)),
+                      controller: controller,
+                      dark: theme.brightness == Brightness.dark,
+                      onSearch: onSearch,
+                      fallback: field,
+                    )
+                  : field,
             ),
             IconButton(
               tooltip: '搜索',

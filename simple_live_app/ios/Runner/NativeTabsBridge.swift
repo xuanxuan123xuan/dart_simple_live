@@ -47,6 +47,8 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     if #available(iOS 26.0, *) {
       registrar.register(NativeSearchButtonFactory(messenger: registrar.messenger()),
                          withId: "simple_live/ios_search_button")
+      registrar.register(NativeSearchFieldFactory(messenger: registrar.messenger()),
+                         withId: "simple_live/ios_search_field")
     }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, let args = call.arguments as? [String: Any],

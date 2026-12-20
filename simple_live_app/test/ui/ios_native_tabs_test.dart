@@ -13,6 +13,7 @@ import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
+import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
 import 'package:simple_live_app/widgets/status/ios_toast.dart';
@@ -106,6 +107,94 @@ void main() {
     expect(calls.map((c) => c.method), ['configure', 'dispose']);
     expect(bar, findsOneWidget);
     expect(find.text('page-2'), findsOneWidget);
+  });
+
+  testWidgets('native search syncs text and submits on a pushed route',
+      (tester) async {
+    await mount(tester);
+    final query = TextEditingController(text: '初始');
+    addTearDown(query.dispose);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final updates = <MethodCall>[];
+    final searches = <String>[];
+    var mode = 0;
+    var available = true;
+    late MethodChannel field;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views,
+        (call) async {
+      if (call.method == 'create') {
+        expect(call.arguments['viewType'], 'simple_live/ios_search_field');
+        field = MethodChannel(
+            'simple_live/ios_search_field/${call.arguments["id"]}');
+        messenger.setMockMethodCallHandler(field, (call) async {
+          updates.add(call);
+          return available;
+        });
+      }
+      return null;
+    });
+    Future<void> edit(String method, String text) async {
+      await messenger.handlePlatformMessage(
+          field.name, codec.encodeMethodCall(MethodCall(method, text)), (_) {});
+      await tester.pumpAndSettle();
+    }
+
+    Get.key.currentState!.push(CupertinoPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: StatefulBuilder(
+            builder: (_, setState) => SearchToolbar(
+              controller: query,
+              mode: mode,
+              onModeChanged: (value) => setState(() => mode = value),
+              onSearch: () => searches.add(query.text),
+              trailing: const SizedBox(width: 36),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(getState()['visible'], false);
+    final native = find.byType(UiKitView);
+    final params = tester.widget<UiKitView>(native).creationParams as Map;
+    expect(params['text'], '初始');
+    expect(params['placeholder'], '搜点什么吧');
+    expect(find.byType(TextField), findsNothing);
+    await edit('changed', 'zhu');
+    await edit('changed', '主播');
+    expect(query.text, '主播');
+    expect(updates, isEmpty);
+    expect(searches, isEmpty);
+    await tester.tap(find.text('房间'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主播'));
+    await tester.pumpAndSettle();
+    expect(mode, 1);
+    expect(query.text, '主播');
+    expect(updates.last.method, 'blur');
+    await edit('changed', '');
+    expect(query.text, isEmpty);
+    await edit('submit', '直播间');
+    expect(searches, ['直播间']);
+    query.text = '新关键词';
+    await tester.pumpAndSettle();
+    expect(updates.last.method, 'setText');
+    expect(updates.last.arguments, '新关键词');
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pumpAndSettle();
+    expect(searches, ['直播间', '新关键词']);
+    available = false;
+    query.text = '保留文字';
+    await tester.pumpAndSettle();
+    expect(native, findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '保留文字');
+    await edit('submit', '过期事件');
+    expect(searches, hasLength(2));
+    Get.key.currentState!.pop();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('enabling in settings waits for a usable native layout',

@@ -17,6 +17,9 @@ class IosNativeTabs extends StatefulWidget {
   static final _visibleInsets = ValueNotifier<EdgeInsets?>(null);
   static ValueListenable<EdgeInsets?> get visibleInsets => _visibleInsets;
 
+  // Pushed routes can use UIKit even when the root tab bar is hidden.
+  static bool get isReady => _IosNativeTabsState._owner?._ready ?? false;
+
   const IosNativeTabs({
     super.key,
     required this.enabled,
@@ -34,7 +37,7 @@ class IosNativeTabs extends StatefulWidget {
 
 class _IosNativeTabsState extends State<IosNativeTabs> {
   static const _channel = MethodChannel('simple_live/ios_tabs');
-  static String? _owner;
+  static _IosNativeTabsState? _owner;
   static int _nextId = 0;
   String? _session;
   ModalRoute<dynamic>? _route;
@@ -71,7 +74,8 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
 
   void _start() {
     final session = '${DateTime.now().microsecondsSinceEpoch}-${++_nextId}';
-    _session = _owner = session;
+    _session = session;
+    _owner = this;
     _request = _version = 0;
     _ids = [
       for (final item in widget.controller.items)
@@ -104,7 +108,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
     });
   }
 
-  bool _owns(String token) => mounted && token == _session && token == _owner;
+  bool _owns(String token) => mounted && token == _session && _owner == this;
   String get _selected => _ids[widget.controller.index.value];
 
   bool get _visible {
@@ -217,7 +221,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
     _badgeWorker?.dispose();
     _badgeWorker = null;
     final session = _session;
-    if (session != null && _owner == session) {
+    if (session != null && _owner == this) {
       _owner = null;
       // A settings change can stop the session during widget build.
       scheduleMicrotask(() {

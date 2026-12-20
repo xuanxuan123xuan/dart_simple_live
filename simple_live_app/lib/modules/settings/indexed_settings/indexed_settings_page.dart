@@ -26,7 +26,8 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
               child: Obx(
                 () => SettingsSwitch(
                   title: "iOS 原生标签栏（实验性）",
-                  subtitle: "在 iOS 26 及以上使用系统主标签栏和首页、分类页的平台选择器。不可用时使用 Flutter 导航。",
+                  subtitle:
+                      "在 iOS 26 及以上使用系统标签栏、平台选择器、首页搜索按钮和搜索框。不可用时使用 Flutter 控件。",
                   value: AppSettingsController.instance.iosNativeTabs.value,
                   onChanged: AppSettingsController.instance.setIosNativeTabs,
                 ),
