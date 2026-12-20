@@ -680,26 +680,8 @@ class FollowUserService extends BasePageController<FollowUser> {
     return items.toList()..sort(compareFollowUsers);
   }
 
-  int compareFollowUsers(FollowUser a, FollowUser b) {
-    final aPinned = a.isSpecialFollow && a.liveStatus.value == 2;
-    final bPinned = b.isSpecialFollow && b.liveStatus.value == 2;
-    if (aPinned != bPinned) {
-      return aPinned ? -1 : 1;
-    }
-    if (aPinned && bPinned) {
-      final specialOrder =
-          a.specialFollowOrder.compareTo(b.specialFollowOrder);
-      if (specialOrder != 0) {
-        return specialOrder;
-      }
-    }
-    final aLiving = a.liveStatus.value == 2;
-    final bLiving = b.liveStatus.value == 2;
-    if (aLiving != bLiving) {
-      return aLiving ? -1 : 1;
-    }
-    return b.addTime.compareTo(a.addTime);
-  }
+  int compareFollowUsers(FollowUser a, FollowUser b) =>
+      FollowPin.compareFollows(a, b);
 
   void updateLivingList() {
     livingList.assignAll(
@@ -1670,20 +1652,7 @@ class FollowUserService extends BasePageController<FollowUser> {
   }
 
   Future<void> toggleSpecialFollow(FollowUser item) async {
-    item.isSpecialFollow = !item.isSpecialFollow;
-    if (item.isSpecialFollow) {
-      final specialItems = allList.where((x) => x.isSpecialFollow);
-      item.specialFollowOrder = specialItems.fold<int>(
-            -1,
-            (maxOrder, specialItem) =>
-                specialItem.specialFollowOrder > maxOrder
-                    ? specialItem.specialFollowOrder
-                    : maxOrder,
-          ) +
-          1;
-    } else {
-      item.specialFollowOrder = 0;
-    }
+    item.setSpecialFollow(!item.isSpecialFollow, allList);
     await DBService.instance.addFollow(item);
     sortList();
     SmartDialog.showToast(
@@ -1691,27 +1660,19 @@ class FollowUserService extends BasePageController<FollowUser> {
     );
   }
 
-  Future<void> moveSpecialFollow(FollowUser item, int offset) async {
-    if (!item.isSpecialFollow || offset == 0) return;
+  List<FollowUser> get pinnedFollowList => FollowPin.sequence(allList);
 
-    final specialItems = allList.where((x) => x.isSpecialFollow).toList()
-      ..sort((a, b) {
-        final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
-        if (order != 0) return order;
-        return b.addTime.compareTo(a.addTime);
-      });
-    final currentIndex = specialItems.indexWhere((x) => x.id == item.id);
-    if (currentIndex < 0) return;
-    final targetIndex =
-        (currentIndex + offset).clamp(0, specialItems.length - 1).toInt();
-    if (targetIndex == currentIndex) return;
+  Future<void> setPinnedFollow(FollowUser item, bool enabled) async {
+    if (item.inPinnedSequence == enabled) return;
+    item.setPinned(enabled, allList);
+    await DBService.instance.addFollow(item);
+    sortList();
+  }
 
-    final moved = specialItems.removeAt(currentIndex);
-    specialItems.insert(targetIndex, moved);
-    for (var i = 0; i < specialItems.length; i++) {
-      specialItems[i].specialFollowOrder = i;
-    }
-    await DBService.instance.addFollows(specialItems);
+  Future<void> movePinnedFollow(FollowUser item, int offset) async {
+    final changed = FollowPin.move(allList, item, offset);
+    if (changed.isEmpty) return;
+    await DBService.instance.addFollows(changed);
     sortList();
   }
 

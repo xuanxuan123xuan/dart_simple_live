@@ -1800,7 +1800,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       face: detail.value?.userAvatar ?? "",
       addTime: DateTime.now(),
     );
-    follow.isSpecialFollow = enabled;
+    follow.setSpecialFollow(enabled, DBService.instance.followBox.values);
     DBService.instance.addFollow(follow);
     followed.value = true;
     specialFollowed.value = enabled;

@@ -1,12 +1,13 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
+import 'package:simple_live_core/simple_live_core.dart' show FollowPin;
 
 part 'follow_user.g.dart';
 
 enum FollowLiveCheckState { refreshing, fresh, unknown, limited }
 
 @HiveType(typeId: 1)
-class FollowUser {
+class FollowUser with FollowPin {
   FollowUser({
     required this.id,
     required this.roomId,
@@ -16,6 +17,7 @@ class FollowUser {
     required this.addTime,
     this.isSpecialFollow = false,
     this.specialFollowOrder = 0,
+    this.pinOverride,
     this.roomTitle = "",
     this.roomCover = "",
     this.previewUpdatedAt,
@@ -23,6 +25,7 @@ class FollowUser {
 
   ///id=siteId_roomId
   @HiveField(0)
+  @override
   String id;
 
   @HiveField(1)
@@ -38,14 +41,24 @@ class FollowUser {
   String face;
 
   @HiveField(5)
+  @override
   DateTime addTime;
 
   @HiveField(6)
+  @override
   bool isSpecialFollow;
 
-  /// 特别关注置顶序列中的顺序，数值越小越靠前。
+  /// 置顶序列中的顺序，数值越小越靠前。
   @HiveField(10)
+  @override
   int specialFollowOrder;
+
+  @HiveField(11)
+  @override
+  bool? pinOverride;
+
+  @override
+  bool get isLiveForPin => liveStatus.value == 2;
 
   @HiveField(7)
   String roomTitle;
@@ -81,6 +94,7 @@ class FollowUser {
           json["isSpecialFollow"] == true || json["isSpecialFollow"] == 1,
       specialFollowOrder:
           int.tryParse(json["specialFollowOrder"]?.toString() ?? "") ?? 0,
+      pinOverride: FollowPin.parseOverride(json['isPinnedFollow']),
       roomTitle: json["roomTitle"]?.toString() ?? "",
       roomCover: json["roomCover"]?.toString() ?? "",
       previewUpdatedAt:
@@ -97,6 +111,7 @@ class FollowUser {
         'addTime': addTime.toString(),
         'isSpecialFollow': isSpecialFollow,
         'specialFollowOrder': specialFollowOrder,
+        if (pinOverride != null) 'isPinnedFollow': pinOverride,
         'roomTitle': roomTitle,
         'roomCover': roomCover,
         'previewUpdatedAt': previewUpdatedAt?.toIso8601String() ?? "",

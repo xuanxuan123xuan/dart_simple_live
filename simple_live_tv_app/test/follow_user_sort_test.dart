@@ -15,6 +15,7 @@ FollowUser _follow({
   required String name,
   required DateTime addTime,
   bool special = false,
+  bool? pinned,
   int specialOrder = 0,
   int liveStatus = 1,
 }) {
@@ -26,6 +27,7 @@ FollowUser _follow({
     face: '',
     addTime: addTime,
     isSpecialFollow: special,
+    pinOverride: pinned,
     specialFollowOrder: specialOrder,
   );
   item.liveStatus.value = liveStatus;
@@ -46,6 +48,13 @@ void main() {
       _follow(
         name: 'normal-live',
         addTime: now.add(const Duration(minutes: 4)),
+        liveStatus: 2,
+      ),
+      _follow(
+        name: 'pinned-live',
+        addTime: now.add(const Duration(minutes: 5)),
+        pinned: true,
+        specialOrder: 2,
         liveStatus: 2,
       ),
       _follow(
@@ -78,11 +87,57 @@ void main() {
       [
         'special-first',
         'special-second',
+        'pinned-live',
         'normal-live',
         'special-offline',
         'normal-offline',
       ],
     );
+  });
+
+  test('an offline or unknown pin cannot displace a newer follow', () {
+    final service = FollowUserService();
+    final special = _follow(
+      name: 'special',
+      addTime: DateTime(2026, 1, 1),
+      special: true,
+      liveStatus: 0,
+    );
+    final normal = _follow(name: 'normal', addTime: DateTime(2026, 1, 2));
+    final live = _follow(
+      name: 'live',
+      addTime: DateTime(2026, 1, 3),
+      liveStatus: 2,
+    );
+    service.allList.assignAll([special, normal, live]);
+    for (final status in [0, 1, 2, 1]) {
+      special.liveStatus.value = status;
+      service.sortList();
+      expect(service.pinnedFollowList, [special]);
+      expect(service.allList,
+          status == 2 ? [special, live, normal] : [live, normal, special]);
+    }
+  });
+
+  test('special follows join at the end and manual pins survive star changes',
+      () {
+    final service = FollowUserService();
+    final manual = _follow(name: 'manual', addTime: DateTime(2026, 1, 1));
+    final special = _follow(name: 'special', addTime: DateTime(2026, 1, 2));
+    final users = service.allList..assignAll([manual, special]);
+    manual.setPinned(true, users);
+    special.setSpecialFollow(true, users);
+    manual.setSpecialFollow(true, users);
+    manual.setSpecialFollow(false, users);
+    expect(service.pinnedFollowList, [manual, special]);
+    special.setPinned(false, users);
+    final restored = FollowUser.fromJson(special.toJson());
+    expect(restored.inPinnedSequence, isFalse);
+    expect(restored.isSpecialFollow, isTrue);
+    expect(FollowUser.fromJson(manual.toJson()).inPinnedSequence, isTrue);
+    special.setSpecialFollow(false, users);
+    special.setSpecialFollow(true, users);
+    expect(service.pinnedFollowList, [manual, special]);
   });
 
   test('normal follows retain the existing live-first ordering', () {

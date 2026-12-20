@@ -13,6 +13,7 @@ import 'package:simple_live_tv_app/modules/category/category_page.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_tv_app/modules/category/detail/category_detail_page.dart';
 import 'package:simple_live_tv_app/modules/follow_user/follow_user_page.dart';
+import 'package:simple_live_tv_app/modules/follow_user/follow_pin_management_page.dart';
 import 'package:simple_live_tv_app/modules/history/history_controller.dart';
 import 'package:simple_live_tv_app/modules/history/history_page.dart';
 import 'package:simple_live_tv_app/modules/home/home_controller.dart';
@@ -78,6 +79,10 @@ class AppPages {
     GetPage(
       name: RoutePath.kFollow,
       page: () => const FollowUserPage(),
+    ),
+    GetPage(
+      name: RoutePath.kFollowPinManagement,
+      page: () => const FollowPinManagementPage(),
     ),
 
     //直播间

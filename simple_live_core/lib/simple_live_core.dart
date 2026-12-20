@@ -46,6 +46,7 @@ export 'src/model/live_search_result.dart';
 export 'src/model/live_anchor_item.dart';
 export 'src/model/live_play_url.dart';
 export 'src/model/live_repeated_danmu_summary.dart';
+export 'src/model/follow_pin.dart';
 export 'src/model/follow_refresh_progress.dart';
 export 'src/model/follow_refresh_scope.dart';
 export 'src/model/sync_progress.dart';

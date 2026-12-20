@@ -55,7 +55,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ),
           ),
         ),
-        title: const Text("关注用户"),
+        titleSpacing: 8,
+        title: Text(MediaQuery.sizeOf(context).width < 380 ? "关注" : "关注用户"),
         actions: [
           IconButton(
             tooltip: "搜索主播",
@@ -72,6 +73,11 @@ class _FollowUserPageState extends State<FollowUserPage> {
             tooltip: "显示与筛选",
             onPressed: () => _showDisplaySheet(context, controller),
             icon: const Icon(Icons.tune),
+          ),
+          IconButton(
+            tooltip: "管理置顶序列",
+            onPressed: () => Get.toNamed(RoutePath.kFollowPinManagement),
+            icon: const Icon(Icons.push_pin_outlined),
           ),
           Obx(
             () => Visibility(

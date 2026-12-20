@@ -17,6 +17,7 @@ import 'package:simple_live_tv_app/modules/follow_user/tv_follow_grid_layout.dar
 import 'package:simple_live_tv_app/modules/live_room/live_room_channel.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
+import 'package:simple_live_tv_app/routes/route_path.dart';
 import 'package:simple_live_tv_app/services/live_room_link_parser.dart';
 import 'package:simple_live_tv_app/services/current_room_service.dart';
 import 'package:simple_live_tv_app/services/follow_user_service.dart';
@@ -43,6 +44,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
   final AppFocusNode _searchFocusNode = AppFocusNode();
   final AppFocusNode _displayFocusNode = AppFocusNode();
   final AppFocusNode _multiRoomFocusNode = AppFocusNode();
+  final AppFocusNode _pinManagementFocusNode = AppFocusNode();
   final AppFocusNode _openLinkFocusNode = AppFocusNode();
   final AppFocusNode _refreshAllFocusNode = AppFocusNode();
   final AppFocusNode _previousPageFocusNode = AppFocusNode();
@@ -70,6 +72,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
     _searchFocusNode.dispose();
     _displayFocusNode.dispose();
     _multiRoomFocusNode.dispose();
+    _pinManagementFocusNode.dispose();
     _openLinkFocusNode.dispose();
     _refreshAllFocusNode.dispose();
     _previousPageFocusNode.dispose();
@@ -187,8 +190,10 @@ class _FollowUserPageState extends State<FollowUserPage> {
         _searchFocusNode.requestFocus();
       } else if (ratio < 0.5) {
         _displayFocusNode.requestFocus();
-      } else if (ratio < 0.67) {
+      } else if (ratio < 0.6) {
         _multiRoomFocusNode.requestFocus();
+      } else if (ratio < 0.73) {
+        _pinManagementFocusNode.requestFocus();
       } else if (ratio < 0.82) {
         _openLinkFocusNode.requestFocus();
       } else {
@@ -395,6 +400,17 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   onTap: _toggleMultiSelectionOrStart,
                   onUpKey: () => _keepTopBarFocus(),
                   onLeftKey: () => _moveTopBarFocus(_displayFocusNode),
+                  onRightKey: () => _moveTopBarFocus(_pinManagementFocusNode),
+                  onDownKey: () => _moveTopBarToGrid(),
+                ),
+                AppStyle.hGap16,
+                HighlightButton(
+                  focusNode: _pinManagementFocusNode,
+                  iconData: Icons.push_pin_outlined,
+                  text: "置顶序列",
+                  onTap: () => Get.toNamed(RoutePath.kFollowPinManagement),
+                  onUpKey: () => _keepTopBarFocus(),
+                  onLeftKey: () => _moveTopBarFocus(_multiRoomFocusNode),
                   onRightKey: () => _moveTopBarFocus(_openLinkFocusNode),
                   onDownKey: () => _moveTopBarToGrid(),
                 ),
@@ -405,7 +421,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   text: "打开直播链接",
                   onTap: _openLiveLink,
                   onUpKey: () => _keepTopBarFocus(),
-                  onLeftKey: () => _moveTopBarFocus(_multiRoomFocusNode),
+                  onLeftKey: () => _moveTopBarFocus(_pinManagementFocusNode),
                   onRightKey: () => _moveTopBarFocus(_refreshAllFocusNode),
                   onDownKey: () => _moveTopBarToGrid(),
                 ),
@@ -574,6 +590,19 @@ class _FollowUserPageState extends State<FollowUserPage> {
 
   Future<void> _showCardActions(FollowUser item, int originalIndex) async {
     final specialFocusNode = AppFocusNode();
+    final pinFocusNode = AppFocusNode();
+    final service = FollowUserService.instance;
+    Future<void> finishAction(Future<void> action) async {
+      await action;
+      if (!mounted || Get.isDialogOpen != true) return;
+      Get.back();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final index = service.list.indexWhere((entry) => entry.id == item.id);
+        _focusItemAt(index < 0 ? originalIndex : index);
+      });
+    }
+
     final moveUpFocusNode = AppFocusNode();
     final moveDownFocusNode = AppFocusNode();
     final removeFocusNode = AppFocusNode();
@@ -593,46 +622,33 @@ class _FollowUserPageState extends State<FollowUserPage> {
                 autofocus: true,
                 iconData: item.isSpecialFollow ? Icons.star : Icons.star_border,
                 text: item.isSpecialFollow ? "取消特别关注" : "设为特别关注",
-                onTap: () async {
-                  await FollowUserService.instance.toggleSpecialFollow(item);
-                  Get.back();
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    final index = FollowUserService.instance.list
-                        .indexWhere((candidate) => candidate.id == item.id);
-                    _focusItemAt(index < 0 ? originalIndex : index);
-                  });
-                },
+                onTap: () => finishAction(service.toggleSpecialFollow(item)),
               ),
-              if (item.isSpecialFollow) ...[
+              AppStyle.vGap16,
+              HighlightButton(
+                focusNode: pinFocusNode,
+                iconData: item.inPinnedSequence
+                    ? Icons.push_pin
+                    : Icons.push_pin_outlined,
+                text: item.inPinnedSequence ? "移出置顶序列" : "加入置顶序列",
+                onTap: () => finishAction(
+                  service.setPinnedFollow(item, !item.inPinnedSequence),
+                ),
+              ),
+              if (item.inPinnedSequence) ...[
                 AppStyle.vGap16,
                 HighlightButton(
                   focusNode: moveUpFocusNode,
                   iconData: Icons.keyboard_arrow_up,
                   text: "置顶顺序上移",
-                  onTap: () async {
-                    await FollowUserService.instance.moveSpecialFollow(item, -1);
-                    Get.back();
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      final index = FollowUserService.instance.list
-                          .indexWhere((candidate) => candidate.id == item.id);
-                      _focusItemAt(index < 0 ? originalIndex : index);
-                    });
-                  },
+                  onTap: () => finishAction(service.movePinnedFollow(item, -1)),
                 ),
                 AppStyle.vGap16,
                 HighlightButton(
                   focusNode: moveDownFocusNode,
                   iconData: Icons.keyboard_arrow_down,
                   text: "置顶顺序下移",
-                  onTap: () async {
-                    await FollowUserService.instance.moveSpecialFollow(item, 1);
-                    Get.back();
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      final index = FollowUserService.instance.list
-                          .indexWhere((candidate) => candidate.id == item.id);
-                      _focusItemAt(index < 0 ? originalIndex : index);
-                    });
-                  },
+                  onTap: () => finishAction(service.movePinnedFollow(item, 1)),
                 ),
               ],
               AppStyle.vGap16,
@@ -651,6 +667,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
       );
     } finally {
       specialFocusNode.dispose();
+      pinFocusNode.dispose();
       moveUpFocusNode.dispose();
       moveDownFocusNode.dispose();
       removeFocusNode.dispose();

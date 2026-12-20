@@ -22,6 +22,9 @@ class RoutePath {
   /// 关注
   static const kFollow = "/follow";
 
+  /// 置顶序列管理
+  static const kFollowPinManagement = "/follow/pin_management";
+
   /// 历史记录
   static const kHistory = "/history";
 
