@@ -9,7 +9,6 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
-import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -29,16 +28,7 @@ class LiveContributionRankPanel extends StatelessWidget {
       ));
 }
 
-enum _RankView { main, fans, high }
-
-enum _RankFilter {
-  all("全部"),
-  top10("前十"),
-  high("高互动");
-
-  const _RankFilter(this.label);
-  final String label;
-}
+enum _RankView { main, fans }
 
 class _RankPanel extends StatefulWidget {
   const _RankPanel({super.key, required this.controller});
@@ -51,7 +41,6 @@ class _RankPanel extends StatefulWidget {
 
 class _RankPanelState extends State<_RankPanel> {
   _RankView _selectedView = _RankView.main;
-  _RankFilter _selectedFilter = _RankFilter.all;
 
   LiveRoomController get controller => widget.controller;
   bool get _isHuya => controller.site.id == Constant.kHuya;
@@ -63,59 +52,22 @@ class _RankPanelState extends State<_RankPanel> {
       controller.contributionRanks.isNotEmpty &&
       controller.contributionRanks.every((item) => item.scoreText.isEmpty);
 
-  bool get _showHighFilter =>
-      _isHuya && _huyaType == HuyaRankType.interaction && !_scoresUnavailable;
-
-  _RankFilter get _filter =>
-      _selectedFilter == _RankFilter.high && !_showHighFilter
-          ? _RankFilter.all
-          : _selectedFilter;
-
   bool _hasBadge(LiveContributionRankItem item) =>
       (item.fansName ?? "").trim().isNotEmpty ||
       (item.fansIcon ?? "").trim().isNotEmpty ||
       (item.fansLevel ?? 0) > 0;
 
-  // 其他平台只提供一份榜单，分页沿用原有筛选，不改变平台名次。
-  Map<_RankView, RankTab> _rankTabs(List<LiveContributionRankItem> items) => {
-        _RankView.main: (
-          label: _isDouyu ? "亲密" : "贡献",
-          icon: Icons.emoji_events_outlined,
-          activeIcon: Icons.emoji_events,
-        ),
-        if (items.any(_hasBadge))
-          _RankView.fans: (
-            label: "粉丝牌",
-            icon: Icons.people_outline,
-            activeIcon: Icons.people
-          ),
-        if (items.isNotEmpty && !_scoresUnavailable)
-          _RankView.high: (
-            label: _isDouyu ? "高亲密" : "高贡献",
-            icon: Icons.star_border,
-            activeIcon: Icons.star
-          ),
-      };
-
   @override
   Widget build(BuildContext context) {
     return Obx(() {
       final items = controller.contributionRanks.toList();
-      final tabs = _isHuya ? null : _rankTabs(items);
-      final view = tabs?.containsKey(_selectedView) == true
-          ? _selectedView
-          : _RankView.main;
-      final ranked = switch (view) {
-        _RankView.main => items,
-        _RankView.fans => items.where(_hasBadge).toList(),
-        _RankView.high => _highScores(items),
-      };
-      final filteredItems = switch (_filter) {
-        _RankFilter.top10 => ranked.take(10).toList(),
-        _RankFilter.high => _highScores(ranked),
-        _RankFilter.all => ranked,
-      };
-      // 粉丝牌等筛选可能跳过前几名，保留实际名次和对应的奖牌。
+      final fans = _isHuya
+          ? const <LiveContributionRankItem>[]
+          : items.where(_hasBadge).toList();
+      final showFans = fans.isNotEmpty && fans.length < items.length;
+      final filteredItems =
+          showFans && _selectedView == _RankView.fans ? fans : items;
+      // 粉丝牌筛选可能跳过前几名，保留实际名次和对应的奖牌。
       final podium = _isVipList
           ? <LiveContributionRankItem>[]
           : filteredItems.take(3).takeWhile((item) => item.rank <= 3).toList();
@@ -128,7 +80,7 @@ class _RankPanelState extends State<_RankPanel> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: AppStyle.edgeInsetsA12,
           children: [
-            _buildSummary(context, ranked.length, loading),
+            _buildSummary(context, filteredItems.length, loading),
             if (error != null && items.isNotEmpty) ...[
               _buildInlineError(context, error),
               AppStyle.vGap12,
@@ -151,25 +103,30 @@ class _RankPanelState extends State<_RankPanel> {
         ),
       );
       final list = LiveRoomScrollFade(child: refreshable);
-      if (tabs != null) {
-        if (tabs.length == 1) return list;
+      if (_isHuya) {
         return LiveRankSwitcher(
-          tabs: tabs,
-          selected: view,
-          onSelected: (value) => setState(() {
-            _selectedView = value;
-            _selectedFilter = _RankFilter.all;
-          }),
+          tabs: huyaRankTabs,
+          selected: _huyaType,
+          onSelected: controller.selectHuyaRank,
           child: list,
         );
       }
+      if (!showFans) return list;
       return LiveRankSwitcher(
-        tabs: huyaRankTabs,
-        selected: _huyaType,
-        onSelected: (type) {
-          setState(() => _selectedFilter = _RankFilter.all);
-          controller.selectHuyaRank(type);
+        tabs: {
+          _RankView.main: (
+            label: _isDouyu ? "亲密" : "贡献",
+            icon: Icons.emoji_events_outlined,
+            activeIcon: Icons.emoji_events,
+          ),
+          _RankView.fans: (
+            label: "粉丝牌",
+            icon: Icons.people_outline,
+            activeIcon: Icons.people,
+          ),
         },
+        selected: _selectedView,
+        onSelected: (value) => setState(() => _selectedView = value),
         child: list,
       );
     });
@@ -188,27 +145,6 @@ class _RankPanelState extends State<_RankPanel> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (total > 0)
-          GlassPopupMenu<_RankFilter>(
-            tooltip: "筛选榜单",
-            selectedValue: _filter,
-            onSelected: (value) => setState(() => _selectedFilter = value),
-            items: [
-              for (final option in _RankFilter.values)
-                if (option != _RankFilter.high || _showHighFilter)
-                  GlassPopupMenuItem(option, option.label),
-            ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Row(
-                children: [
-                  Text(_filter.label,
-                      style: Theme.of(context).textTheme.labelMedium),
-                  const Icon(Remix.arrow_down_s_line, size: 16),
-                ],
-              ),
-            ),
-          ),
         IconButton(
           tooltip: updatedAt == null || _isHuya
               ? "刷新榜单"
@@ -608,51 +544,6 @@ class _RankPanelState extends State<_RankPanel> {
         final color = Theme.of(context).colorScheme.primaryContainer;
         return [color, color.withAlpha(200)];
     }
-  }
-
-  List<LiveContributionRankItem> _highScores(
-    List<LiveContributionRankItem> items,
-  ) {
-    final parsedScores = items
-        .map((item) => _parseScoreValue(item.scoreText))
-        .whereType<double>()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
-    if (parsedScores.isEmpty) {
-      return items.take(10).toList();
-    }
-    final index = ((parsedScores.length * 0.3).ceil() - 1)
-        .clamp(0, parsedScores.length - 1);
-    final threshold = parsedScores[index];
-    return items.where((item) {
-      final score = _parseScoreValue(item.scoreText);
-      return score != null && score >= threshold;
-    }).toList();
-  }
-
-  double? _parseScoreValue(String text) {
-    final raw = text.trim().toLowerCase().replaceAll(",", "");
-    if (raw.isEmpty) {
-      return null;
-    }
-    final match = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(raw);
-    if (match == null) {
-      return null;
-    }
-    final value = double.tryParse(match.group(1) ?? "");
-    if (value == null) {
-      return null;
-    }
-    if (raw.contains("亿")) {
-      return value * 100000000;
-    }
-    if (raw.contains("万") || raw.contains("w")) {
-      return value * 10000;
-    }
-    if (raw.contains("k")) {
-      return value * 1000;
-    }
-    return value;
   }
 
   String get _panelTitle => _isHuya

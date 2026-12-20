@@ -71,35 +71,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Huya keeps the interaction filter and a plain VIP list',
+  testWidgets('Huya shows the full interaction ranking and a plain VIP list',
       (tester) async {
     final controller = _RankController(Constant.kHuya);
     await show(tester, controller);
     expect(find.text('近 7 天互动值 · 12 人'), findsOneWidget);
-    await tester.tap(find.text('全部'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('高互动'));
-    await tester.pumpAndSettle();
-    expect(find.text('用户4'), findsOneWidget);
-    expect(find.text('用户5'), findsNothing);
+    expect(find.byTooltip('筛选榜单'), findsNothing);
+    expect(find.text('高互动'), findsNothing);
     await tester.tap(find.text('贵宾'));
     await tester.pumpAndSettle();
     expect(controller.huyaRankType.value, HuyaRankType.vip);
     expect(find.text('贵宾名单 · 12 人'), findsOneWidget);
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.byTooltip('筛选榜单'), findsNothing);
     expect(find.text('#1'), findsNothing);
     expect(find.text('1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-      'Bilibili shows the compact podium and filters by badge and score',
+  testWidgets('Bilibili keeps original ranks when filtering by badge',
       (tester) async {
     final controller = _RankController(Constant.kBiliBili);
     await show(tester, controller);
     expect(find.byType(LiveRoomTabBar), findsOneWidget);
     expect(find.byType(ChoiceChip), findsNothing);
     expect(find.text('贡献值 · 12 人'), findsOneWidget);
+    expect(find.byTooltip('筛选榜单'), findsNothing);
+    expect(find.text('高贡献'), findsNothing);
     expect(tester.getTopLeft(find.text('#1')).dx,
         greaterThan(tester.getTopLeft(find.text('#2')).dx));
     expect(tester.getTopLeft(find.text('#1')).dx,
@@ -111,30 +108,34 @@ void main() {
     expect(find.text('用户2'), findsOneWidget);
     expect(find.text('#2'), findsOneWidget);
     expect(find.text('4'), findsOneWidget);
-    await tester.drag(find.byType(ListView), const Offset(-220, 0));
-    await tester.pumpAndSettle();
-    expect(find.text('贡献值 · 4 人'), findsOneWidget);
-    expect(find.text('用户4'), findsOneWidget);
-    expect(find.text('用户5'), findsNothing);
     expect(controller.refreshes, 0);
     await tester.tap(find.byTooltip('刷新榜单'));
     await tester.pumpAndSettle();
     expect(controller.refreshes, 1);
+    controller.rxRoomId.value = 'next';
+    await tester.pumpAndSettle();
+    expect(find.text('贡献值 · 12 人'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Douyin falls back when refresh removes scores and badges',
+  testWidgets('Douyin hides the badge filter when it cannot narrow the list',
       (tester) async {
     final controller = _RankController(Constant.kDouyin);
     await show(tester, controller);
-    await tester.tap(find.text('高贡献'));
-    await tester.pumpAndSettle();
+    expect(find.text('高贡献'), findsNothing);
     controller.contributionRanks.assignAll(_items(scores: false));
     await tester.pumpAndSettle();
     expect(find.text('高贡献'), findsNothing);
     expect(find.text('粉丝牌'), findsOneWidget);
     expect(find.text('暂未提供贡献值 · 12 人'), findsOneWidget);
     expect(find.byIcon(Icons.emoji_events), findsOneWidget);
+    await tester.tap(find.text('粉丝牌'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂未提供贡献值 · 2 人'), findsOneWidget);
+    controller.contributionRanks.assignAll(_items(allBadges: true));
+    await tester.pumpAndSettle();
+    expect(find.byType(LiveRoomTabBar), findsNothing);
+    expect(find.text('贡献值 · 12 人'), findsOneWidget);
     controller.contributionRanks
         .assignAll(_items(scores: false, badges: false));
     await tester.pumpAndSettle();
@@ -143,34 +144,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Douyu uses intimacy, supports top ten and resets on room change',
+  testWidgets('Douyu shows one complete intimacy list without rank filters',
       (tester) async {
     final controller = _RankController(Constant.kDouyu);
     await show(tester, controller);
-    expect(find.text('亲密'), findsOneWidget);
-    expect(find.text('粉丝牌'), findsNothing);
+    expect(find.byType(LiveRoomTabBar), findsNothing);
+    expect(find.byTooltip('筛选榜单'), findsNothing);
+    expect(find.text('高亲密'), findsNothing);
     expect(find.text('亲密度 · 12 人'), findsOneWidget);
-    await tester.tap(find.text('全部'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('前十'));
-    await tester.pumpAndSettle();
     await tester.fling(find.byType(ListView), const Offset(0, -800), 1200);
     await tester.pumpAndSettle();
-    expect(find.text('用户10'), findsOneWidget);
-    expect(find.text('用户11'), findsNothing);
-    await tester.tap(find.text('高亲密'));
-    await tester.pumpAndSettle();
-    expect(find.text('全部'), findsOneWidget);
-    expect(find.text('亲密度 · 4 人'), findsOneWidget);
-    controller.rxRoomId.value = 'next';
-    await tester.pumpAndSettle();
-    expect(find.text('亲密度 · 12 人'), findsOneWidget);
+    expect(find.text('用户12'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
 
 List<LiveContributionRankItem> _items(
-        {bool scores = true, bool badges = true}) =>
+        {bool scores = true, bool badges = true, bool allBadges = false}) =>
     [
       for (var i = 1; i <= 12; i++)
         LiveContributionRankItem(
@@ -178,7 +168,7 @@ List<LiveContributionRankItem> _items(
           userName: '用户$i',
           avatar: '',
           scoreText: scores ? '${100000 - i}' : '',
-          fansLevel: badges && i == 4 ? 30 : null,
+          fansLevel: allBadges || (badges && i == 4) ? 30 : null,
           fansName: badges && (i == 2 || i == 4) ? '很长很长的粉丝团名称' : null,
         ),
     ];
