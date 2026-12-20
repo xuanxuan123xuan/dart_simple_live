@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/generated/app_update_channel.g.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -65,7 +66,8 @@ class HelpPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Remix.file_list_3_line),
                   title: const Text("当前运行日志"),
-                  subtitle: const Text("查看、分享或清空本次运行产生的调试信息"),
+                  subtitle: const Text(
+                      "查看本次运行最近 ${Log.maxDebugLogs} 条日志，清空此列表不会删除文件"),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Get.toNamed(RoutePath.kDebugLog),
                 ),
@@ -73,7 +75,7 @@ class HelpPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Remix.tools_line),
                   title: const Text("日志记录与导出"),
-                  subtitle: const Text("开启持久日志，查看、分享或清空日志文件"),
+                  subtitle: const Text("开启日志记录，分享、保存或清空日志文件"),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Get.toNamed(RoutePath.kSupportTools),
                 ),
@@ -81,7 +83,7 @@ class HelpPage extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Remix.restart_line),
                   title: const Text("重置配置"),
-                  subtitle: const Text("将应用配置恢复为默认值"),
+                  subtitle: const Text("恢复应用默认设置，会清除本机登录信息和当前弹幕屏蔽列表"),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Get.toNamed(RoutePath.kSupportTools),
                 ),

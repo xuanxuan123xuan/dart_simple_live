@@ -29,7 +29,7 @@ class SupportToolsPage extends GetView<SupportToolsController> {
               () => SettingsSwitch(
                 value: AppSettingsController.instance.logEnable.value,
                 title: "开启日志记录",
-                subtitle: "复现问题前开启，完成后可将日志文件提供给开发者",
+                subtitle: "开启后复现问题，可在“当前运行日志”查看新记录，也可在下方导出文件",
                 onChanged: controller.setLogEnable,
               ),
             ),
@@ -72,7 +72,7 @@ class SupportToolsPage extends GetView<SupportToolsController> {
             child: ListTile(
               leading: const Icon(Icons.restart_alt),
               title: const Text("重置配置"),
-              subtitle: const Text("恢复默认设置和弹幕屏蔽配置，不删除账号、关注和观看记录"),
+              subtitle: const Text("清除本机登录信息和当前弹幕屏蔽列表，保留关注、观看记录和日志文件"),
               trailing: const Icon(Icons.chevron_right),
               onTap: controller.resetDefaultConfig,
             ),

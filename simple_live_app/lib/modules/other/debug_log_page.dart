@@ -6,71 +6,84 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/routes/route_path.dart';
 
 class DebugLogPage extends StatelessWidget {
-  const DebugLogPage({Key? key}) : super(key: key);
+  const DebugLogPage({super.key});
+
+  Future<void> _share(BuildContext context) async {
+    final msg = Log.debugLogs
+        .map((x) => "${x.datetime}\r\n${x.content}")
+        .join('\r\n\r\n');
+    // 接收方无法直接访问应用沙盒中的日志文件。
+    final dir = await getTemporaryDirectory();
+    final logFile =
+        File('${dir.path}/${DateTime.now().millisecondsSinceEpoch}.log');
+    await logFile.writeAsString(msg);
+
+    // iPad 分享面板需要按钮的锚点矩形。
+    if (!context.mounted) return;
+    final box = context.findRenderObject() as RenderBox?;
+    await Share.shareXFiles(
+      [XFile(logFile.path)],
+      sharePositionOrigin:
+          box == null ? null : box.localToGlobal(Offset.zero) & box.size,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text("Log"),
+        title: const Text("当前运行日志"),
         actions: [
           Builder(
-            builder: (buttonContext) {
-              return IconButton(
-                onPressed: () async {
-                  var msg = Log.debugLogs
-                      .map((x) => "${x.datetime}\r\n${x.content}")
-                      .join('\r\n\r\n');
-                  // 用临时目录：Documents/Application Support 是 app 沙盒，
-                  // 接收方 app 无权限读取，分享出去是 0 字节。
-                  var dir = await getTemporaryDirectory();
-                  var logFile = File(
-                      '${dir.path}/${DateTime.now().millisecondsSinceEpoch}.log');
-                  await logFile.writeAsString(msg);
-
-                  // iPad 上 UIActivityViewController 需要 popover 锚点矩形，
-                  // 否则分享面板定位失败/内容异常。
-                  if (!buttonContext.mounted) return;
-                  final box = buttonContext.findRenderObject() as RenderBox?;
-                  Share.shareXFiles(
-                    [XFile(logFile.path)],
-                    sharePositionOrigin: box == null
-                        ? null
-                        : box.localToGlobal(Offset.zero) & box.size,
-                  );
-                },
-                icon: const Icon(Icons.save),
-              );
-            },
+            builder: (buttonContext) => Obx(() => IconButton(
+                  tooltip: "分享当前运行日志",
+                  onPressed: Log.debugLogs.isEmpty
+                      ? null
+                      : () => _share(buttonContext),
+                  icon: const Icon(Icons.share_outlined),
+                )),
           ),
-          IconButton(
-            onPressed: () {
-              Log.debugLogs.clear();
-            },
-            icon: const Icon(Icons.clear_all),
-          ),
+          Obx(() => IconButton(
+                tooltip: "清空当前列表",
+                onPressed: Log.debugLogs.isEmpty ? null : Log.debugLogs.clear,
+                icon: const Icon(Icons.clear_all),
+              )),
         ],
       ),
-      body: Obx(
-        () => ListView.separated(
-          itemCount: Log.debugLogs.length,
+      body: Obx(() {
+        final logs = Log.debugLogs.toList(growable: false);
+        if (logs.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(Log.captureEnabled ? "暂无运行日志，复现问题后再来查看" : "尚未开启日志记录"),
+                if (!Log.captureEnabled)
+                  TextButton(
+                    onPressed: () => Get.toNamed(RoutePath.kSupportTools),
+                    child: const Text("前往日志记录与导出"),
+                  ),
+              ],
+            ),
+          );
+        }
+        return ListView.separated(
+          itemCount: logs.length,
           separatorBuilder: (_, i) => const Divider(),
           padding: AppStyle.edgeInsetsA12,
           itemBuilder: (_, i) {
-            var item = Log.debugLogs[i];
+            final item = logs[i];
             return SelectableText(
-              "${item.datetime.toString()}\r\n${item.content}",
-              style: TextStyle(
-                color: item.color,
-                fontSize: 12,
-              ),
+              "${item.datetime}\r\n${item.content}",
+              style: TextStyle(color: item.color, fontSize: 12),
             );
           },
-        ),
-      ),
+        );
+      }),
     );
   }
 }

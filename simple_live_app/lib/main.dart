@@ -644,8 +644,6 @@ Future initServices() async {
 
 void initCoreLog() {
   //日志信息
-  CoreLog.enableLog =
-      !kReleaseMode || AppSettingsController.instance.logEnable.value;
   CoreLog.requestLogType = RequestLogType.short;
   CoreLog.onPrintLog = (level, msg) {
     switch (level) {
@@ -745,7 +743,6 @@ class MyApp extends StatelessWidget {
         ],
         supportedLocales: const [Locale("zh", "CN")],
         logWriterCallback: (text, {bool? isError}) {
-          Log.addDebugLog(text, (isError ?? false) ? Colors.red : Colors.grey);
           Log.writeLog(text, (isError ?? false) ? Level.error : Level.info);
         },
         // 升级后Android页面过渡动画似乎有BUG

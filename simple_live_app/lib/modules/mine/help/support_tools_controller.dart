@@ -26,13 +26,9 @@ class SupportToolsController extends BaseController {
   }
 
   void setLogEnable(bool enabled) {
+    AppSettingsController.instance.setLogEnable(enabled);
     if (enabled) {
-      Log.initWriter();
-      AppSettingsController.instance.setLogEnable(true);
       unawaited(_loadFilesAfterWriterReady());
-    } else {
-      AppSettingsController.instance.setLogEnable(false);
-      unawaited(Log.disposeWriter().catchError((Object _) {}));
     }
   }
 
@@ -109,7 +105,8 @@ class SupportToolsController extends BaseController {
 
   Future<void> resetDefaultConfig() async {
     final confirmed = await Utils.showAlertDialog(
-      "将清空应用设置和弹幕屏蔽配置，账号、关注和观看记录不会删除。",
+      "将恢复应用默认设置，清空当前弹幕屏蔽列表、用户备注、平台登录信息和 WebDAV 配置。"
+      "重启后可能需要重新登录。\n\n关注列表、观看记录、屏蔽预设和日志文件会保留。确定重置吗？",
       title: "重置配置",
       confirm: "重置",
     );

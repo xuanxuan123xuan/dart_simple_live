@@ -9,12 +9,21 @@ import 'package:intl/intl.dart';
 import 'package:logger/logger.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_core/simple_live_core.dart' show CoreLog;
 
 class Log {
   static LogFileWriter? logFileWriter;
   static Future<void>? _closingWriter;
-  static void initWriter() {
-    logFileWriter ??= LogFileWriter();
+  static const maxDebugLogs = 500;
+  static bool get captureEnabled => !kReleaseMode || logFileWriter != null;
+
+  static void setRecording(bool enabled) {
+    if (enabled) {
+      logFileWriter ??= LogFileWriter();
+    } else {
+      unawaited(disposeWriter().catchError((Object _) {}));
+    }
+    CoreLog.enableLog = captureEnabled;
   }
 
   static Future<void> disposeWriter() async {
@@ -47,20 +56,27 @@ class Log {
   }
 
   static void writeLog(content, [Level level = Level.info]) {
+    addDebugLog(
+        content.toString(), level == Level.error ? Colors.red : Colors.grey);
+    _writeFile(content, level);
+  }
+
+  static void _writeFile(Object? content, Level level) {
     logFileWriter
         ?.write("[${level.name.toUpperCase()}] $_currentTime：$content");
   }
 
-  static RxList<DebugLogModel> debugLogs = <DebugLogModel>[].obs;
+  static final debugLogs = <DebugLogModel>[].obs;
 
   static void addDebugLog(String content, Color? color) {
-    if (kReleaseMode) {
+    if (!captureEnabled) {
       return;
     }
     if (content.contains("请求响应")) {
       content = content.split("\n").join('\n💡 ');
     }
     try {
+      if (debugLogs.length >= maxDebugLogs) debugLogs.removeLast();
       debugLogs.insert(0, DebugLogModel(DateTime.now(), content, color: color));
     } catch (e) {
       if (kDebugMode) {
@@ -84,7 +100,7 @@ class Log {
     addDebugLog(message, Colors.orange);
     logger.d("${DateTime.now().toString()}\n$message");
     if (writeFile) {
-      writeLog(message, Level.debug);
+      _writeFile(message, Level.debug);
     }
   }
 
@@ -92,7 +108,7 @@ class Log {
     addDebugLog(message, Colors.blue);
     logger.i("${DateTime.now().toString()}\n$message");
     if (writeFile) {
-      writeLog(message, Level.info);
+      _writeFile(message, Level.info);
     }
   }
 
@@ -101,7 +117,7 @@ class Log {
     addDebugLog('$message\r\n\r\n$stackTrace', Colors.red);
     logger.e("${DateTime.now().toString()}\n$message", stackTrace: stackTrace);
     if (writeFile) {
-      writeLog("$message\n$stackTrace", Level.error);
+      _writeFile("$message\n$stackTrace", Level.error);
     }
   }
 
@@ -109,14 +125,14 @@ class Log {
     addDebugLog(message, Colors.pink);
     logger.w("${DateTime.now().toString()}\n$message");
     if (writeFile) {
-      writeLog(message, Level.warning);
+      _writeFile(message, Level.warning);
     }
   }
 
   static void logPrint(dynamic obj, [bool writeFile = true]) {
     addDebugLog(obj.toString(), Colors.red);
     if (writeFile) {
-      writeLog(obj, Level.info);
+      _writeFile(obj, Level.info);
     }
     //logger.e(obj.toString(), obj, obj?.stackTrace);
     if (kDebugMode) {
