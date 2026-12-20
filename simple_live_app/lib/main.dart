@@ -54,6 +54,7 @@ import 'package:simple_live_app/widgets/guide_overlay.dart';
 import 'package:simple_live_app/widgets/mobile_page_insets.dart';
 import 'package:simple_live_app/widgets/glass/glass_route_background.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
+import 'package:simple_live_app/widgets/status/ios_toast.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -754,6 +755,7 @@ class MyApp extends StatelessWidget {
           _RouteDiagObserver(),
         ],
         builder: FlutterSmartDialog.init(
+          toastBuilder: Platform.isIOS ? IosToast.new : null,
           loadingBuilder: ((msg) => const AppLoaddingWidget()),
           //字体大小不跟随系统变化
           builder: (context, child) {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -12,6 +13,10 @@ import 'indexed_controller.dart';
 
 /// Null insets keep the original Flutter bar, including during the handshake.
 class IosNativeTabs extends StatefulWidget {
+  // SmartDialog's overlay is outside the indexed page's MediaQuery.
+  static final _visibleInsets = ValueNotifier<EdgeInsets?>(null);
+  static ValueListenable<EdgeInsets?> get visibleInsets => _visibleInsets;
+
   const IosNativeTabs({
     super.key,
     required this.enabled,
@@ -140,6 +145,8 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
       badge: AppUpdateService.instance.updateAvailable.value,
       request: _request,
     );
+    // Layout can change without changing the selection or visibility.
+    IosNativeTabs._visibleInsets.value = state.visible ? _insets : null;
     if (_last == state) return;
     _last = state;
     final ok = await _send('applyState', {
@@ -212,6 +219,10 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
     final session = _session;
     if (session != null && _owner == session) {
       _owner = null;
+      // A settings change can stop the session during widget build.
+      scheduleMicrotask(() {
+        if (_owner == null) IosNativeTabs._visibleInsets.value = null;
+      });
       _channel.setMethodCallHandler(null);
       unawaited(_send('dispose', {'session': session}));
     }

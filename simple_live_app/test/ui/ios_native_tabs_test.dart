@@ -15,6 +15,7 @@ import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
+import 'package:simple_live_app/widgets/status/ios_toast.dart';
 
 class _Settings extends AppSettingsController {
   @override
@@ -65,7 +66,7 @@ void main() {
     });
     await tester.pumpWidget(GetMaterialApp(
       navigatorObservers: [menu, FlutterSmartDialog.observer],
-      builder: FlutterSmartDialog.init(),
+      builder: FlutterSmartDialog.init(toastBuilder: IosToast.new),
       home: const IndexedPage(glassEnabled: false),
     ));
     await tester.pumpAndSettle();
@@ -203,6 +204,52 @@ void main() {
     expect(bar, findsOneWidget);
     expect(tester.element(stack), same(original));
     expect(find.text('page-1'), findsOneWidget);
+  });
+
+  testWidgets('a visible toast follows native bottom tabs and route changes',
+      (tester) async {
+    await mount(tester);
+    SmartDialog.showToast('请求失败', displayTime: const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    final screenBottom = tester.getBottomLeft(find.byType(IndexedStack)).dy;
+    double bottomGap() {
+      final capsule = find.descendant(
+        of: find.byType(IosToast),
+        matching: find.byType(DecoratedBox),
+      );
+      return screenBottom - tester.getBottomLeft(capsule).dy;
+    }
+
+    expect(bottomGap(), 50); // Side bar only.
+    await send(tester, 'layoutChanged', {
+      'insets': [0, 0, 20]
+    });
+    expect(bottomGap(), 96); // Floating bar with only the safe area reported.
+    await send(tester, 'layoutChanged', {
+      'insets': [0, 0, 83]
+    });
+    expect(bottomGap(), greaterThanOrEqualTo(83 + 12));
+    expect(getState()['visible'], isTrue);
+    await send(tester, 'layoutChanged', {
+      'insets': [0, 0, 110]
+    });
+    expect(bottomGap(), 122);
+
+    final navigator = Get.key.currentState!;
+    navigator.push(CupertinoPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('detail'))));
+    await tester.pumpAndSettle();
+    expect(getState()['visible'], isFalse);
+    expect(bottomGap(), 50);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(bottomGap(), 122);
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(bottomGap(), 50);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.text('请求失败'), findsNothing);
   });
 
   testWidgets(
