@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 class IndexedSettingsPage extends GetView<IndexedSettingsController> {
   const IndexedSettingsPage({Key? key}) : super(key: key);
@@ -22,13 +23,14 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
         children: [
           if (GetPlatform.isIOS) ...[
             SettingsCard(
-              child: Obx(() => SwitchListTile.adaptive(
-                    title: const Text("iOS 原生标签栏（实验性）"),
-                    subtitle: const Text(
-                        "适用于 iOS 26 及以上的 iPhone。关闭或不可用时使用 Flutter 导航。"),
-                    value: AppSettingsController.instance.iosNativeTabs.value,
-                    onChanged: AppSettingsController.instance.setIosNativeTabs,
-                  )),
+              child: Obx(
+                () => SettingsSwitch(
+                  title: "iOS 原生标签栏（实验性）",
+                  subtitle: "适用于 iOS 26 及以上的 iPhone 和 iPad。不可用时使用 Flutter 导航。",
+                  value: AppSettingsController.instance.iosNativeTabs.value,
+                  onChanged: AppSettingsController.instance.setIosNativeTabs,
+                ),
+              ),
             ),
             const SizedBox(height: 16),
           ],

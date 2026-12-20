@@ -48,7 +48,9 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       switch call.method {
       case "configure":
         self.remove()
-        guard #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone,
+        guard #available(iOS 26.0, *),
+              (UIDevice.current.userInterfaceIdiom == .phone ||
+               UIDevice.current.userInterfaceIdiom == .pad),
               let items = args["items"] as? [[String: String]],
               let selected = args["selected"] as? String,
               self.install(token, items, selected) else {
