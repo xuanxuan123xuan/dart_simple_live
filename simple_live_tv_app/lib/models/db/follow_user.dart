@@ -15,6 +15,7 @@ class FollowUser {
     required this.face,
     required this.addTime,
     this.isSpecialFollow = false,
+    this.specialFollowOrder = 0,
     this.roomTitle = "",
     this.roomCover = "",
     this.previewUpdatedAt,
@@ -41,6 +42,10 @@ class FollowUser {
 
   @HiveField(6)
   bool isSpecialFollow;
+
+  /// 特别关注置顶序列中的顺序，数值越小越靠前。
+  @HiveField(10)
+  int specialFollowOrder;
 
   @HiveField(7)
   String roomTitle;
@@ -74,6 +79,8 @@ class FollowUser {
           DateTime.now(),
       isSpecialFollow:
           json["isSpecialFollow"] == true || json["isSpecialFollow"] == 1,
+      specialFollowOrder:
+          int.tryParse(json["specialFollowOrder"]?.toString() ?? "") ?? 0,
       roomTitle: json["roomTitle"]?.toString() ?? "",
       roomCover: json["roomCover"]?.toString() ?? "",
       previewUpdatedAt:
@@ -89,6 +96,7 @@ class FollowUser {
         'face': face,
         'addTime': addTime.toString(),
         'isSpecialFollow': isSpecialFollow,
+        'specialFollowOrder': specialFollowOrder,
         'roomTitle': roomTitle,
         'roomCover': roomCover,
         'previewUpdatedAt': previewUpdatedAt?.toIso8601String() ?? "",

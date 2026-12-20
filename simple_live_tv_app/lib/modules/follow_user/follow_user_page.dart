@@ -574,6 +574,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
 
   Future<void> _showCardActions(FollowUser item, int originalIndex) async {
     final specialFocusNode = AppFocusNode();
+    final moveUpFocusNode = AppFocusNode();
+    final moveDownFocusNode = AppFocusNode();
     final removeFocusNode = AppFocusNode();
     try {
       await Utils.showSystemRightDialog(
@@ -601,6 +603,38 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   });
                 },
               ),
+              if (item.isSpecialFollow) ...[
+                AppStyle.vGap16,
+                HighlightButton(
+                  focusNode: moveUpFocusNode,
+                  iconData: Icons.keyboard_arrow_up,
+                  text: "置顶顺序上移",
+                  onTap: () async {
+                    await FollowUserService.instance.moveSpecialFollow(item, -1);
+                    Get.back();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final index = FollowUserService.instance.list
+                          .indexWhere((candidate) => candidate.id == item.id);
+                      _focusItemAt(index < 0 ? originalIndex : index);
+                    });
+                  },
+                ),
+                AppStyle.vGap16,
+                HighlightButton(
+                  focusNode: moveDownFocusNode,
+                  iconData: Icons.keyboard_arrow_down,
+                  text: "置顶顺序下移",
+                  onTap: () async {
+                    await FollowUserService.instance.moveSpecialFollow(item, 1);
+                    Get.back();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      final index = FollowUserService.instance.list
+                          .indexWhere((candidate) => candidate.id == item.id);
+                      _focusItemAt(index < 0 ? originalIndex : index);
+                    });
+                  },
+                ),
+              ],
               AppStyle.vGap16,
               HighlightButton(
                 focusNode: removeFocusNode,
@@ -617,6 +651,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
       );
     } finally {
       specialFocusNode.dispose();
+      moveUpFocusNode.dispose();
+      moveDownFocusNode.dispose();
       removeFocusNode.dispose();
     }
   }

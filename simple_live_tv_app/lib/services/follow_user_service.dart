@@ -681,8 +681,17 @@ class FollowUserService extends BasePageController<FollowUser> {
   }
 
   int compareFollowUsers(FollowUser a, FollowUser b) {
-    if (a.isSpecialFollow != b.isSpecialFollow) {
-      return a.isSpecialFollow ? -1 : 1;
+    final aPinned = a.isSpecialFollow && a.liveStatus.value == 2;
+    final bPinned = b.isSpecialFollow && b.liveStatus.value == 2;
+    if (aPinned != bPinned) {
+      return aPinned ? -1 : 1;
+    }
+    if (aPinned && bPinned) {
+      final specialOrder =
+          a.specialFollowOrder.compareTo(b.specialFollowOrder);
+      if (specialOrder != 0) {
+        return specialOrder;
+      }
     }
     final aLiving = a.liveStatus.value == 2;
     final bLiving = b.liveStatus.value == 2;
@@ -1662,11 +1671,48 @@ class FollowUserService extends BasePageController<FollowUser> {
 
   Future<void> toggleSpecialFollow(FollowUser item) async {
     item.isSpecialFollow = !item.isSpecialFollow;
+    if (item.isSpecialFollow) {
+      final specialItems = allList.where((x) => x.isSpecialFollow);
+      item.specialFollowOrder = specialItems.fold<int>(
+            -1,
+            (maxOrder, specialItem) =>
+                specialItem.specialFollowOrder > maxOrder
+                    ? specialItem.specialFollowOrder
+                    : maxOrder,
+          ) +
+          1;
+    } else {
+      item.specialFollowOrder = 0;
+    }
     await DBService.instance.addFollow(item);
     sortList();
     SmartDialog.showToast(
       item.isSpecialFollow ? "已设为特别关注" : "已取消特别关注",
     );
+  }
+
+  Future<void> moveSpecialFollow(FollowUser item, int offset) async {
+    if (!item.isSpecialFollow || offset == 0) return;
+
+    final specialItems = allList.where((x) => x.isSpecialFollow).toList()
+      ..sort((a, b) {
+        final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
+        if (order != 0) return order;
+        return b.addTime.compareTo(a.addTime);
+      });
+    final currentIndex = specialItems.indexWhere((x) => x.id == item.id);
+    if (currentIndex < 0) return;
+    final targetIndex =
+        (currentIndex + offset).clamp(0, specialItems.length - 1).toInt();
+    if (targetIndex == currentIndex) return;
+
+    final moved = specialItems.removeAt(currentIndex);
+    specialItems.insert(targetIndex, moved);
+    for (var i = 0; i < specialItems.length; i++) {
+      specialItems[i].specialFollowOrder = i;
+    }
+    await DBService.instance.addFollows(specialItems);
+    sortList();
   }
 
   @override
