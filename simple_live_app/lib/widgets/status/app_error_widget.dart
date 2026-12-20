@@ -3,6 +3,8 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:lottie/lottie.dart';
 
 class AppErrorWidget extends StatelessWidget {
+  static const double _animationWidth = 260;
+
   final Function()? onRefresh;
   final String? actionLabel;
   final Function()? onAction;
@@ -29,7 +31,10 @@ class AppErrorWidget extends StatelessWidget {
             children: [
               LottieBuilder.asset(
                 'assets/lotties/error.json',
-                width: 260,
+                // Keep the asset's 1080 × 900 ratio during sliver intrinsic
+                // measurement, which can supply the full viewport width.
+                width: _animationWidth,
+                height: _animationWidth * 900 / 1080,
                 repeat: false,
               ),
               Text(

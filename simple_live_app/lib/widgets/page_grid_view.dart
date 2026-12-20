@@ -25,6 +25,7 @@ class PageGridView extends StatelessWidget {
   final double? mainAxisExtent;
   final bool useFixedGrid;
   final Widget? emptyWidget;
+  final EdgeInsets errorPadding;
   final String? errorActionLabel;
   final VoidCallback? onErrorAction;
   final int refreshHeaderIndex;
@@ -46,6 +47,7 @@ class PageGridView extends StatelessWidget {
     this.mainAxisExtent,
     this.useFixedGrid = false,
     this.emptyWidget,
+    this.errorPadding = EdgeInsets.zero,
     this.errorActionLabel,
     this.onErrorAction,
     this.refreshHeaderIndex = 0,
@@ -131,11 +133,14 @@ class PageGridView extends StatelessWidget {
       slivers.add(
         SliverFillRemaining(
           hasScrollBody: false,
-          child: AppErrorWidget(
-            errorMsg: pageController.errorMsg.value,
-            onRefresh: pageController.refreshData,
-            actionLabel: errorActionLabel,
-            onAction: onErrorAction,
+          child: Padding(
+            padding: errorPadding,
+            child: AppErrorWidget(
+              errorMsg: pageController.errorMsg.value,
+              onRefresh: pageController.refreshData,
+              actionLabel: errorActionLabel,
+              onAction: onErrorAction,
+            ),
           ),
         ),
       );

@@ -47,6 +47,8 @@ class HomeListView extends StatelessWidget {
         headerSlivers: [
           SliverToBoxAdapter(child: SizedBox(height: topClearance)),
         ],
+        // Balance the header so the error is centered in the full viewport.
+        errorPadding: EdgeInsets.only(bottom: topClearance),
         refreshHeaderIndex: 1,
         firstRefresh: true,
         errorActionLabel:
