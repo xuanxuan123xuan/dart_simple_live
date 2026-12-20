@@ -8,7 +8,8 @@ void main() {
     final setup = source.substring(source.indexOf('let tabs = RootTabs()'),
         source.indexOf('tabs.viewControllers ='));
     expect(setup, contains('if UIDevice.current.userInterfaceIdiom == .pad'));
-    expect(setup, contains('tabs.traitOverrides.horizontalSizeClass = .compact'));
+    expect(
+        setup, contains('tabs.traitOverrides.horizontalSizeClass = .compact'));
     expect(source, isNot(contains('host.traitOverrides')));
   });
 

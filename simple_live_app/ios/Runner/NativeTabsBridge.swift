@@ -42,6 +42,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       name: "simple_live/ios_tabs", binaryMessenger: registrar.messenger()
     )
     super.init()
+    registrar.register(NativeSiteTabsFactory(registrar: registrar), withId: "simple_live/ios_site_tabs")
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, let args = call.arguments as? [String: Any],
             let token = args["session"] as? String else { result(false); return }
