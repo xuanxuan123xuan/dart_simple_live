@@ -5,10 +5,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos;
 
 /// Lazily mounted browser used for signing and JSON only. It has no gesture
 /// surface and never replaces the native live video player.
@@ -144,7 +142,6 @@ class _SessionViewState extends State<_SessionView> {
     super.dispose();
   }
 
-  ohos.WebViewController? _ohosController;
   static const _blockMedia = """
     HTMLMediaElement.prototype.play = function() { return Promise.resolve(); };
     document.querySelectorAll('video,audio').forEach(element => {
@@ -164,52 +161,17 @@ class _SessionViewState extends State<_SessionView> {
       final cookie =
           (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
               .cookie;
-      if (Utils.isOhos) {
-        final manager = ohos.WebViewCookieManager();
-        for (final part in cookie.split(';')) {
-          final separator = part.indexOf('=');
-          if (separator <= 0) continue;
-          await manager.setCookie(ohos.WebViewCookie(
-            name: part.substring(0, separator).trim(),
-            value: part.substring(separator + 1).trim(),
-            domain: '.xiaohongshu.com',
-            path: '/',
-          ));
-        }
-        if (!mounted) return;
-        final controller = ohos.WebViewController();
-        await controller.setJavaScriptMode(ohos.JavaScriptMode.unrestricted);
-        await controller.setUserAgent(XiaohongshuWebSessionService.userAgentFor(
-            profile: widget.profile || widget.discovery));
-        await controller.addJavaScriptChannel('XiaohongshuBridge',
-            onMessageReceived: (message) => _receive(message.message));
-        await controller.setNavigationDelegate(ohos.NavigationDelegate(
-          onNavigationRequest: (request) =>
-              XiaohongshuWebSessionService.isAllowedNavigation(request.url)
-                  ? ohos.NavigationDecision.navigate
-                  : ohos.NavigationDecision.prevent,
-          onPageFinished: (_) async {
-            await controller.runJavaScript(_blockMedia);
-            _loaded();
-          },
-        ));
-        if (!mounted) return;
-        _setEvaluate(controller.runJavaScript);
-        setState(() => _ohosController = controller);
-        await controller.loadRequest(Uri.parse(widget.url));
-      } else {
-        for (final part in cookie.split(';')) {
-          final separator = part.indexOf('=');
-          if (separator <= 0) continue;
-          await CookieManager.instance().setCookie(
-            url: WebUri(XiaohongshuSite.webBaseUrl),
-            name: part.substring(0, separator).trim(),
-            value: part.substring(separator + 1).trim(),
-            domain: '.xiaohongshu.com',
-            path: '/',
-            isSecure: true,
-          );
-        }
+      for (final part in cookie.split(';')) {
+        final separator = part.indexOf('=');
+        if (separator <= 0) continue;
+        await CookieManager.instance().setCookie(
+          url: WebUri(XiaohongshuSite.webBaseUrl),
+          name: part.substring(0, separator).trim(),
+          value: part.substring(separator + 1).trim(),
+          domain: '.xiaohongshu.com',
+          path: '/',
+          isSecure: true,
+        );
       }
     } catch (_) {
       // A missing platform plugin leaves pure Dart playback available.
@@ -220,11 +182,6 @@ class _SessionViewState extends State<_SessionView> {
 
   @override
   Widget build(BuildContext context) {
-    if (Utils.isOhos) {
-      return _ohosController == null
-          ? const SizedBox.shrink()
-          : ohos.WebViewWidget(controller: _ohosController!);
-    }
     return FutureBuilder<void>(
         future: _cookiesReady.future,
         builder: (context, snapshot) {

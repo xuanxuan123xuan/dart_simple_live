@@ -9,7 +9,7 @@ outlined `SimpleLive` wordmark.
 - `simplelive-master-1024.*`: full-bleed warm-background master for stores, previews,
   and source exports.
 - `simplelive-rounded-transparent-1024.*`: baked rounded-square master with transparent
-  outer corners for Windows, Linux, HarmonyOS, and other unmasked surfaces.
+  outer corners for Windows, Linux, and other unmasked surfaces.
 - `simplelive-android-foreground-1024.*`: transparent, safe-area-inset foreground for
   Android adaptive icons. Pair it with background color `#F8F5EF`.
 

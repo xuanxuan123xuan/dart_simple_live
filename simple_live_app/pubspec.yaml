@@ -51,38 +51,28 @@ dependencies:
 
   #系统交互
   package_info_plus: 8.3.1
-  device_info_plus: 9.1.2 # OpenHarmony-SIG adapter baseline
+  device_info_plus: 9.1.2
   url_launcher: 6.3.0 # Dart 3.4 compatible
-  url_launcher_ohos:
-    path: third_party/url_launcher_ohos
   share_plus: 7.2.2 # Dart 3.4 compatible
-  path_provider: any
+  path_provider: ^2.1.5
   cross_file: 0.3.4+2 # Dart 3.4 compatible
   permission_handler: 11.3.1 # Dart 3.4 compatible
   image_gallery_saver_plus: 5.1.1 # Flutter 3.44 compatible（3.0.5 的 v1 Registrar 已被 3.41 移除）
   screen_brightness:
     path: third_party/screen_brightness
-  screen_brightness_ohos:
-    path: third_party/screen_brightness_ohos
   # 2.4.4 的插件元数据会让 Flutter 3.44 在非移动平台生成无效注册，
   # Android 注册类也与包内实现不一致；固定到已通过全平台 Release 的版本。
   auto_orientation_v2: 2.3.8 #屏幕方向
-  wakelock_plus: 1.2.10 # Dart 3.4 compatible; OHOS calls are guarded. 1.3.0 改用
+  wakelock_plus: 1.2.10 # Dart 3.4 compatible. 1.3.0 改用
   # SPM 目录布局(ios/wakelock_plus/Sources/.../include)，1.2.10 是最后一个传统 ios/Classes 布局。
-  file_picker:
-    path: third_party/file_picker_ohos_compat
+  file_picker: 8.3.2
   window_manager: 0.4.3
   screen_retriever: ^0.2.0 #屏幕范围
   floating: ^6.0.0 #PIP画中画
   flutter_inappwebview: 6.0.0 # Dart 3.4 compatible
   desktop_webview_window:
     path: third_party/desktop_webview_window # XHS Windows/Linux private sessions
-  webview_flutter:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/webview_flutter/webview_flutter
-  connectivity_plus: 5.0.2 # OpenHarmony-SIG adapter baseline
+  connectivity_plus: 5.0.2
   qr_code_scanner_plus: ^2.0.14 #二维码扫描
   volume_controller: ^3.4.0 #音量控制
 
@@ -101,13 +91,6 @@ dependencies:
   ffmpeg_kit_flutter_new:
     path: third_party/ffmpeg_kit_flutter_new
   ffi: 2.1.3
-  video_player:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/video_player/video_player
-  video_player_ohos:
-    path: third_party/video_player_ohos
 
   flutter:
     sdk: flutter
@@ -134,9 +117,8 @@ dependency_overrides:
     path: third_party/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     path: third_party/media_kit_libs_windows_video
-  # core 声明 git 源 dart_quickjs（纯 Dart，可解析/测试）；
-  # app 侧统一覆盖为本地 compat（鸿蒙 OHOS 3.22 工具链不能消费
-  # git 源的 Dart 3.10 Native Assets），避免"同一包双源"冲突。
+  # core 声明 git 源 dart_quickjs（纯 Dart，可解析/测试），
+  # app 侧统一覆盖为本地 compat，避免同一包双源冲突。
   dart_quickjs:
     path: ../third_party/dart_quickjs_compat
   canvas_danmaku:
@@ -148,9 +130,6 @@ dependency_overrides:
   # android.window.BackEvent（API 33）Missing class，改 minifyEnabled false。
   flutter_inappwebview_android:
     path: third_party/flutter_inappwebview_android
-  # 本地 fork：删除 v1 插件 API（PluginRegistry.Registrar，Flutter 3.41 已移除）。
-  webview_flutter_android:
-    path: third_party/webview_flutter_android
   # 本地 fork：compileSdk 31 提升到 34（低于 33 时 R8 可能缺 API 33 类）。
   dynamic_color:
     path: third_party/dynamic_color
@@ -160,35 +139,6 @@ dependency_overrides:
   # 可升到最新，暂保持 3.4.1 / 2.1.2 避免多余改动。
   volume_controller: 3.4.1
   screen_brightness_ios: 2.1.2
-  path_provider:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/path_provider/path_provider
-  # CPF-Flutter 的 path_provider 内部 git 依赖 path_provider_ohos 指向
-  # gitcode openharmony-tpc（CI clone 网络不稳）——override 到 GitHub 镜像。
-  path_provider_ohos:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/path_provider/path_provider_ohos
-  video_player_ohos:
-    path: third_party/video_player_ohos
-  webview_flutter_ohos:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/webview_flutter/webview_flutter_ohos
-  webview_flutter_platform_interface:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/webview_flutter/webview_flutter_platform_interface
-  webview_flutter_wkwebview:
-    git:
-      url: https://github.com/xuanxuan123xuan/flutter_packages.git
-      ref: fd410050c6842717ee1b851ca7640c294de9568c
-      path: packages/webview_flutter/webview_flutter_wkwebview
 
 flutter_launcher_icons:
   android: true

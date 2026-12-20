@@ -107,9 +107,6 @@ Future<void> _toggleListeningPlayback(LiveRoomController controller) async {
 
 EdgeInsets _fullScreenControlPadding(BuildContext context) {
   final mediaQuery = MediaQuery.of(context);
-  if (Utils.isOhos) {
-    return mediaQuery.viewPadding;
-  }
   if (Platform.isIOS && mediaQuery.orientation == Orientation.landscape) {
     final padding = mediaQuery.viewPadding;
     // iOS 横屏时 viewPadding.top 通常为 0（状态栏在侧边），
@@ -163,7 +160,7 @@ Widget buildFullControls(
           alignLeft: true,
         ),
         buildGestureTip(controller),
-        if (!Utils.isOhos) _buildRecordingIndicator(controller),
+        _buildRecordingIndicator(controller),
       ],
     ),
   );
@@ -239,7 +236,7 @@ Widget buildControls(
           volumeButtonKey: volumeButtonKey,
         ),
         buildGestureTip(controller),
-        if (!Utils.isOhos) _buildRecordingIndicator(controller),
+        _buildRecordingIndicator(controller),
       ],
     ),
   );
@@ -542,7 +539,7 @@ Widget _buildFullTopBar(
                       icon: Remix.play_list_add_line,
                     ),
                   ],
-                  if (Platform.isAndroid || Utils.isOhos) ...[
+                  if (Platform.isAndroid) ...[
                     const SizedBox(width: 4),
                     _buildFullscreenGlassIconButton(
                       tooltip: "画中画",
@@ -811,7 +808,7 @@ Widget _buildNormalBottomBar(
                   style: const TextStyle(color: Colors.white, fontSize: 15),
                 ),
               ),
-            if (!Platform.isAndroid && !Platform.isIOS && !Utils.isOhos)
+            if (!Platform.isAndroid && !Platform.isIOS)
               IconButton(
                 onPressed: controller.enterSmallWindow,
                 icon: const Icon(
@@ -917,9 +914,7 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
     {VideoState? videoState}) {
   var padding = controller.fullScreenState.value
       ? _fullScreenControlPadding(context)
-      : Utils.isOhos
-          ? EdgeInsets.zero
-          : MediaQuery.of(context).padding;
+      : MediaQuery.of(context).padding;
   // 平板（短边 ≥ 600）横屏全屏时顶部有系统栏，弹幕整体往下移固定距离，
   // 避开状态栏、视觉上往屏幕中间靠。手机/竖屏不受影响。
   final tabletLandscapeFullscreen = controller.fullScreenState.value &&
@@ -961,7 +956,7 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
                   lineCount: settings.danmuLineCount.value,
                 );
                 final hideDanmu = resolvedLineCount <= 0;
-                if (!Utils.isOhos && videoState != null) {
+                if (videoState != null) {
                   controller.recording.videoRect = () {
                     if (!context.mounted || !videoState.mounted) return null;
                     final root = videoState.context.findRenderObject();
@@ -991,8 +986,7 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
                   };
                 }
                 return DanmakuScreen(
-                  captureController:
-                      Utils.isOhos ? null : controller.recording.capture,
+                  captureController: controller.recording.capture,
                   key: controller.globalDanmuKey,
                   createdController: controller.initDanmakuController,
                   option: DanmakuOption(
@@ -1167,11 +1161,10 @@ void showPlayerSettings(LiveRoomController controller) {
       () => ListView(
         padding: AppStyle.edgeInsetsV12,
         children: [
-          if (!Utils.isOhos)
-            RecordingMenuTile(
-              recording: controller.recording,
-              closeMenu: Utils.hideRightDialog,
-            ),
+          RecordingMenuTile(
+            recording: controller.recording,
+            closeMenu: Utils.hideRightDialog,
+          ),
           if (controller.supportsDouyinDualScreenLayout) ...[
             Padding(
               padding: AppStyle.edgeInsetsH16.copyWith(top: 8, bottom: 4),

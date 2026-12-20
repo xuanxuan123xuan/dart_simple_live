@@ -2,15 +2,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class KuaishouWebLoginController extends BaseController {
   static const _loginUrl = "https://live.kuaishou.com/";
@@ -27,19 +24,13 @@ class KuaishouWebLoginController extends BaseController {
       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
   InAppWebViewController? webViewController;
-  ohos_webview.WebViewController? ohosWebViewController;
   CookieManager? cookieManager;
   final progress = 0.0.obs;
   final checking = false.obs;
   final errorMessage = "".obs;
-  static const _ohosWebCookieChannel =
-      MethodChannel('simple_live/ohos_web_cookie');
   Timer? _sessionPollTimer;
   bool _loginPageReady = false;
   bool _autoChecking = false;
-  bool _ohosLoginRequestLoaded = false;
-  bool _freshOhosSessionPrepared = false;
-  bool _freshOhosStorageResetPending = false;
   bool _closing = false;
   final _freshSession = KuaishouFreshLoginSessionCoordinator();
 
@@ -72,15 +63,11 @@ class KuaishouWebLoginController extends BaseController {
   bool get requiresFreshSession =>
       requiresFreshKuaishouLoginSession(targetSlot);
 
-  bool get _usesManagedFreshSession =>
-      requiresFreshSession && !Utils.isOhos && !isChallengeFlow;
+  bool get _usesManagedFreshSession => requiresFreshSession && !isChallengeFlow;
 
   @override
   void onInit() {
     super.onInit();
-    if (Utils.isOhos) {
-      _initializeOhosWebView();
-    }
     _sessionPollTimer = Timer.periodic(
       const Duration(seconds: 2),
       (_) {
@@ -107,84 +94,6 @@ class KuaishouWebLoginController extends BaseController {
     } catch (e) {
       Log.d("关闭快手备用账号登录页时清理 Cookie 失败：$e");
     }
-  }
-
-  void _initializeOhosWebView() {
-    final controller = ohos_webview.WebViewController()
-      ..setJavaScriptMode(ohos_webview.JavaScriptMode.unrestricted)
-      ..setUserAgent(userAgent)
-      ..setNavigationDelegate(
-        ohos_webview.NavigationDelegate(
-          onProgress: (value) => progress.value = value / 100,
-          onPageStarted: (_) {
-            _loginPageReady = false;
-            progress.value = 0;
-            errorMessage.value = '';
-          },
-          onPageFinished: (_) => unawaited(_handleOhosPageFinished()),
-          onUrlChange: (_) {
-            if (_loginPageReady && !_freshOhosStorageResetPending) {
-              unawaited(_tryAutoCompleteLogin());
-            }
-          },
-          onWebResourceError: (error) {
-            if (error.isForMainFrame == true) {
-              progress.value = 1;
-              errorMessage.value = error.description;
-            }
-          },
-        ),
-      );
-    ohosWebViewController = controller;
-    unawaited(_openOhosLoginPage());
-  }
-
-  Future<void> _openOhosLoginPage() async {
-    final controller = ohosWebViewController;
-    if (controller == null) {
-      return;
-    }
-    try {
-      if (requiresFreshSession &&
-          !isChallengeFlow &&
-          !_freshOhosSessionPrepared) {
-        await _ohosWebCookieChannel.invokeMethod<void>('clearCookies');
-        _freshOhosSessionPrepared = true;
-        _freshOhosStorageResetPending = true;
-      }
-      errorMessage.value = '';
-      await controller.loadRequest(Uri.parse(initialUrl));
-      _ohosLoginRequestLoaded = true;
-    } catch (e) {
-      progress.value = 1;
-      errorMessage.value =
-          requiresFreshSession ? '无法创建备用账号独立登录会话' : '无法打开快手登录页面';
-      Log.e('准备鸿蒙快手登录会话失败：$e', StackTrace.current);
-    }
-  }
-
-  Future<void> _handleOhosPageFinished() async {
-    progress.value = 1;
-    final controller = ohosWebViewController;
-    if (_freshOhosStorageResetPending &&
-        !isChallengeFlow &&
-        controller != null) {
-      try {
-        await controller.runJavaScript(
-          'window.localStorage.clear(); window.sessionStorage.clear();',
-        );
-        _freshOhosStorageResetPending = false;
-        _loginPageReady = false;
-        await controller.loadRequest(Uri.parse(initialUrl));
-      } catch (e) {
-        errorMessage.value = '无法清理主账号网页登录状态';
-        Log.e('清理鸿蒙快手主账号网页登录状态失败：$e', StackTrace.current);
-      }
-      return;
-    }
-    _loginPageReady = true;
-    await _prepareOhosLoginPage();
-    await _tryAutoCompleteLogin();
   }
 
   void onWebViewCreated(InAppWebViewController controller) {
@@ -214,9 +123,8 @@ class KuaishouWebLoginController extends BaseController {
     } catch (e) {
       _loginPageReady = false;
       progress.value = 1;
-      errorMessage.value = requiresFreshSession
-          ? "无法创建备用账号独立登录会话"
-          : "无法打开快手登录页面";
+      errorMessage.value =
+          requiresFreshSession ? "无法创建备用账号独立登录会话" : "无法打开快手登录页面";
       Log.e("准备快手登录会话失败：$e", StackTrace.current);
     }
   }
@@ -288,18 +196,10 @@ class KuaishouWebLoginController extends BaseController {
       return;
     }
     errorMessage.value = "";
-    if (Utils.isOhos) {
-      if (_ohosLoginRequestLoaded) {
-        await ohosWebViewController?.reload();
-      } else {
-        await _openOhosLoginPage();
-      }
+    if (_usesManagedFreshSession && !_freshSession.prepared) {
+      await _openLoginPage();
     } else {
-      if (_usesManagedFreshSession && !_freshSession.prepared) {
-        await _openLoginPage();
-      } else {
-        await webViewController?.reload();
-      }
+      await webViewController?.reload();
     }
   }
 
@@ -383,8 +283,8 @@ class KuaishouWebLoginController extends BaseController {
   }
 
   Future<void> _seedStoredCookie() async {
-    if (Utils.isOhos) return;
-    final cookie = KuaishouAccountService.instance.sessionFor(targetSlot).cookie;
+    final cookie =
+        KuaishouAccountService.instance.sessionFor(targetSlot).cookie;
     final manager = cookieManager ??= CookieManager.instance();
     for (final part in cookie.split(';')) {
       final item = part.trim();
@@ -404,9 +304,6 @@ class KuaishouWebLoginController extends BaseController {
   }
 
   Future<_KuaishouCookieSnapshot> _readCookie() async {
-    if (Utils.isOhos) {
-      return _readOhosCookie();
-    }
     final manager = cookieManager ??= CookieManager.instance();
     final values = <String, String>{};
     final expiryDatesByName = <String, List<int>>{};
@@ -439,7 +336,6 @@ class KuaishouWebLoginController extends BaseController {
     if (isChallengeFlow ||
         checking.value ||
         _autoChecking ||
-        _freshOhosStorageResetPending ||
         _closing ||
         (_usesManagedFreshSession && _freshSession.blocksAutoCheck)) {
       return;
@@ -458,67 +354,7 @@ class KuaishouWebLoginController extends BaseController {
     }
   }
 
-  Future<void> _prepareOhosLoginPage() async {
-    try {
-      // The current OHOS WebView implementation disables multiple windows.
-      // Keep links and window.open based flows inside the login WebView.
-      await ohosWebViewController?.runJavaScript('''
-        (() => {
-          if (!window.__simpleLiveLoginPatched) {
-            window.__simpleLiveLoginPatched = true;
-            const nativeOpen = window.open;
-            window.open = (url, ...args) => {
-              if (typeof url === 'string' && url.length > 0) {
-                window.location.href = url;
-                return window;
-              }
-              return nativeOpen.call(window, url, ...args);
-            };
-          }
-          document.querySelectorAll('a[target="_blank"]').forEach((item) => {
-            item.setAttribute('target', '_self');
-          });
-        })();
-      ''');
-    } catch (e) {
-      Log.d("准备鸿蒙快手登录页面失败：$e");
-    }
-  }
-
-  Future<_KuaishouCookieSnapshot> _readOhosCookie() async {
-    final values = <String, String>{};
-    for (final url in _cookieUrls) {
-      final cookie = await _ohosWebCookieChannel.invokeMethod<String>(
-            'getCookie',
-            {'url': url},
-          ) ??
-          '';
-      for (final part in cookie.split(';')) {
-        final item = part.trim();
-        final index = item.indexOf('=');
-        if (index <= 0) {
-          continue;
-        }
-        final name = item.substring(0, index).trim();
-        final value = item.substring(index + 1).trim();
-        if (name.isNotEmpty && value.isNotEmpty) {
-          values.putIfAbsent(name, () => value);
-        }
-      }
-    }
-    return _KuaishouCookieSnapshot(
-      cookie: values.entries.map((e) => "${e.key}=${e.value}").join("; "),
-      expiresAt: null,
-    );
-  }
-
   Future<String> _readKww() async {
-    if (Utils.isOhos) {
-      final value = await ohosWebViewController?.runJavaScriptReturningResult(
-        "window.localStorage.getItem('kwfv1') || ''",
-      );
-      return _normalizeJavascriptResult(value);
-    }
     final value = await webViewController?.evaluateJavascript(
       source: "window.localStorage.getItem('kwfv1') || ''",
     );

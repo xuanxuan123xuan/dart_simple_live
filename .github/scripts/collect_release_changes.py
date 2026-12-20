@@ -28,7 +28,6 @@ VERSION_FILES = {
 }
 VERSION_FIELDS = {
     'pubspec.yaml': re.compile(r'version\s*:.*'),
-    'app.json5': re.compile(r'"version(?:Code|Name)"\s*:.*'),
 }
 MAX_PATCH_CHARS = 4000
 MAX_CONTEXT_CHARS = 100_000

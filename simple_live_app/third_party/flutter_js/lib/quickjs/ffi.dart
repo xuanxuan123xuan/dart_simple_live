@@ -126,7 +126,7 @@ final DynamicLibrary _qjsLib = Platform.environment['FLUTTER_TEST'] == 'true'
         : (Platform.isLinux
             ? DynamicLibrary.open(Platform.environment['LIBQUICKJSC_PATH'] ??
                 'libquickjs_c_bridge_plugin.so')
-            : ((Platform.isAndroid || Platform.operatingSystem == 'ohos')
+            : (Platform.isAndroid
                 ? DynamicLibrary.open('libfastdev_quickjs_runtime.so')
                 : DynamicLibrary.process())));
 

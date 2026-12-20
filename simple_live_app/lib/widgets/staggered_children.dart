@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 /// 逐帧 reveal 子项的容器。
 ///
-/// 鸿蒙（flutter_ohos）等平台上，一次 build 出大量设置项（20+ 开关/滑条/
+/// 一次 build 出大量设置项（20+ 开关/滑条/
 /// 菜单 + 各自 Obx）会让页面打开瞬间首帧明显卡顿。该组件首帧只构建
 /// 前 [initialCount] 个子项，之后每个 frame 回调再 reveal [step] 个，
 /// 页面快速"填充"出来，避免一次性全量构建。

@@ -184,7 +184,6 @@ class MultiRoomPlayerController extends GetxController {
   /// the single-room retirement coordinator.
   final playerViewReady = false.obs;
 
-
   MultiRoomPlayerController(
     this.item, {
     this.onPlayerOpened,
@@ -524,10 +523,6 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   Future<void> _prepareView() async {
-    if (Utils.isOhos) {
-      playerViewReady.value = !_operationCancelled;
-      return;
-    }
     try {
       await videoController.platform.future;
       if (!_operationCancelled) {

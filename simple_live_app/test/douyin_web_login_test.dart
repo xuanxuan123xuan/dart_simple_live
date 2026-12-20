@@ -15,19 +15,6 @@ void main() {
     );
   });
 
-  test('merges Cookie values from all Douyin WebView domains', () {
-    final values = mergeDouyinCookieString(
-      {'sessionid': 'old'},
-      'ttwid=web; sessionid=new; msToken=token=with=equals',
-    );
-
-    expect(values, {
-      'sessionid': 'new',
-      'ttwid': 'web',
-      'msToken': 'token=with=equals',
-    });
-  });
-
   group('normalizeDouyinJavascriptValue', () {
     test('unwraps JSON strings returned by InAppWebView', () {
       expect(normalizeDouyinJavascriptValue('"token"'), 'token');

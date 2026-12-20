@@ -80,29 +80,25 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  test('in-app login is offered on Android, iOS, and OHOS only', () {
+  test('in-app login is offered on Android and iOS only', () {
     expect(
-      douyuInAppLoginAvailable(TargetPlatform.android, isOhos: false),
+      douyuInAppLoginAvailable(TargetPlatform.android),
       isTrue,
     );
     expect(
-      douyuInAppLoginAvailable(TargetPlatform.iOS, isOhos: false),
+      douyuInAppLoginAvailable(TargetPlatform.iOS),
       isTrue,
     );
     expect(
-      douyuInAppLoginAvailable(TargetPlatform.linux, isOhos: true),
-      isTrue,
-    );
-    expect(
-      douyuInAppLoginAvailable(TargetPlatform.linux, isOhos: false),
+      douyuInAppLoginAvailable(TargetPlatform.linux),
       isFalse,
     );
     expect(
-      douyuInAppLoginAvailable(TargetPlatform.windows, isOhos: false),
+      douyuInAppLoginAvailable(TargetPlatform.windows),
       isFalse,
     );
     expect(
-      douyuInAppLoginAvailable(TargetPlatform.macOS, isOhos: false),
+      douyuInAppLoginAvailable(TargetPlatform.macOS),
       isFalse,
     );
   });

@@ -213,9 +213,6 @@ class AppUpdateService {
   }
 
   Future<AppUpdatePlatform?> detectCurrentPlatform() async {
-    if (Platform.operatingSystem == 'ohos') {
-      return AppUpdatePlatform.ohos;
-    }
     if (Platform.isAndroid) {
       return AppUpdatePlatform.android;
     }
@@ -288,9 +285,6 @@ class AppUpdateService {
       AppUpdatePlatform.macos => _pickByKind(candidates, const [
           AppUpdatePackageKind.dmg,
         ]),
-      AppUpdatePlatform.ohos => _pickByKind(candidates, const [
-          AppUpdatePackageKind.hap,
-        ]),
       AppUpdatePlatform.tv => _pickByKind(candidates, const [
           AppUpdatePackageKind.apk,
         ]),
@@ -345,7 +339,8 @@ class AppUpdateService {
     );
   }
 
-  static bool isTvReleaseTag(String tag) => tag.toLowerCase().startsWith('tv_v');
+  static bool isTvReleaseTag(String tag) =>
+      tag.toLowerCase().startsWith('tv_v');
 
   static bool isTvAssetName(String name) =>
       name.toLowerCase().startsWith('simple-live-tv-');
@@ -422,7 +417,6 @@ class AppUpdateService {
         AppUpdatePackageKind.exe => 0,
         AppUpdatePackageKind.appImage => 0,
         AppUpdatePackageKind.dmg => 0,
-        AppUpdatePackageKind.hap => 0,
         AppUpdatePackageKind.apk => 1,
         AppUpdatePackageKind.deb => 2,
         AppUpdatePackageKind.zip => 3,

@@ -4,7 +4,7 @@
 
 **本轮决定**　结束独立 Demo 的播放专项验证，不再重跑本地文件与 HTTP 的 72 次折叠对照。模拟器播放推进波动保留为未归因记录，不阻塞主标签栏接入。未修改播放器和录制逻辑。
 
-**IPA 构建**　[单独构建](../../.github/workflows/build_ios_ipa_ohos_branch.yml)与[全平台发布](../../.github/workflows/release_all_platforms.yml)的 iOS 任务均使用 `xcode-27`，通过[共享脚本](../../.github/scripts/setup_ios_toolchain.sh)选择并校验 Xcode 27.3（27C47）和 iPhoneOS 27.3 SDK。Flutter 与正式项目保持 3.44.7。最低部署目标从 iOS 14 调整至 iOS 15，与 IPA 源标注一致。原生标签栏的启用条件仍为 iOS 26 及以上的 iPhone。
+**IPA 构建**　[单独构建](../../.github/workflows/build_ios_ipa.yml)与[全平台发布](../../.github/workflows/release_all_platforms.yml)的 iOS 任务均使用 `xcode-27`，通过[共享脚本](../../.github/scripts/setup_ios_toolchain.sh)选择并校验 Xcode 27.3（27C47）和 iPhoneOS 27.3 SDK。Flutter 与正式项目保持 3.44.7。最低部署目标从 iOS 14 调整至 iOS 15，与 IPA 源标注一致。原生标签栏的启用条件仍为 iOS 26 及以上的 iPhone。
 
 **试用与回退**　在「设置 → 主页设置 → iOS 原生标签栏（实验性）」开启，返回主页面生效。首版仅尝试在 iOS 26 及以上的 iPhone 启用。随时关闭即可恢复原有 Flutter 玻璃或普通导航。设备不支持、通道不可用、握手超时、初始布局无效或状态同步失败时，本次会话自动回退。偏好保存到本机，主页排序仍按原有规则重启后生效。
 

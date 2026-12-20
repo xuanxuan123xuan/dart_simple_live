@@ -75,7 +75,6 @@ void main() {
       final windows = _asset('simple-live-26.3.20-windows.exe');
       final linux = _asset('simple-live-26.3.20-linux.AppImage');
       final macos = _asset('simple-live-26.3.20-macos.dmg');
-      final ohos = _asset('simple-live-26.3.20-ohos-arm64-signed.hap');
 
       expect(android?.platform, AppUpdatePlatform.android);
       expect(android?.kind, AppUpdatePackageKind.apk);
@@ -84,9 +83,6 @@ void main() {
       expect(windows?.kind, AppUpdatePackageKind.exe);
       expect(linux?.kind, AppUpdatePackageKind.appImage);
       expect(macos?.platform, AppUpdatePlatform.macos);
-      expect(ohos?.platform, AppUpdatePlatform.ohos);
-      expect(ohos?.kind, AppUpdatePackageKind.hap);
-      expect(ohos?.abi, 'arm64');
     });
 
     test('keeps desktop assets and filters Android TV assets from releases',

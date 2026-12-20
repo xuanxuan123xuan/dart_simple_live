@@ -9,10 +9,8 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/danmu_shield_preset.dart';
-import 'package:simple_live_app/services/background_playback_service.dart';
 import 'package:simple_live_app/services/app_icon_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
-import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 
 import 'package:flutter/material.dart';
@@ -188,17 +186,6 @@ class AppSettingsController extends GetxController {
         .getValue(LocalStorageService.kQualityLevel, 1);
     qualityLevelCellular.value = LocalStorageService.instance
         .getValue(LocalStorageService.kQualityLevelCellular, 1);
-    ohosAutoQualityDegrade.value = LocalStorageService.instance
-        .getValue(LocalStorageService.kOhosAutoQualityDegrade, true);
-    ohosNetworkFluctuationNotice.value = LocalStorageService.instance
-        .getValue(LocalStorageService.kOhosNetworkFluctuationNotice, true);
-    ohosPlaybackProfile.value = _normalizeOhosPlaybackProfile(
-      LocalStorageService.instance.getValue(
-        LocalStorageService.kOhosPlaybackProfile,
-        kOhosPlaybackProfileStable,
-      ),
-    );
-
     autoExitEnable.value = LocalStorageService.instance
         .getValue(LocalStorageService.kAutoExitEnable, false);
 
@@ -380,9 +367,6 @@ class AppSettingsController extends GetxController {
 
     autoUpdateFollowEnable.value = LocalStorageService.instance
         .getValue(LocalStorageService.kAutoUpdateFollowEnable, true);
-
-    ohosBackgroundFollowCheck.value = LocalStorageService.instance
-        .getValue(LocalStorageService.kOhosBackgroundFollowCheck, false);
 
     autoUpdateFollowDuration.value = LocalStorageService.instance
         .getValue(LocalStorageService.kUpdateFollowDuration, 10);
@@ -1177,41 +1161,6 @@ class AppSettingsController extends GetxController {
         .setValue(LocalStorageService.kQualityLevelCellular, level);
   }
 
-  var ohosAutoQualityDegrade = true.obs;
-  void setOhosAutoQualityDegrade(bool value) {
-    ohosAutoQualityDegrade.value = value;
-    LocalStorageService.instance
-        .setValue(LocalStorageService.kOhosAutoQualityDegrade, value);
-  }
-
-  var ohosNetworkFluctuationNotice = true.obs;
-  void setOhosNetworkFluctuationNotice(bool value) {
-    ohosNetworkFluctuationNotice.value = value;
-    LocalStorageService.instance
-        .setValue(LocalStorageService.kOhosNetworkFluctuationNotice, value);
-  }
-
-  static const String kOhosPlaybackProfileStable = "stable";
-  static const String kOhosPlaybackProfileLowLatencyExperimental =
-      "lowLatencyExperimental";
-
-  String _normalizeOhosPlaybackProfile(String value) {
-    if (value == kOhosPlaybackProfileLowLatencyExperimental) {
-      return value;
-    }
-    return kOhosPlaybackProfileStable;
-  }
-
-  var ohosPlaybackProfile = kOhosPlaybackProfileStable.obs;
-  void setOhosPlaybackProfile(String value) {
-    final normalized = _normalizeOhosPlaybackProfile(value);
-    ohosPlaybackProfile.value = normalized;
-    LocalStorageService.instance.setValue(
-      LocalStorageService.kOhosPlaybackProfile,
-      normalized,
-    );
-  }
-
   var autoExitEnable = false.obs;
   Future<void> setAutoExitEnable(bool e) async {
     autoExitEnable.value = e;
@@ -1280,9 +1229,6 @@ class AppSettingsController extends GetxController {
         .setValue(LocalStorageService.kAllowBackgroundPlayback, e);
     LocalStorageService.instance
         .setValue(LocalStorageService.kPlayerAutoPause, !e);
-    if (Platform.operatingSystem == 'ohos') {
-      BackgroundPlaybackService.instance.syncOhosEnabled(e);
-    }
   }
 
   var autoFullScreen = false.obs;
@@ -2141,9 +2087,7 @@ class AppSettingsController extends GetxController {
     );
   }
 
-  Future<Map<String, String>?> consumePendingLastLiveRoom({
-    bool restore = true,
-  }) async {
+  Future<Map<String, String>?> consumePendingLastLiveRoom() async {
     final pending = LocalStorageService.instance.getValue(
       LocalStorageService.kLastLiveRoomResumePending,
       false,
@@ -2152,9 +2096,6 @@ class AppSettingsController extends GetxController {
       return null;
     }
     await setLastLiveRoomResumePending(false);
-    if (!restore) {
-      return null;
-    }
     return getLastLiveRoom();
   }
 
@@ -2851,19 +2792,6 @@ class AppSettingsController extends GetxController {
     autoUpdateFollowEnable.value = e;
     LocalStorageService.instance
         .setValue(LocalStorageService.kAutoUpdateFollowEnable, e);
-  }
-
-  /// 鸿蒙后台特别关注检查。默认关闭：系统最小间隔约 2 小时且会增加耗电。
-  var ohosBackgroundFollowCheck = false.obs;
-  void setOhosBackgroundFollowCheck(bool e) {
-    ohosBackgroundFollowCheck.value = e;
-    LocalStorageService.instance
-        .setValue(LocalStorageService.kOhosBackgroundFollowCheck, e);
-    if (e) {
-      unawaited(OhosFollowWidgetService.startBackgroundCheck());
-    } else {
-      unawaited(OhosFollowWidgetService.stopBackgroundCheck());
-    }
   }
 
   var autoUpdateFollowDuration = 10.obs;

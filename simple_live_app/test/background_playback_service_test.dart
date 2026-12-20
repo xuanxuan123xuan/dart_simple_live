@@ -38,29 +38,14 @@ void main() {
     expect(calls, ['start', 'stop']);
   });
 
-  test('release is ordered after pending playback commands', () async {
-    final calls = <String>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call.method);
-      return null;
-    });
-    final service = BackgroundPlaybackService.test(channel: channel);
-
-    await service.start();
-    await service.stop();
-    await service.release();
-
-    expect(calls, ['start', 'stop', 'release']);
-  });
-
-  test('sends current room metadata to the OHOS media session', () async {
+  test('sends current room metadata to a running media session', () async {
     MethodCall? received;
     messenger.setMockMethodCallHandler(channel, (call) async {
       received = call;
       return null;
     });
     final service = BackgroundPlaybackService.test(channel: channel);
-
+    await service.start();
     await service.updateMetadata(
       assetId: 'douyin:123',
       siteId: 'douyin',
@@ -91,7 +76,6 @@ void main() {
     });
     final service = BackgroundPlaybackService.test(
       channel: channel,
-      ohos: false,
     );
 
     await service.updateMetadata(
@@ -134,7 +118,6 @@ void main() {
     });
     final service = BackgroundPlaybackService.test(
       channel: channel,
-      ohos: false,
     );
     await service.start();
     calls.clear();

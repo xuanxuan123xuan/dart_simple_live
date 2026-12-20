@@ -5,11 +5,9 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/search/douyin/douyin_search_controller.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class DouyinSearchView extends StatelessWidget {
   const DouyinSearchView({Key? key}) : super(key: key);
@@ -49,11 +47,7 @@ class DouyinSearchView extends StatelessWidget {
               ),
             ),
           ),
-          if (Utils.isOhos)
-            ohos_webview.WebViewWidget(
-              controller: controller.ohosWebViewController!,
-            )
-          else if (Platform.isAndroid || Platform.isIOS)
+          if (Platform.isAndroid || Platform.isIOS)
             InAppWebView(
               onWebViewCreated: controller.onWebViewCreated,
               onLoadStop: controller.onLoadStop,

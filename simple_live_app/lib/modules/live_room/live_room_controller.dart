@@ -23,12 +23,8 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/history.dart';
-import 'package:simple_live_app/modules/live_room/player/ohos_playback_signal_adapter.dart';
-import 'package:simple_live_app/modules/live_room/player/ohos_line_failover_policy.dart';
-import 'package:simple_live_app/modules/live_room/player/ohos_playback_profile_policy.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
-import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/live_room_danmaku_status.dart';
 import 'package:simple_live_app/modules/live_room/live_room_chat_scroll_policy.dart';
 import 'package:simple_live_app/modules/live_room/live_room_hold_preview.dart';
@@ -57,8 +53,6 @@ import 'package:simple_live_app/services/live_link_health_models.dart';
 import 'package:simple_live_app/services/live_play_quality_presentation.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
-import 'package:simple_live_app/services/ohos_network_service.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
@@ -70,20 +64,14 @@ import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:url_launcher/url_launcher_string.dart';
-import 'package:video_player/video_player.dart';
 import 'package:window_manager/window_manager.dart';
 
 export 'live_room_auto_quality_buffer_tracker.dart'
     show LiveRoomAutoQualityBufferTracker;
-export 'ohos_playback_degrade_evidence.dart' show OhosPlaybackDegradeEvidence;
-export 'ohos_reconnect_confirmation.dart'
-    show OhosReconnectConfirmation, OhosReconnectOutcome;
 
 import 'danmaku_flow.dart';
 import 'live_room_category_recommendation.dart';
 import 'live_room_detail_loader.dart';
-import 'ohos_playback_degrade_evidence.dart';
-import 'ohos_reconnect_confirmation.dart';
 import 'kuaishou_playback_recovery_tracker.dart';
 
 @visibleForTesting
@@ -527,97 +515,6 @@ bool isCurrentLiveRoomPlaybackRequest({
       requestRevision == latestRequestRevision;
 }
 
-/// The small state machine used by OHOS' post-first-frame line selection.
-///
-/// This is deliberately separate from the playback state machine.  It only
-/// decides whether a result from a background TCP probe may still be applied;
-/// source assignment, recovery and native player lifecycle remain owned by the
-/// playback controller.
-enum OhosAutoLineSelectionStatus {
-  idle,
-  measuring,
-  switched,
-  skipped,
-  stale,
-  failed,
-}
-
-@immutable
-class OhosAutoLineSelectionDiagnostic {
-  const OhosAutoLineSelectionDiagnostic({
-    required this.status,
-    required this.reason,
-    required this.roomGeneration,
-    required this.playbackRequestRevision,
-    required this.playerGeneration,
-    required this.manualLineSelectionRevision,
-    required this.candidateCount,
-    this.initialLineIndex,
-    this.selectedLineIndex,
-    this.measuredLineIndex,
-  });
-
-  final OhosAutoLineSelectionStatus status;
-  final String reason;
-  final int roomGeneration;
-  final int playbackRequestRevision;
-  final int playerGeneration;
-  final int manualLineSelectionRevision;
-  final int candidateCount;
-  final int? initialLineIndex;
-  final int? selectedLineIndex;
-
-  /// Candidate-relative result returned by the TCP probe. This is deliberately
-  /// an index, never a URL or host name.
-  final int? measuredLineIndex;
-}
-
-/// Returns lines in the same protocol family as the active line.
-///
-/// The URL values stay in the caller's private list; this helper only returns
-/// indexes so diagnostics can remain URL-free. Matching the active protocol
-/// prevents a background probe from changing the user's explicitly selected
-/// protocol family.
-@visibleForTesting
-List<int> resolveOhosAutoLineCandidateIndices({
-  required List<String> urls,
-  required int currentLineIndex,
-}) {
-  if (currentLineIndex < 0 || currentLineIndex >= urls.length) {
-    return const [];
-  }
-  final activeProtocol = classifyLiveStreamProtocol(urls[currentLineIndex]);
-  return [
-    for (var index = 0; index < urls.length; index += 1)
-      if (classifyLiveStreamProtocol(urls[index]) == activeProtocol) index,
-  ];
-}
-
-/// Accepts a completed OHOS line probe only while every captured playback
-/// identity still points at the same room and native player.
-@visibleForTesting
-bool shouldAcceptOhosAutoLineSelection({
-  required int roomGeneration,
-  required int expectedRoomGeneration,
-  required int playbackRequestRevision,
-  required int latestPlaybackRequestRevision,
-  required int playerGeneration,
-  required int currentPlayerGeneration,
-  required int manualLineSelectionRevision,
-  required int latestManualLineSelectionRevision,
-  required bool hasActivePlaybackSession,
-  required bool playerRecovering,
-  required bool autoLineSwitchAlreadyCompleted,
-}) {
-  return roomGeneration == expectedRoomGeneration &&
-      playbackRequestRevision == latestPlaybackRequestRevision &&
-      playerGeneration == currentPlayerGeneration &&
-      manualLineSelectionRevision == latestManualLineSelectionRevision &&
-      hasActivePlaybackSession &&
-      !playerRecovering &&
-      !autoLineSwitchAlreadyCompleted;
-}
-
 class _HoldPreviewAudioSnapshot {
   const _HoldPreviewAudioSnapshot({
     required this.volume,
@@ -832,19 +729,11 @@ class LiveRoomController extends PlayerController
 
   void markQualitySelectionAsManual() {
     _qualitySelectionRevision += 1;
-    // Invalidate a probe immediately, before the asynchronous quality request
-    // starts.  The request revision is still advanced again by getPlayUrl.
-    if (Utils.isOhos) {
-      _playbackRequestRevision += 1;
-    }
   }
 
   /// 选"自动"：解锁画质，回到按 qualityLevel 设置的自动档。
   Future<void> useAutomaticQuality() async {
     final selectionRevision = ++_qualitySelectionRevision;
-    if (Utils.isOhos) {
-      _playbackRequestRevision += 1;
-    }
     qualityLocked.value = false;
     saveQualityMemory();
     _autoQualityBufferTracker.reset();
@@ -942,35 +831,6 @@ class LiveRoomController extends PlayerController
   RxList<String> playUrls = RxList<String>();
 
   Map<String, String>? playHeaders;
-
-  /// Rebuilds the native HarmonyOS player when the URL or line changes.
-  final RxInt ohosPlayerRevision = 0.obs;
-
-  /// Room generation passed to the OHOS player profile and line-selection
-  /// callbacks. It changes only when the room changes.
-  int get ohosPlaybackSessionGeneration => _loadGeneration;
-
-  final RxString ohosPlaybackProfileStatus = 'stable'.obs;
-  final RxString ohosPlaybackProfileReason = 'stableRequested'.obs;
-
-  void updateOhosPlaybackProfileDecision(
-    int sessionGeneration,
-    int playerGeneration,
-    OhosPlaybackProfileDecision decision,
-  ) {
-    if (!Utils.isOhos ||
-        _roomDisposed ||
-        sessionGeneration != _loadGeneration ||
-        playerGeneration != ohosPlayerRevision.value) {
-      return;
-    }
-    ohosPlaybackProfileStatus.value = decision.profile.name;
-    ohosPlaybackProfileReason.value = decision.reason.name;
-  }
-
-  @override
-  String get ohosPlaybackProfileDiagnostic =>
-      '${ohosPlaybackProfileStatus.value} (${ohosPlaybackProfileReason.value})';
 
   /// 当前播放线路索引
   var currentLineIndex = -1;
@@ -1074,7 +934,6 @@ class LiveRoomController extends PlayerController
   StreamSubscription<Duration>? _positionSubscription;
   Duration _lastKnownPlayerPosition = Duration.zero;
   Duration? _positionBeforeBackground;
-  bool? _ohosWasPlayingBeforeBackground;
   bool? _wasPlayingBeforeBackground;
   DateTime? _backgroundedAt;
   Duration? _positionBeforeWindowBlur;
@@ -1085,24 +944,6 @@ class LiveRoomController extends PlayerController
   int _loadGeneration = 0;
   int _playbackRequestRevision = 0;
   int _manualLineSelectionRevision = 0;
-  int? _ohosPlayerLoadGeneration;
-  int? _ohosPlayerRequestRevision;
-  bool _ohosPlayerStartedDuringRecovery = false;
-  bool _ohosAutoLineSelectionConsumed = false;
-  bool _ohosAutoLineSwitchCompleted = false;
-  int? _ohosAutoLineSelectionScheduledPlayerGeneration;
-  final Rx<OhosAutoLineSelectionDiagnostic> ohosAutoLineSelectionDiagnostic =
-      Rx<OhosAutoLineSelectionDiagnostic>(
-    const OhosAutoLineSelectionDiagnostic(
-      status: OhosAutoLineSelectionStatus.idle,
-      reason: 'not_started',
-      roomGeneration: -1,
-      playbackRequestRevision: -1,
-      playerGeneration: -1,
-      manualLineSelectionRevision: -1,
-      candidateCount: 0,
-    ),
-  );
   final Set<String> _superChatFingerprints = <String>{};
   LiveRepeatedDanmuAggregator _liveEventFlowAggregator =
       LiveRepeatedDanmuAggregator();
@@ -1135,14 +976,6 @@ class LiveRoomController extends PlayerController
 
   /// 连续轮询失败（含 unknown/offline）次数，用于指数退避。
   int _onlineRefreshFailures = 0;
-  DateTime? _ohosHealthyPlaybackSince;
-  Duration _lastOhosPlaybackPosition = Duration.zero;
-
-  /// 最近一次原生心跳到达的时间。
-  ///
-  /// 鸿蒙 AVPlayer 对部分直播源不暴露时间轴（currentTime 恒为 -1），此时
-  /// position 永远不前进。心跳“有没有来”成为唯一可用的存活证据。
-  DateTime? _ohosLastHeartbeatAt;
   bool _autoPipAttempting = false;
 
   @override
@@ -1173,11 +1006,9 @@ class LiveRoomController extends PlayerController
     scrollController.addListener(scrollListener);
 
     super.onInit();
-    if (!Utils.isOhos) {
-      _positionSubscription = player.stream.position.listen((event) {
-        _lastKnownPlayerPosition = event;
-      });
-    }
+    _positionSubscription = player.stream.position.listen((event) {
+      _lastKnownPlayerPosition = event;
+    });
     _liveLatencyTelemetryLogWorker = ever<bool>(
       AppSettingsController.instance.logEnable,
       (enabled) {
@@ -1201,8 +1032,10 @@ class LiveRoomController extends PlayerController
         SmartDialog.showToast('请先返回视频');
         return false;
       }
-      return !Utils.isOhos && !_roomDisposed && liveStatus.value &&
-          player.state.playing && !isPlayerClosing;
+      return !_roomDisposed &&
+          liveStatus.value &&
+          player.state.playing &&
+          !isPlayerClosing;
     },
     danmakuVisible: () => showDanmakuState.value,
     protectPlayerMutation: runRecordingNativeMutation,
@@ -1214,29 +1047,29 @@ class LiveRoomController extends PlayerController
 
   @override
   bool get listeningPlaybackAvailable =>
-      !_roomDisposed && liveStatus.value && _hasActivePlaybackSession &&
+      !_roomDisposed &&
+      liveStatus.value &&
+      _hasActivePlaybackSession &&
       super.listeningPlaybackAvailable;
 
   @override
   Future<void> beforePlayerMutationForRecording({
     bool resumeRecordingAfterMutation = false,
   }) async {
-    if (!Utils.isOhos) {
-      await recording.suspendForPlayerMutation(
-        resumeAfterMutation: resumeRecordingAfterMutation,
-      );
-    }
+    await recording.suspendForPlayerMutation(
+      resumeAfterMutation: resumeRecordingAfterMutation,
+    );
   }
 
   @override
   Future<void> afterPlayerMutationForRecording() async {
-    if (!Utils.isOhos) await recording.resumeAfterPlayerMutation();
+    await recording.resumeAfterPlayerMutation();
   }
 
   @override
   void setDanmakuVisible(bool visible) {
     super.setDanmakuVisible(visible);
-    if (!Utils.isOhos) recording.visibilityChanged(visible);
+    recording.visibilityChanged(visible);
   }
 
   // --- 播放中自动降画质（未锁定画质时，缓冲多次自动降一档） ---
@@ -1244,37 +1077,13 @@ class LiveRoomController extends PlayerController
   final LiveRoomAutoQualityBufferTracker _autoQualityBufferTracker =
       LiveRoomAutoQualityBufferTracker();
 
-  /// 鸿蒙专用的降级证据门槛。
-  ///
-  /// 鸿蒙走这条更严格的判定，而不是 [_autoQualityBufferTracker] 的两次边沿：
-  /// AVPlayer 在 HTTP-FLV 直播下会发出很短的 buffering 脉冲，按边沿计数会每隔
-  /// 一两分钟就切一次线路，而每次切线路都会重建播放器、整屏转圈。
-  final OhosPlaybackDegradeEvidence _ohosDegradeEvidence =
-      OhosPlaybackDegradeEvidence();
   final KuaishouPlaybackRecoveryTracker _kuaishouPlaybackRecoveryTracker =
       KuaishouPlaybackRecoveryTracker();
-  final OhosPlaybackSignalAdapter _ohosPlaybackSignalAdapter =
-      OhosPlaybackSignalAdapter();
-
-  /// 鸿蒙自动重连的确认配对器。
-  ///
-  /// 鸿蒙的重开只是同步请求 widget 重建，必须等原生播放确认才算重连完成，
-  /// 否则恢复耗时只反映"请求发出"。见 [OhosReconnectConfirmation]。
-  final OhosReconnectConfirmation _ohosReconnectConfirmation =
-      OhosReconnectConfirmation();
-
-  /// 待确认重连的超时兜底。原生确认到达即取消。
-  Timer? _ohosReconnectConfirmationTimer;
   DateTime? _lastAutoQualityDownAt;
-  final Set<int> _ohosFailedLineIndices = <int>{};
   StreamSubscription<bool>? _autoQualityBufferingSubscription;
 
   void _setupAutoQualityAdjust() {
     _autoQualityBufferingSubscription?.cancel();
-    if (Utils.isOhos) {
-      _autoQualityBufferingSubscription = null;
-      return;
-    }
     _autoQualityBufferingSubscription =
         player.stream.buffering.listen((buffering) {
       if (_roomDisposed) {
@@ -1289,24 +1098,9 @@ class LiveRoomController extends PlayerController
     if (_roomDisposed || _kuaishouPlaybackRecoveryTracker.recoveryInFlight) {
       return;
     }
-    if (Utils.isOhos &&
-        !AppSettingsController.instance.ohosAutoQualityDegrade.value) {
-      return;
-    }
     final now = DateTime.now();
-    // 鸿蒙用证据门槛，其他平台保持原有的边沿计数不变。
-    final bool shouldDegrade;
-    if (Utils.isOhos) {
-      shouldDegrade =
-          _ohosDegradeEvidence.update(buffering: buffering, now: now);
-      if (shouldDegrade) {
-        // update 命中后会清空证据，所以这里读的是清空前记下的快照。
-        Log.d('[ohos-degrade] 缓冲证据达标，准备切换线路/降画质');
-      }
-    } else {
-      shouldDegrade =
-          _autoQualityBufferTracker.update(buffering: buffering, now: now);
-    }
+    final shouldDegrade =
+        _autoQualityBufferTracker.update(buffering: buffering, now: now);
     if (!shouldDegrade) {
       return;
     }
@@ -1314,33 +1108,12 @@ class LiveRoomController extends PlayerController
         now.difference(_lastAutoQualityDownAt!) < const Duration(seconds: 30)) {
       return;
     }
-    if (Utils.isOhos && playUrls.length > 1) {
-      _ohosFailedLineIndices.add(currentLineIndex);
-      final candidate = selectNextOhosFailoverLine(
-        currentLineIndex: currentLineIndex,
-        lineCount: playUrls.length,
-        failedLineIndices: _ohosFailedLineIndices,
-      );
-      if (candidate != null) {
-        _lastAutoQualityDownAt = now;
-        SmartDialog.showToast("线路波动，已自动切换备用线路");
-        unawaited(
-          changePlayLine(
-            candidate,
-            persist: false,
-            reconnectReason: LiveReconnectReason.automaticLineFailover,
-          ),
-        );
-        return;
-      }
-    }
     if (qualityLocked.value ||
         currentQuality < 0 ||
         currentQuality >= qualites.length - 1) {
       return;
     }
     _lastAutoQualityDownAt = now;
-    _ohosFailedLineIndices.clear();
     currentQuality += 1;
     _showRequestedQualityUntilResolved();
     SmartDialog.showToast("网络波动，已自动降低清晰度");
@@ -1396,77 +1169,11 @@ class LiveRoomController extends PlayerController
     _kuaishouPlaybackRecoveryTracker.reset();
   }
 
-  void _resetOhosAutoLineSelectionSession() {
-    _ohosPlayerLoadGeneration = null;
-    _ohosPlayerRequestRevision = null;
-    _ohosPlayerStartedDuringRecovery = false;
-    _ohosAutoLineSelectionConsumed = false;
-    _ohosAutoLineSwitchCompleted = false;
-    _ohosAutoLineSelectionScheduledPlayerGeneration = null;
-    ohosAutoLineSelectionDiagnostic.value = OhosAutoLineSelectionDiagnostic(
-      status: OhosAutoLineSelectionStatus.idle,
-      reason: 'room_session_started',
-      roomGeneration: _loadGeneration,
-      playbackRequestRevision: _playbackRequestRevision,
-      playerGeneration: ohosPlayerRevision.value,
-      manualLineSelectionRevision: _manualLineSelectionRevision,
-      candidateCount: 0,
-    );
-  }
-
-  void _updateOhosAutoLineSelectionDiagnostic({
-    required OhosAutoLineSelectionStatus status,
-    required String reason,
-    int? roomGeneration,
-    int? playbackRequestRevision,
-    int? playerGeneration,
-    int? manualLineSelectionRevision,
-    int candidateCount = 0,
-    int? initialLineIndex,
-    int? selectedLineIndex,
-    int? measuredLineIndex,
-  }) {
-    final diagnostic = OhosAutoLineSelectionDiagnostic(
-      status: status,
-      reason: reason,
-      roomGeneration: roomGeneration ?? _loadGeneration,
-      playbackRequestRevision:
-          playbackRequestRevision ?? _playbackRequestRevision,
-      playerGeneration: playerGeneration ?? ohosPlayerRevision.value,
-      manualLineSelectionRevision:
-          manualLineSelectionRevision ?? _manualLineSelectionRevision,
-      candidateCount: candidateCount,
-      initialLineIndex: initialLineIndex,
-      selectedLineIndex: selectedLineIndex,
-      measuredLineIndex: measuredLineIndex,
-    );
-    ohosAutoLineSelectionDiagnostic.value = diagnostic;
-    Log.d(
-      '[ohos-auto-line] status=${diagnostic.status.name} '
-      'reason=${diagnostic.reason} '
-      'roomGeneration=${diagnostic.roomGeneration} '
-      'playbackRequestRevision=${diagnostic.playbackRequestRevision} '
-      'playerGeneration=${diagnostic.playerGeneration} '
-      'manualLineRevision=${diagnostic.manualLineSelectionRevision} '
-      'candidateCount=${diagnostic.candidateCount} '
-      'initialLine=${diagnostic.initialLineIndex ?? "none"} '
-      'selectedLine=${diagnostic.selectedLineIndex ?? "none"} '
-      'measuredLine=${diagnostic.measuredLineIndex ?? "none"}',
-    );
-  }
-
   void _resetPlaybackHealthSession() {
-    if (!Utils.isOhos) {
-      resetAutoNetworkDiagnosisSession();
-    }
+    resetAutoNetworkDiagnosisSession();
     _autoQualityBufferTracker.reset();
-    _ohosDegradeEvidence.reset();
-    _ohosReconnectConfirmationTimer?.cancel();
-    _ohosReconnectConfirmationTimer = null;
-    _ohosReconnectConfirmation.reset();
     _autoQualityWarmupStartedForRoom = false;
     _lastAutoQualityDownAt = null;
-    _ohosFailedLineIndices.clear();
     _resetKuaishouPlaybackRecoverySession();
   }
 
@@ -2250,16 +1957,6 @@ class LiveRoomController extends PlayerController
 
   /// 是否正在稳定播放（作为快手轮询主信号）。
   bool _isStablyPlaying() {
-    if (Utils.isOhos) {
-      final value = ohosVideoController?.value;
-      return value != null &&
-          isLiveRoomPlaybackStable(
-            initialized: value.isInitialized,
-            playing: value.isPlaying,
-            buffering: value.isBuffering,
-            hasError: value.hasError,
-          );
-    }
     return isLiveRoomPlaybackStable(
       initialized: _hasActivePlaybackSession,
       playing: player.state.playing,
@@ -2412,546 +2109,7 @@ class LiveRoomController extends PlayerController
   }
 
   bool get _hasActivePlaybackForRoomStatus {
-    if (Utils.isOhos) {
-      final value = ohosVideoController?.value;
-      return value != null &&
-          value.isInitialized &&
-          !value.hasError &&
-          (value.isPlaying || value.isBuffering);
-    }
     return player.state.playing;
-  }
-
-  @override
-  void updateOhosVideoState(VideoPlayerValue value) {
-    super.updateOhosVideoState(value);
-    if (!Utils.isOhos) {
-      return;
-    }
-    _observeKuaishouBuffering(
-      value.isInitialized && !value.hasError && value.isBuffering,
-    );
-    if (!value.isInitialized ||
-        value.hasError ||
-        value.isBuffering ||
-        !value.isPlaying) {
-      _ohosHealthyPlaybackSince = null;
-      _lastOhosPlaybackPosition = value.position;
-      return;
-    }
-    final now = DateTime.now();
-    final positionProgressed = didOhosPlaybackTimelineProgress(
-      current: value.position,
-      previous: _lastOhosPlaybackPosition,
-    );
-    if (positionProgressed) {
-      _lastOhosPlaybackPosition = value.position;
-    } else if (!_ohosHeartbeatLooksAlive(now)) {
-      // 时间轴不前进、心跳也没来：不能认定为健康播放。
-      return;
-    }
-    _ohosHealthyPlaybackSince ??= now;
-    if (mediaErrorRetryCount > 0 &&
-        now.difference(_ohosHealthyPlaybackSince!) >=
-            const Duration(seconds: 20)) {
-      Log.d("鸿蒙播放器已稳定播放，重置错误重试计数");
-      mediaErrorRetryCount = 0;
-    }
-  }
-
-  /// 原生心跳是否表明播放器仍在推进。
-  ///
-  /// 心跳约每秒一次，这里给足容忍窗口，避免一次调度抖动就被判成不活。
-  bool _ohosHeartbeatLooksAlive(DateTime now) {
-    final lastHeartbeatAt = _ohosLastHeartbeatAt;
-    return lastHeartbeatAt != null &&
-        now.difference(lastHeartbeatAt) < ohosHeartbeatStallTimeout;
-  }
-
-  /// 挂起一次鸿蒙自动重连，等原生播放确认后再写入健康事件。
-  ///
-  /// 与 mpv 侧的差别：mpv 的 `player.open()` resolve 时链路已经建立，
-  /// 所以那边在重开返回处直接记账；鸿蒙的重开返回只代表请求已发出。
-  ///
-  /// 调用时机要求：必须在 `initPlaylist` 推进 [ohosPlayerRevision] 之后、
-  /// 且在下一帧 widget 重建之前调用（当前两者之间没有 await，成立）。
-  /// 万一将来插入 await 使 initialized 先到，心跳与 15s 超时仍会兜住这次重连，
-  /// 只是恢复耗时会偏长——次数不会丢。
-  void _armOhosReconnect({
-    required LiveReconnectReason reason,
-    required bool? hostChanged,
-    required DateTime? startedAt,
-  }) {
-    final now = DateTime.now();
-    final displaced = _ohosReconnectConfirmation.arm(
-      reason: reason,
-      hostChanged: hostChanged,
-      startedAt: startedAt,
-      now: now,
-      playerGeneration: ohosPlayerRevision.value,
-    );
-    if (displaced != null) {
-      _recordOhosReconnectOutcome(displaced);
-    }
-    _ohosReconnectConfirmationTimer?.cancel();
-    _ohosReconnectConfirmationTimer = Timer(
-      _ohosReconnectConfirmation.confirmationTimeout,
-      () {
-        if (_roomDisposed) {
-          return;
-        }
-        final expired = _ohosReconnectConfirmation.flushIfExpired(
-          DateTime.now(),
-        );
-        if (expired != null) {
-          _recordOhosReconnectOutcome(expired);
-        }
-      },
-    );
-  }
-
-  /// 原生播放确认到达（initialized / 首帧 / 心跳任一），定稿待确认重连。
-  void _confirmOhosReconnect(int playerGeneration) {
-    if (_ohosReconnectConfirmation.pending == null) {
-      return;
-    }
-    final outcome = _ohosReconnectConfirmation.confirm(
-      playerGeneration: playerGeneration,
-      now: DateTime.now(),
-    );
-    if (outcome == null) {
-      return;
-    }
-    _ohosReconnectConfirmationTimer?.cancel();
-    _ohosReconnectConfirmationTimer = null;
-    _recordOhosReconnectOutcome(outcome);
-  }
-
-  void _recordOhosReconnectOutcome(OhosReconnectOutcome outcome) {
-    Log.d(
-      '鸿蒙自动重连记账 reason=${outcome.reason.name} '
-      'confirmed=${outcome.confirmed} '
-      'hostChanged=${outcome.hostChanged} '
-      'recovery=${outcome.recoveryDuration?.inMilliseconds ?? "unknown"}ms '
-      'playerGeneration=${outcome.playerGeneration}',
-    );
-    recordLiveLinkHealthEvent(
-      LiveLinkEventType.cdnReconnect,
-      at: outcome.occurredAt,
-      reconnectReason: outcome.reason,
-      reconnectHostChanged: outcome.hostChanged,
-      reconnectRecoveryDuration: outcome.recoveryDuration,
-    );
-  }
-
-  /// 接收鸿蒙播放器的原生遥测（心跳与缓存深度）。
-  void updateOhosTelemetryForGeneration(
-    int playerGeneration,
-    OhosPlaybackTelemetry telemetry,
-  ) {
-    if (!Utils.isOhos ||
-        _roomDisposed ||
-        playerGeneration != ohosPlayerRevision.value) {
-      return;
-    }
-    // 只有原生时钟跳动算心跳。缓存事件不带 heartbeatAt，避免"缓冲还在报深度"
-    // 被当成"播放器还活着"。
-    final heartbeatAt = telemetry.heartbeatAt;
-    if (heartbeatAt != null) {
-      _ohosLastHeartbeatAt = heartbeatAt;
-      recordOhosNativeHeartbeat(heartbeatAt);
-      // 兜底确认路径：有些直播源 currentTime 恒为 -1，首帧/进度可能都不来，
-      // 心跳是唯一能证明这代播放器真的活了的信号。
-      _confirmOhosReconnect(playerGeneration);
-    }
-    if (telemetry.cacheDuration != null) {
-      recordOhosDemuxerCacheDuration(telemetry.cacheDuration);
-    }
-  }
-
-  void updateOhosVideoStateForGeneration(
-    int playerGeneration,
-    VideoPlayerValue value,
-  ) {
-    if (!Utils.isOhos ||
-        _roomDisposed ||
-        playerGeneration != ohosPlayerRevision.value) {
-      return;
-    }
-    final signals = _ohosPlaybackSignalAdapter.update(
-      roomGeneration: _loadGeneration,
-      playerGeneration: playerGeneration,
-      value: value,
-    );
-    if (signals.isEmpty) {
-      return;
-    }
-    for (final signal in signals) {
-      switch (signal.type) {
-        case OhosPlaybackSignalType.bufferingStarted:
-          recordLiveLinkHealthEvent(
-            LiveLinkEventType.bufferingStarted,
-            at: signal.occurredAt,
-          );
-          break;
-        case OhosPlaybackSignalType.bufferingEnded:
-          recordLiveLinkHealthEvent(
-            LiveLinkEventType.bufferingEnded,
-            at: signal.occurredAt,
-          );
-          break;
-        case OhosPlaybackSignalType.firstFrame:
-        case OhosPlaybackSignalType.initialized:
-          _logOhosPlaybackSignal(signal);
-          // AVPlayer 已接受地址并报出尺寸/时长，或已经出画：
-          // 这才是"重开真的成功了"，可以给待确认重连定稿。
-          _confirmOhosReconnect(signal.playerGeneration);
-          break;
-        case OhosPlaybackSignalType.nativeError:
-        case OhosPlaybackSignalType.sourceReopened:
-          _logOhosPlaybackSignal(signal);
-          break;
-        case OhosPlaybackSignalType.playing:
-        case OhosPlaybackSignalType.positionAdvanced:
-        case OhosPlaybackSignalType.mediaHttpError:
-        case OhosPlaybackSignalType.sourceAssigned:
-        case OhosPlaybackSignalType.disposed:
-          break;
-      }
-    }
-    _observeAutoQualityBuffering(
-      value.isInitialized && !value.hasError && value.isBuffering,
-    );
-    observeAutoNetworkDiagnosisBuffering(
-      value.isInitialized && !value.hasError && value.isBuffering,
-    );
-    updateOhosVideoState(value);
-  }
-
-  void _logOhosPlaybackSignal(OhosPlaybackSignal signal) {
-    Log.d(
-      'OHOS playback signal=${signal.type.name} '
-      'roomGeneration=${signal.roomGeneration} '
-      'playerGeneration=${signal.playerGeneration} '
-      'source=${signal.sourceFingerprint} '
-      'error=${signal.nativeErrorCode ?? "none"}',
-    );
-  }
-
-  void updateOhosFirstFrameForGeneration(int playerGeneration) {
-    if (!Utils.isOhos ||
-        _roomDisposed ||
-        playerGeneration != ohosPlayerRevision.value) {
-      return;
-    }
-    // 首帧是最强的播放确认，即使 markFirstFrame 已去重也要走确认。
-    _confirmOhosReconnect(playerGeneration);
-    final signal = _ohosPlaybackSignalAdapter.markFirstFrame(
-      roomGeneration: _loadGeneration,
-      playerGeneration: playerGeneration,
-    );
-    if (signal == null) {
-      // The value callback may already have de-duplicated the signal.  This
-      // method is still the real native first-frame callback and is therefore
-      // the only place where post-first-frame line selection is scheduled.
-    } else {
-      _logOhosPlaybackSignal(signal);
-    }
-    _scheduleOhosAutoSelectFastestLineAfterFirstFrame(playerGeneration);
-  }
-
-  bool get _ohosPlayerRecoveryInFlight {
-    return _roomSwitching ||
-        _playerReopenCompleter != null ||
-        _ohosPlayerStartedDuringRecovery ||
-        _ohosReconnectConfirmation.pending != null;
-  }
-
-  void _scheduleOhosAutoSelectFastestLineAfterFirstFrame(
-    int playerGeneration,
-  ) {
-    final loadGeneration = _ohosPlayerLoadGeneration;
-    final requestRevision = _ohosPlayerRequestRevision;
-    if (loadGeneration == null || requestRevision == null) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'missing_player_snapshot',
-        playerGeneration: playerGeneration,
-      );
-      return;
-    }
-    if (_ohosAutoLineSelectionScheduledPlayerGeneration == playerGeneration) {
-      return;
-    }
-    // Native callbacks may be delivered more than once.  Reserve this player
-    // generation before any await so duplicate first-frame callbacks cannot
-    // start another probe.
-    _ohosAutoLineSelectionScheduledPlayerGeneration = playerGeneration;
-
-    final manualLineSelectionRevision = _manualLineSelectionRevision;
-    final candidateIndices = resolveOhosAutoLineCandidateIndices(
-      urls: playUrls,
-      currentLineIndex: currentLineIndex,
-    );
-    final initialLineIndex = currentLineIndex;
-    if (!AppSettingsController.instance.autoSelectFastestLine.value) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'setting_disabled',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-    if (!_ohosCurrentPlayerSnapshotIsCurrent(
-      loadGeneration: loadGeneration,
-      requestRevision: requestRevision,
-      playerGeneration: playerGeneration,
-    )) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.stale,
-        reason: 'snapshot_changed_before_measurement',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-    if (!_ohosPlayerAutoLineSelectionAllowed) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'user_playback_operation',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-    if (_ohosPlayerStartedDuringRecovery || _ohosPlayerRecoveryInFlight) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'player_recovery_in_flight',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-    if (_ohosAutoLineSelectionConsumed) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'session_already_evaluated',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-    if (candidateIndices.length <= 1) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'single_protocol_tier_line',
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidateIndices.length,
-        initialLineIndex: initialLineIndex,
-      );
-      return;
-    }
-
-    final candidates = [
-      for (final index in candidateIndices) playUrls[index],
-    ];
-    // One room playback session gets one background decision.  Mark the
-    // decision consumed before yielding to the network so a later recovery
-    // cannot launch a second probe or switch twice.
-    _ohosAutoLineSelectionConsumed = true;
-    _updateOhosAutoLineSelectionDiagnostic(
-      status: OhosAutoLineSelectionStatus.measuring,
-      reason: 'first_frame_received',
-      roomGeneration: loadGeneration,
-      playbackRequestRevision: requestRevision,
-      playerGeneration: playerGeneration,
-      manualLineSelectionRevision: manualLineSelectionRevision,
-      candidateCount: candidates.length,
-      initialLineIndex: initialLineIndex,
-    );
-    unawaited(
-      _selectFastestOhosLineAfterFirstFrame(
-        roomGeneration: loadGeneration,
-        playbackRequestRevision: requestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        initialLineIndex: initialLineIndex,
-        candidateIndices: candidateIndices,
-        candidates: candidates,
-      ),
-    );
-  }
-
-  bool _ohosCurrentPlayerSnapshotIsCurrent({
-    required int loadGeneration,
-    required int requestRevision,
-    required int playerGeneration,
-  }) {
-    return !_roomDisposed &&
-        playerGeneration == ohosPlayerRevision.value &&
-        loadGeneration == _loadGeneration &&
-        requestRevision == _playbackRequestRevision;
-  }
-
-  bool get _ohosPlayerAutoLineSelectionAllowed =>
-      _ohosPlayerStartedDuringRecovery == false &&
-      _ohosCurrentPlayerAllowsAutoLineSelection;
-
-  bool _ohosCurrentPlayerAllowsAutoLineSelection = true;
-
-  Future<void> _selectFastestOhosLineAfterFirstFrame({
-    required int roomGeneration,
-    required int playbackRequestRevision,
-    required int playerGeneration,
-    required int manualLineSelectionRevision,
-    required int initialLineIndex,
-    required List<int> candidateIndices,
-    required List<String> candidates,
-  }) async {
-    int fastest;
-    try {
-      fastest = await NetworkDiagnoseService.findFastestLine(candidates);
-    } catch (e) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.failed,
-        reason: 'measurement_error_${e.runtimeType}',
-        roomGeneration: roomGeneration,
-        playbackRequestRevision: playbackRequestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidates.length,
-        initialLineIndex: initialLineIndex,
-      );
-      // Do not include exception text: network errors may contain a source
-      // URL on some platform implementations.
-      Log.d(
-        '[ohos-auto-line] measurement failed '
-        'errorType=${e.runtimeType} roomGeneration=$roomGeneration '
-        'playbackRequestRevision=$playbackRequestRevision '
-        'playerGeneration=$playerGeneration',
-      );
-      return;
-    }
-
-    final candidateIndex = fastest.clamp(0, candidates.length - 1).toInt();
-
-    final isCurrent = shouldAcceptOhosAutoLineSelection(
-      roomGeneration: roomGeneration,
-      expectedRoomGeneration: _loadGeneration,
-      playbackRequestRevision: playbackRequestRevision,
-      latestPlaybackRequestRevision: _playbackRequestRevision,
-      playerGeneration: playerGeneration,
-      currentPlayerGeneration: ohosPlayerRevision.value,
-      manualLineSelectionRevision: manualLineSelectionRevision,
-      latestManualLineSelectionRevision: _manualLineSelectionRevision,
-      hasActivePlaybackSession: _hasActivePlaybackSession,
-      playerRecovering: _ohosPlayerRecoveryInFlight,
-      autoLineSwitchAlreadyCompleted: _ohosAutoLineSwitchCompleted,
-    );
-    if (!isCurrent) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.stale,
-        reason: 'snapshot_changed_after_measurement',
-        roomGeneration: roomGeneration,
-        playbackRequestRevision: playbackRequestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidates.length,
-        initialLineIndex: initialLineIndex,
-        measuredLineIndex: candidateIndex,
-      );
-      return;
-    }
-
-    final selectedLineIndex = candidateIndices[candidateIndex];
-    if (selectedLineIndex == currentLineIndex) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.skipped,
-        reason: 'current_line_is_fastest',
-        roomGeneration: roomGeneration,
-        playbackRequestRevision: playbackRequestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidates.length,
-        initialLineIndex: initialLineIndex,
-        selectedLineIndex: selectedLineIndex,
-        measuredLineIndex: candidateIndex,
-      );
-      return;
-    }
-
-    // Re-check the active index immediately before changing it.  This closes
-    // the small synchronous gap between the acceptance guard and the call into
-    // the playback state machine.
-    if (currentLineIndex != initialLineIndex ||
-        !_ohosCurrentPlayerSnapshotIsCurrent(
-          loadGeneration: roomGeneration,
-          requestRevision: playbackRequestRevision,
-          playerGeneration: playerGeneration,
-        ) ||
-        _ohosPlayerRecoveryInFlight ||
-        _manualLineSelectionRevision != manualLineSelectionRevision) {
-      _updateOhosAutoLineSelectionDiagnostic(
-        status: OhosAutoLineSelectionStatus.stale,
-        reason: 'selection_changed_before_switch',
-        roomGeneration: roomGeneration,
-        playbackRequestRevision: playbackRequestRevision,
-        playerGeneration: playerGeneration,
-        manualLineSelectionRevision: manualLineSelectionRevision,
-        candidateCount: candidates.length,
-        initialLineIndex: initialLineIndex,
-        selectedLineIndex: selectedLineIndex,
-        measuredLineIndex: candidateIndex,
-      );
-      return;
-    }
-
-    _ohosAutoLineSwitchCompleted = true;
-    _updateOhosAutoLineSelectionDiagnostic(
-      status: OhosAutoLineSelectionStatus.switched,
-      reason: 'fastest_line_selected',
-      roomGeneration: roomGeneration,
-      playbackRequestRevision: playbackRequestRevision,
-      playerGeneration: playerGeneration,
-      manualLineSelectionRevision: manualLineSelectionRevision,
-      candidateCount: candidates.length,
-      initialLineIndex: initialLineIndex,
-      selectedLineIndex: selectedLineIndex,
-      measuredLineIndex: candidateIndex,
-    );
-    Log.i(
-      '[ohos-auto-line] switch requested '
-      'fromLine=${initialLineIndex + 1} toLine=${selectedLineIndex + 1} '
-      'roomGeneration=$roomGeneration '
-      'playbackRequestRevision=$playbackRequestRevision '
-      'playerGeneration=$playerGeneration',
-    );
-    await changePlayLine(selectedLineIndex, persist: false);
   }
 
   void _refreshDanmakuOverlay(String reason) {
@@ -2962,7 +2120,8 @@ class LiveRoomController extends PlayerController
     danmakuController?.resume();
   }
 
-  void _clearContributionRankState({HuyaRankType type = HuyaRankType.interaction}) {
+  void _clearContributionRankState(
+      {HuyaRankType type = HuyaRankType.interaction}) {
     _rankRequestId++;
     huyaRankType.value = type;
     contributionRanks.clear();
@@ -3065,8 +2224,10 @@ class LiveRoomController extends PlayerController
     final requestSiteId = site.id;
     final requestRoomId = roomId;
     final requestId = ++_rankRequestId;
-    bool isCurrent() => requestId == _rankRequestId &&
-        site.id == requestSiteId && roomId == requestRoomId;
+    bool isCurrent() =>
+        requestId == _rankRequestId &&
+        site.id == requestSiteId &&
+        roomId == requestRoomId;
     contributionRankLoading.value = true;
     contributionRankError.value = null;
     try {
@@ -3078,7 +2239,8 @@ class LiveRoomController extends PlayerController
               detail: room,
               type: huyaRankType.value,
             )
-          : await provider.getContributionRank(roomId: room.roomId, detail: room);
+          : await provider.getContributionRank(
+              roomId: room.roomId, detail: room);
       if (!isCurrent()) return;
       contributionRanks.assignAll(ranks.map(_sanitizeContributionRankItem));
       contributionRankFetched.value = true;
@@ -3150,17 +2312,10 @@ class LiveRoomController extends PlayerController
       await cancelAutoPipOnLeave();
       await stopBackgroundPlaybackService();
       await liveDanmaku.stop();
-      if (!Utils.isOhos) {
-        await beforePlayerMutationForRecording();
-        await player.stop();
-      }
-      if (!Utils.isOhos) {
-        setPlaybackKeepScreenAwake(false);
-      }
-      if (Utils.isOhos) {
-        await closePlayerResources();
-        await SystemNavigator.pop();
-      } else if (Platform.isIOS) {
+      await beforePlayerMutationForRecording();
+      await player.stop();
+      setPlaybackKeepScreenAwake(false);
+      if (Platform.isIOS) {
         if (fullScreenState.value || smallWindowState.value) {
           await exitPlayerWindowMode();
         }
@@ -3189,11 +2344,11 @@ class LiveRoomController extends PlayerController
     if (_autoPipAttempting) {
       return false;
     }
-    if (!(Platform.isAndroid || Utils.isOhos) ||
+    if (!Platform.isAndroid ||
         !videoPresentationEnabled ||
         !AppSettingsController.instance.autoPipOnExit.value ||
         !liveStatus.value) {
-      if (Platform.isAndroid || Utils.isOhos) {
+      if (Platform.isAndroid) {
         await cancelAutoPipOnLeave();
       }
       return false;
@@ -3417,7 +2572,7 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _closeRoomResources() async {
-    if (!Utils.isOhos) await recording.close();
+    await recording.close();
     await closeListeningSession();
     await beforePlayerMutationForRecording();
     _cancelHoldPreviewAudioWatchdog();
@@ -3432,12 +2587,10 @@ class LiveRoomController extends PlayerController
     _roomDisposed = true;
     messages.cancelPending();
     await closeListeningSession();
-    if (!Utils.isOhos) {
-      try {
-        await recording.close();
-      } catch (error, stack) {
-        Log.e('离房录制资源仍待清理，保留播放器所有权: $error', stack);
-      }
+    try {
+      await recording.close();
+    } catch (error, stack) {
+      Log.e('离房录制资源仍待清理，保留播放器所有权: $error', stack);
     }
     _cancelHoldPreviewAudioWatchdog();
     await closeFollowHoldPreview();
@@ -3461,9 +2614,6 @@ class LiveRoomController extends PlayerController
     liveRoomRecommendationScrollController.dispose();
     autoExitTimer?.cancel();
     _autoQualityBufferingSubscription?.cancel();
-    _ohosReconnectConfirmationTimer?.cancel();
-    _ohosReconnectConfirmationTimer = null;
-    _ohosReconnectConfirmation.reset();
     _resetKuaishouPlaybackRecoverySession();
     _superChatRefreshTimer?.cancel();
     _liveEventFlowTimer?.cancel();
@@ -3480,7 +2630,7 @@ class LiveRoomController extends PlayerController
     unawaited(
       AppSettingsController.instance.setLastLiveRoomResumePending(false),
     );
-    if (!Utils.isOhos && !isPlayerClosing) {
+    if (!isPlayerClosing) {
       try {
         await beforePlayerMutationForRecording();
         await player.stop();
@@ -3610,7 +2760,6 @@ class LiveRoomController extends PlayerController
     final loadGeneration = ++_loadGeneration;
     _roomDetailLoadingGeneration = loadGeneration;
     _syncCategoryRecommendationContext(hasDetail: false);
-    _resetOhosAutoLineSelectionSession();
     final loadStopwatch = Stopwatch()..start();
     _dismissLiveRoomLoadingOverlay();
     try {
@@ -3936,14 +3085,6 @@ class LiveRoomController extends PlayerController
   Future<int> getQualityLevel() async {
     var qualityLevel = AppSettingsController.instance.qualityLevel.value;
     try {
-      if (Utils.isOhos) {
-        final networkType = await OhosNetworkService.getNetworkType();
-        if (networkType == OhosNetworkType.cellular) {
-          qualityLevel =
-              AppSettingsController.instance.qualityLevelCellular.value;
-        }
-        return qualityLevel;
-      }
       var connectivityResult = await (Connectivity().checkConnectivity());
       if (connectivityResult == ConnectivityResult.mobile) {
         qualityLevel =
@@ -4174,16 +3315,12 @@ class LiveRoomController extends PlayerController
       _autoQualityWarmupStartedForRoom = true;
       final now = DateTime.now();
       _autoQualityBufferTracker.beginWarmup(now);
-      _ohosDegradeEvidence.beginWarmup(now);
       _kuaishouPlaybackRecoveryTracker.beginWarmup(now);
     }
     // 重置播放器错误重试次数
     mediaErrorRetryCount = 0;
     await initPlaylist(
       requestRevision: requestRevision,
-      allowOhosAutoLineSelection:
-          !userInitiatedQualityChange && automaticReconnectReason == null,
-      ohosPlaybackRecovery: automaticReconnectReason != null,
     );
     if (_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       if (userInitiatedQualityChange && _hasActivePlaybackSession) {
@@ -4194,31 +3331,21 @@ class LiveRoomController extends PlayerController
           previousSource,
           _selectedPlaybackSource,
         );
-        if (Utils.isOhos) {
-          _armOhosReconnect(
-            reason: automaticReconnectReason,
-            hostChanged: hostChanged,
-            startedAt: reconnectStartedAt,
-          );
-        } else {
-          final completedAt = DateTime.now();
-          recordLiveLinkHealthEvent(
-            LiveLinkEventType.cdnReconnect,
-            at: completedAt,
-            reconnectReason: automaticReconnectReason,
-            reconnectHostChanged: hostChanged,
-            reconnectRecoveryDuration: completedAt.difference(
-              reconnectStartedAt,
-            ),
-          );
-        }
-      }
-      if (!Utils.isOhos) {
-        _scheduleAutoSelectFastestLine(
-          requestRevision: requestRevision,
-          loadGeneration: loadGeneration,
+        final completedAt = DateTime.now();
+        recordLiveLinkHealthEvent(
+          LiveLinkEventType.cdnReconnect,
+          at: completedAt,
+          reconnectReason: automaticReconnectReason,
+          reconnectHostChanged: hostChanged,
+          reconnectRecoveryDuration: completedAt.difference(
+            reconnectStartedAt,
+          ),
         );
       }
+      _scheduleAutoSelectFastestLine(
+        requestRevision: requestRevision,
+        loadGeneration: loadGeneration,
+      );
     }
   }
 
@@ -4236,7 +3363,6 @@ class LiveRoomController extends PlayerController
           );
     if (persist) {
       _manualLineSelectionRevision += 1;
-      _ohosFailedLineIndices.clear();
     }
     currentLineIndex = index;
     if (persist) {
@@ -4247,7 +3373,6 @@ class LiveRoomController extends PlayerController
     final reopened = await setPlayer(
       reconnectReason: reconnectReason,
       reconnectHostChanged: reconnectHostChanged,
-      suppressOhosAutoLineSelection: persist,
     );
     if (!reopened || !_isCurrentLoad(loadGeneration)) {
       return;
@@ -4261,8 +3386,7 @@ class LiveRoomController extends PlayerController
     required int requestRevision,
     required int loadGeneration,
   }) {
-    if (Utils.isOhos ||
-        !AppSettingsController.instance.autoSelectFastestLine.value ||
+    if (!AppSettingsController.instance.autoSelectFastestLine.value ||
         !_hasActivePlaybackSession ||
         !_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       return;
@@ -4390,8 +3514,6 @@ class LiveRoomController extends PlayerController
 
   Future<void> initPlaylist({
     required int requestRevision,
-    bool allowOhosAutoLineSelection = true,
-    bool ohosPlaybackRecovery = false,
   }) async {
     final loadGeneration = _loadGeneration;
     if (_roomDisposed ||
@@ -4409,56 +3531,15 @@ class LiveRoomController extends PlayerController
     if (currentLineIndex < 0 || currentLineIndex >= playUrls.length) {
       return;
     }
-    // Stop the shared lightweight sampler before either backend changes
-    // source. Its generation gate prevents an older native read from being
-    // accepted after this point.
+    // Stop sampling before switching sources so stale reads are discarded.
     await resetLiveLatencyChase();
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       return;
     }
     // A previous room/line may have been a portrait stream. Reset the hint
-    // for every backend until the newly opened source reports its dimensions.
+    // until the newly opened source reports its dimensions.
     isVertical.value = false;
     resetDecodedVideoSize();
-    if (Utils.isOhos) {
-      currentLineInfo.value = lineDisplayName(currentLineIndex);
-      errorMsg.value = "";
-      final now = DateTime.now();
-      _autoQualityBufferTracker.beginWarmup(now);
-      _ohosDegradeEvidence.beginWarmup(now);
-      await startLivePlaybackLightweightSampling(
-        source: playUrls[currentLineIndex],
-      );
-      _ohosHealthyPlaybackSince = null;
-      _lastOhosPlaybackPosition = Duration.zero;
-      // 新的一代播放器拥有全新的时钟：旧心跳会把“从未起播”伪装成健康。
-      _ohosLastHeartbeatAt = null;
-      resetOhosNativeHeartbeat();
-      final nextPlayerGeneration = ohosPlayerRevision.value + 1;
-      final assigned = _ohosPlaybackSignalAdapter.beginSource(
-        roomGeneration: loadGeneration,
-        playerGeneration: nextPlayerGeneration,
-        source: currentNetworkDiagnosePlaybackUrl,
-        at: now,
-      );
-      Log.d(
-        'OHOS playback signal=${assigned.type.name} '
-        'roomGeneration=${assigned.roomGeneration} '
-        'playerGeneration=${assigned.playerGeneration} '
-        'source=${assigned.sourceFingerprint}',
-      );
-      _ohosPlayerLoadGeneration = loadGeneration;
-      _ohosPlayerRequestRevision = requestRevision;
-      _ohosCurrentPlayerAllowsAutoLineSelection = allowOhosAutoLineSelection;
-      _ohosPlayerStartedDuringRecovery = ohosPlaybackRecovery;
-      ohosPlayerRevision.value = nextPlayerGeneration;
-      _hasActivePlaybackSession = true;
-      waitingForPlaybackUrl.value = false;
-      if (site.id == Constant.kKuaishou) {
-        _restartOnlineRefreshTimer();
-      }
-      return;
-    }
     final reopenCompleter = Completer<void>();
     _playerReopenCompleter = reopenCompleter;
     try {
@@ -4500,7 +3581,8 @@ class LiveRoomController extends PlayerController
       audioOutputFailed.value = false;
       // Warmup 必须覆盖 player.open() 期间产生的起播 buffering 事件。
       markStreamOpening();
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
         return;
       }
@@ -4513,10 +3595,8 @@ class LiveRoomController extends PlayerController
             _isCurrentPlaybackRequest(requestRevision, loadGeneration),
       );
       if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
-        if (!Utils.isOhos) {
-          await beforePlayerMutationForRecording();
-          await player.stop();
-        }
+        await beforePlayerMutationForRecording();
+        await player.stop();
         return;
       }
       await startLivePlaybackLightweightSampling(source: finalUrl);
@@ -4686,7 +3766,8 @@ class LiveRoomController extends PlayerController
       return;
     }
     try {
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
       await player.stop();
       await Future.delayed(const Duration(milliseconds: 120));
     } catch (e, stackTrace) {
@@ -4696,13 +3777,12 @@ class LiveRoomController extends PlayerController
 
   Future<bool> setPlayer({
     bool refreshUrls = false,
-    bool rotateOhosLine = false,
     LiveReconnectReason? reconnectReason,
     bool? reconnectHostChanged,
-    bool suppressOhosAutoLineSelection = false,
   }) async {
     try {
-      await beforePlayerMutationForRecording(resumeRecordingAfterMutation: true);
+      await beforePlayerMutationForRecording(
+          resumeRecordingAfterMutation: true);
     } catch (error, stack) {
       Log.e('开流前录制资源清理失败: $error', stack);
       return false;
@@ -4722,7 +3802,6 @@ class LiveRoomController extends PlayerController
     var playbackUrlRefreshed = false;
     try {
       if (refreshUrls) {
-        final previousLineIndex = currentLineIndex;
         final reloaded = site.id == Constant.kKuaishou
             ? await _reloadKuaishouPlaybackUrls(
                 requestRevision: requestRevision,
@@ -4739,13 +3818,6 @@ class LiveRoomController extends PlayerController
           // temporarily unavailable. Returning here leaves the errored widget
           // on screen forever and prevents the next watchdog retry.
           Log.d("刷新播放地址失败，回退为重新打开当前线路");
-        } else if (rotateOhosLine && Utils.isOhos && playUrls.length > 1) {
-          playbackUrlRefreshed = true;
-          // A fresh URL from the same CDN can still point to the unhealthy edge
-          // node. On the second retry, move to another source before reopening.
-          currentLineIndex = (previousLineIndex + 1) % playUrls.length;
-          currentLineInfo.value = lineDisplayName(currentLineIndex);
-          Log.d("鸿蒙播放恢复切换到线路${currentLineIndex + 1}");
         } else {
           playbackUrlRefreshed = true;
         }
@@ -4756,10 +3828,6 @@ class LiveRoomController extends PlayerController
       _hasActivePlaybackSession = false;
       await initPlaylist(
         requestRevision: requestRevision,
-        allowOhosAutoLineSelection: !suppressOhosAutoLineSelection &&
-            reconnectReason == null &&
-            !refreshUrls,
-        ohosPlaybackRecovery: reconnectReason != null || refreshUrls,
       );
       if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration) ||
           !_hasActivePlaybackSession) {
@@ -4776,26 +3844,16 @@ class LiveRoomController extends PlayerController
               previousSource,
               _selectedPlaybackSource,
             );
-        if (Utils.isOhos) {
-          // 鸿蒙的 initPlaylist 返回时 AVPlayer 还没接受地址，
-          // 挂起等原生确认再记账，否则恢复耗时会偏短。
-          _armOhosReconnect(
-            reason: recordedReason,
-            hostChanged: hostChanged,
-            startedAt: reconnectStartedAt,
-          );
-        } else {
-          final completedAt = DateTime.now();
-          recordLiveLinkHealthEvent(
-            LiveLinkEventType.cdnReconnect,
-            at: completedAt,
-            reconnectReason: recordedReason,
-            reconnectHostChanged: hostChanged,
-            reconnectRecoveryDuration: reconnectStartedAt == null
-                ? null
-                : completedAt.difference(reconnectStartedAt),
-          );
-        }
+        final completedAt = DateTime.now();
+        recordLiveLinkHealthEvent(
+          LiveLinkEventType.cdnReconnect,
+          at: completedAt,
+          reconnectReason: recordedReason,
+          reconnectHostChanged: hostChanged,
+          reconnectRecoveryDuration: reconnectStartedAt == null
+              ? null
+              : completedAt.difference(reconnectStartedAt),
+        );
       }
       return true;
     } catch (e, stackTrace) {
@@ -4840,11 +3898,9 @@ class LiveRoomController extends PlayerController
       }
       final refreshUrls =
           mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
-        rotateOhosLine: rotateOhosLine,
         reconnectReason: LiveReconnectReason.mediaEnd,
       );
       return;
@@ -4857,14 +3913,6 @@ class LiveRoomController extends PlayerController
       // S2-T1 修复：播放中断后恢复状态轮询，重新以详情确认直播状态
       // （此前稳定播放期取消了轮询，若不恢复则下播/复播都无法被发现）。
       _restartOnlineRefreshTimer();
-      if (Utils.isOhos) {
-        // AVPlayer completion is not sufficient evidence that a live room is
-        // offline. Keep the room active; the independent room-status polling
-        // will confirm a real stop after consecutive responses.
-        errorMsg.value = "直播流已中断，请稍后重试或切换线路";
-        await _tryAutoSwitchToNextLiveRoom(reason: "playback_failure");
-        return;
-      }
       if (site.id == Constant.kHuya) {
         // 已判定下播或已达重试上限时停止重试，走切房/直播状态确认，
         // 避免主播下播/断流后无限回退重试。重试计数不清零，保证有界。
@@ -4928,11 +3976,9 @@ class LiveRoomController extends PlayerController
       }
       final refreshUrls =
           mediaErrorRetryCount > 0 && _shouldRefreshUrlsOnPlaybackRetry;
-      final rotateOhosLine = Utils.isOhos && refreshUrls;
       mediaErrorRetryCount += 1;
       await setPlayer(
         refreshUrls: refreshUrls,
-        rotateOhosLine: rotateOhosLine,
         reconnectReason: LiveReconnectReason.mediaError,
       );
       return;
@@ -5198,19 +4244,6 @@ class LiveRoomController extends PlayerController
     if (detail.value == null) {
       return;
     }
-    if (Utils.isOhos) {
-      try {
-        await OhosDocumentService.shareText(
-          detail.value!.url,
-          title: detail.value!.title,
-          isUrl: true,
-        );
-      } catch (e) {
-        Log.logPrint(e);
-        SmartDialog.showToast("分享失败：$e");
-      }
-      return;
-    }
     try {
       await Share.share(
         detail.value!.url,
@@ -5284,15 +4317,14 @@ class LiveRoomController extends PlayerController
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!Utils.isOhos)
-                  Obx(
-                    () => SettingsSwitch(
-                      title: "硬件解码",
-                      subtitle: "播放失败可尝试关闭此选项",
-                      value: settings.hardwareDecode.value,
-                      onChanged: settings.setHardwareDecode,
-                    ),
+                Obx(
+                  () => SettingsSwitch(
+                    title: "硬件解码",
+                    subtitle: "播放失败可尝试关闭此选项",
+                    value: settings.hardwareDecode.value,
+                    onChanged: settings.setHardwareDecode,
                   ),
+                ),
                 if (Platform.isAndroid) ...[
                   AppStyle.divider,
                   Obx(
@@ -5304,7 +4336,7 @@ class LiveRoomController extends PlayerController
                     ),
                   ),
                 ],
-                if (!Utils.isOhos) AppStyle.divider,
+                AppStyle.divider,
                 Obx(
                   () => SettingsSwitch(
                     title: "后台播放",
@@ -5459,8 +4491,8 @@ class LiveRoomController extends PlayerController
             shrinkWrap: true,
             padding: AppStyle.edgeInsetsV12,
             children: [
-              if (!Utils.isOhos) RecordingMenuTile(
-                recording: recording, closeMenu: () => Get.back()),
+              RecordingMenuTile(
+                  recording: recording, closeMenu: () => Get.back()),
               if (supportsDouyinDualScreenLayout) ...[
                 const Padding(
                   padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -5541,8 +4573,8 @@ class LiveRoomController extends PlayerController
     if (categoryResolver is LiveRoomCategoryResolver) {
       return _roomDetailLoadingGeneration == _loadGeneration
           ? null
-          : _categoryRecommendationState.categoryFor(
-              _categoryRecommendationKey(roomDetail));
+          : _categoryRecommendationState
+              .categoryFor(_categoryRecommendationKey(roomDetail));
     }
     if (roomDetail == null) {
       return null;
@@ -5638,8 +4670,8 @@ class LiveRoomController extends PlayerController
       _categoryRecommendationRevision.value;
       return _currentCategoryRecommendationStatus ==
               LiveRoomCategoryResolutionStatus.available &&
-          _categoryRecommendationState.categoryFor(
-                  _categoryRecommendationKey(detail.value)) !=
+          _categoryRecommendationState
+                  .categoryFor(_categoryRecommendationKey(detail.value)) !=
               null;
     }
     return _buildRecommendationCategory() != null;
@@ -5665,7 +4697,8 @@ class LiveRoomController extends PlayerController
         case LiveRoomCategoryResolutionStatus.failed:
           return "分区识别失败，重新打开快捷入口可重试";
         case LiveRoomCategoryResolutionStatus.available:
-          final category = state.categoryFor(_categoryRecommendationKey(roomDetail));
+          final category =
+              state.categoryFor(_categoryRecommendationKey(roomDetail));
           if (category == null) return "当前直播间暂无可用分区标签";
           final parentName = (roomDetail?.categoryParentName ?? "").trim();
           if (parentName.isNotEmpty && parentName != category.name) {
@@ -5686,8 +4719,7 @@ class LiveRoomController extends PlayerController
   }
 
   bool get useFullscreenSidePanelMenus =>
-      fullScreenState.value &&
-      (Platform.isAndroid || Platform.isIOS || Utils.isOhos);
+      fullScreenState.value && (Platform.isAndroid || Platform.isIOS);
 
   List<String> get enabledQuickAccessKeys {
     final settings = AppSettingsController.instance;
@@ -5733,11 +4765,11 @@ class LiveRoomController extends PlayerController
       title: contributionRankTitle,
       maxHeightFactor: .75,
       child: Obx(() => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: contributionRanks.isEmpty ? 300 : double.infinity,
-        ),
-        child: LiveContributionRankPanel(controller: this),
-      )),
+            constraints: BoxConstraints(
+              maxHeight: contributionRanks.isEmpty ? 300 : double.infinity,
+            ),
+            child: LiveContributionRankPanel(controller: this),
+          )),
     );
   }
 
@@ -6134,10 +5166,6 @@ class LiveRoomController extends PlayerController
   }
 
   void startFollowHoldPreview(FollowUser follow) {
-    if (Utils.isOhos) {
-      SmartDialog.showToast("鸿蒙版暂不支持长按预览");
-      return;
-    }
     if (Platform.isIOS && !_holdPreviewEnabledOnIos) {
       SmartDialog.showToast("当前 iOS 版本暂未开放长按预览");
       return;
@@ -7167,13 +6195,6 @@ class LiveRoomController extends PlayerController
   }
 
   bool _shouldResumeAfterInlineMultiRoom() {
-    if (Utils.isOhos) {
-      final value = ohosVideoController?.value;
-      return shouldResumeLiveRoomAfterInlineMultiRoom(
-        playing: value?.isPlaying ?? false,
-        buffering: value?.isBuffering ?? false,
-      );
-    }
     return shouldResumeLiveRoomAfterInlineMultiRoom(
       playing: player.state.playing,
       buffering: player.state.buffering,
@@ -7181,10 +6202,6 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _pauseForInlineMultiRoom() async {
-    if (Utils.isOhos) {
-      await ohosVideoController?.pause();
-      return;
-    }
     await suspendLiveLatencyChase(MpvLiveLatencyProtectionReason.sourceChanged);
     await beforePlayerMutationForRecording();
     await player.pause();
@@ -7193,16 +6210,6 @@ class LiveRoomController extends PlayerController
   Future<void> _resumeAfterInlineMultiRoom(
     Duration? positionBeforeMultiRoom,
   ) async {
-    if (Utils.isOhos) {
-      final controller = ohosVideoController;
-      if (controller != null &&
-          controller.value.isInitialized &&
-          !controller.value.hasError) {
-        await controller.play();
-        updateOhosVideoState(controller.value);
-      }
-      return;
-    }
     await player.play();
     await resumeLiveLatencyChase();
     await Future.delayed(const Duration(milliseconds: 800));
@@ -7429,29 +6436,13 @@ class LiveRoomController extends PlayerController
   /// 切换房间时先撤销旧播放会话，避免新房间详情失败后旧流继续出声。
   ///
   /// 快手限流时不会进入获取播放地址的流程，因此不能依赖后续
-  /// [getPlayUrl] 清理旧的播放地址。鸿蒙播放器也需要主动暂停，否则
-  /// 错误页面移除播放组件后，原生 AVPlayer 仍可能短暂保持播放。
+  /// [getPlayUrl] 清理旧的播放地址。
   Future<void> _stopPlaybackForRoomSwitch() async {
     _playbackRequestRevision += 1;
     _hasActivePlaybackSession = false;
     playUrls.clear();
     currentLineIndex = -1;
     currentLineInfo.value = "";
-
-    if (Utils.isOhos) {
-      final controller = ohosVideoController;
-      if (controller != null) {
-        try {
-          await controller.pause();
-        } catch (e) {
-          Log.d("切换直播间时暂停鸿蒙播放器失败: $e");
-        }
-        updateOhosVideoState(controller.value);
-      }
-      // 让 OhosVideoPlayer 丢弃旧代次，即使旧原生回调晚到也不会影响新房间。
-      ohosPlayerRevision.value += 1;
-      return;
-    }
 
     await beforePlayerMutationForRecording();
     await player.stop();
@@ -7477,8 +6468,9 @@ ${errorStackTrace ?? ""}''');
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!Utils.isOhos && (Platform.isAndroid || Platform.isIOS) &&
-        (state == AppLifecycleState.paused || state == AppLifecycleState.hidden)) {
+    if ((Platform.isAndroid || Platform.isIOS) &&
+        (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
       // Invalidate a resume even when there is no active segment to stop.
       unawaited(recording.stop(reason: '进入后台').catchError((Object error) {
         Log.logPrint('后台停止录制失败: $error');
@@ -7499,17 +6491,9 @@ ${errorStackTrace ?? ""}''');
       isBackground = true;
       _backgroundedAt ??= DateTime.now();
       _positionBeforeBackground ??= _lastKnownPlayerPosition;
-      if (!Utils.isOhos) {
-        // 记录后台前的播放状态，供回前台时判断是否真的需要恢复播放。
-        _wasPlayingBeforeBackground ??= player.state.playing;
-      }
-      if (Utils.isOhos && _ohosWasPlayingBeforeBackground == null) {
-        _ohosWasPlayingBeforeBackground = ohosPlaying.value;
-        if (!_allowBackgroundPlayback && !pipPlaybackActiveOrPrepared) {
-          unawaited(ohosVideoController?.pause());
-        }
-      }
-      if (!_allowBackgroundPlayback && !Utils.isOhos) {
+      // 记录后台前的播放状态，供回前台时判断是否真的需要恢复播放。
+      _wasPlayingBeforeBackground ??= player.state.playing;
+      if (!_allowBackgroundPlayback) {
         unawaited(
           AppSettingsController.instance.saveLastLiveRoom(
             siteId: site.id,
@@ -7529,21 +6513,18 @@ ${errorStackTrace ?? ""}''');
       _refreshDanmakuOverlay("返回前台");
       var backgroundedAt = _backgroundedAt;
       var positionBeforeBackground = _positionBeforeBackground;
-      var ohosWasPlayingBeforeBackground = _ohosWasPlayingBeforeBackground;
       var wasPlayingBeforeBackground = _wasPlayingBeforeBackground;
       // Always release the lifecycle gate. The user-pause gate remains
       // independent, so this does not restart a stream paused by the user.
       unawaited(resumeLiveLatencyChase(appForegrounded: true));
       _backgroundedAt = null;
       _positionBeforeBackground = null;
-      _ohosWasPlayingBeforeBackground = null;
       _wasPlayingBeforeBackground = null;
       unawaited(
         _recoverPlaybackAfterForeground(
           "返回前台",
           since: backgroundedAt,
           previousPosition: positionBeforeBackground,
-          ohosWasPlaying: ohosWasPlayingBeforeBackground,
           wasPlaying: wasPlayingBeforeBackground,
         ),
       );
@@ -7560,55 +6541,8 @@ ${errorStackTrace ?? ""}''');
     String reason, {
     required DateTime? since,
     required Duration? previousPosition,
-    required bool? ohosWasPlaying,
     required bool? wasPlaying,
   }) async {
-    if (Utils.isOhos) {
-      if (ohosWasPlaying != true ||
-          since == null ||
-          !liveStatus.value ||
-          currentLineIndex < 0 ||
-          playUrls.isEmpty ||
-          DateTime.now().difference(since) < const Duration(seconds: 3)) {
-        return;
-      }
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (isBackground) {
-        return;
-      }
-      final controller = ohosVideoController;
-      if (controller != null &&
-          controller.value.isInitialized &&
-          !controller.value.hasError) {
-        if (!controller.value.isPlaying) {
-          try {
-            await controller.play();
-            updateOhosVideoState(controller.value);
-            return;
-          } catch (e) {
-            Log.d("$reason 后恢复鸿蒙播放器失败，准备重新加载: $e");
-          }
-        } else {
-          // 仍在"播放"不代表流健康：断流后 HLS 直播窗口停滞，AVPlayer 可能
-          // 停在最后一个 GOP 长时间无进度。先检测断流（异常/长时间无进度），
-          // 命中就走 setPlayer(refreshUrls) 重连，避免 play() 造成假播放。
-          if (_ohosPlaybackLooksStalled(controller)) {
-            Log.d("$reason 后鸿蒙播放器疑似断流，重新加载");
-            await setPlayer(
-              refreshUrls: false,
-              reconnectReason: LiveReconnectReason.playbackUrlRefresh,
-            );
-            return;
-          }
-          return;
-        }
-      }
-      await setPlayer(
-        refreshUrls: false,
-        reconnectReason: LiveReconnectReason.playbackUrlRefresh,
-      );
-      return;
-    }
     if (since == null ||
         previousPosition == null ||
         wasPlaying != true ||
@@ -7639,34 +6573,6 @@ ${errorStackTrace ?? ""}''');
     );
   }
 
-  /// 返回前台时判定鸿蒙 AVPlayer 是否已断流：出错或长时间无进度推进。
-  ///
-  /// 允许后台继续播放时，断流后 HLS 直播窗口会停滞，position 不再推进；
-  /// 与 [updateOhosVideoState] 维护的最后健康进度对比即可发现假播放。
-  ///
-  /// 分层兜底：position 不可用（部分直播源 currentTime 恒为 -1）时退到原生心跳；
-  /// 两者都没有过任何证据时保守视为健康，交给正常 play() 路径，宁可漏判也不要
-  /// 把一路正常播放的画面重连掉。
-  bool _ohosPlaybackLooksStalled(VideoPlayerController controller) {
-    final value = controller.value;
-    if (value.hasError) {
-      return true;
-    }
-    if (!value.isPlaying) {
-      return false;
-    }
-    if (_lastOhosPlaybackPosition > Duration.zero) {
-      return !didOhosPlaybackTimelineProgress(
-        current: value.position,
-        previous: _lastOhosPlaybackPosition,
-      );
-    }
-    if (_ohosLastHeartbeatAt != null) {
-      return !_ohosHeartbeatLooksAlive(DateTime.now());
-    }
-    return false;
-  }
-
   @override
   void onWindowBlur() {
     _windowBlurredAt = DateTime.now();
@@ -7688,7 +6594,6 @@ ${errorStackTrace ?? ""}''');
         "窗口重新聚焦",
         since: windowBlurredAt,
         previousPosition: positionBeforeWindowBlur,
-        ohosWasPlaying: null,
         wasPlaying: wasPlayingBeforeWindowBlur,
       ),
     );

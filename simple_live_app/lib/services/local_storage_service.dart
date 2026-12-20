@@ -90,10 +90,6 @@ class LocalStorageService extends GetxService {
   static const String kChatBubbleStyle = "ChatBubbleStyle";
   static const String kQualityLevel = "QualityLevel";
   static const String kQualityLevelCellular = "QualityLevelCellular";
-  static const String kOhosAutoQualityDegrade = "OhosAutoQualityDegrade";
-  static const String kOhosNetworkFluctuationNotice =
-      "OhosNetworkFluctuationNotice";
-  static const String kOhosPlaybackProfile = "OhosPlaybackProfile";
   static const String kAutoExitEnable = "AutoExitEnable";
   static const String kAutoExitDuration = "AutoExitDuration";
   static const String kRoomAutoExitDuration = "RoomAutoExitDuration";
@@ -160,8 +156,6 @@ class LocalStorageService extends GetxService {
   static const String kImportedMpvConfPath = "ImportedMpvConfPath";
   static const String kAutoUpdateFollowEnable = "AutoUpdateFollowEnable";
 
-  /// 鸿蒙后台特别关注检查开关（默认关闭，开启会增加耗电）。
-  static const String kOhosBackgroundFollowCheck = "OhosBackgroundFollowCheck";
   static const String kUpdateFollowDuration = "AutoUpdateFollowDuration";
   static const String kUpdateFollowThreadCount = "UpdateFollowThreadCount";
   static const String kFollowPageSize = "FollowPageSize";
@@ -184,8 +178,8 @@ class LocalStorageService extends GetxService {
 
   Future init() async {
     const settingsBoxName = "LocalStorage";
-    final hadSettingsBox =
-        Hive.isBoxOpen(settingsBoxName) || await Hive.boxExists(settingsBoxName);
+    final hadSettingsBox = Hive.isBoxOpen(settingsBoxName) ||
+        await Hive.boxExists(settingsBoxName);
     settingsBox = await Hive.openBox(settingsBoxName);
     // 已有设置箱即使为空，也应沿用旧版默认值。
     if (!hadSettingsBox && settingsBox.isEmpty) {

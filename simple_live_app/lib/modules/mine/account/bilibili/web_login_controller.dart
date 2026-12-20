@@ -1,26 +1,17 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class BiliBiliWebLoginController extends BaseController {
   static const _loginUrl = 'https://passport.bilibili.com/login';
-  static const _userAgent =
-      'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
-  static const _ohosWebCookieChannel =
-      MethodChannel('simple_live/ohos_web_cookie');
 
   InAppWebViewController? webViewController;
-  ohos_webview.WebViewController? ohosWebViewController;
   final CookieManager cookieManager = CookieManager.instance();
   final progress = 0.0.obs;
   final checking = false.obs;
@@ -31,9 +22,6 @@ class BiliBiliWebLoginController extends BaseController {
   @override
   void onInit() {
     super.onInit();
-    if (Utils.isOhos) {
-      _initializeOhosWebView();
-    }
     _sessionPollTimer = Timer.periodic(
       const Duration(seconds: 2),
       (_) {
@@ -48,40 +36,6 @@ class BiliBiliWebLoginController extends BaseController {
   void onClose() {
     _sessionPollTimer?.cancel();
     super.onClose();
-  }
-
-  void _initializeOhosWebView() {
-    final controller = ohos_webview.WebViewController()
-      ..setJavaScriptMode(ohos_webview.JavaScriptMode.unrestricted)
-      ..setUserAgent(_userAgent)
-      ..setNavigationDelegate(
-        ohos_webview.NavigationDelegate(
-          onProgress: (value) => progress.value = value / 100,
-          onPageStarted: (_) {
-            _pageReady = false;
-            progress.value = 0;
-            errorMessage.value = '';
-          },
-          onPageFinished: (_) {
-            _pageReady = true;
-            progress.value = 1;
-            unawaited(logined(silent: true));
-          },
-          onUrlChange: (_) {
-            if (_pageReady) {
-              unawaited(logined(silent: true));
-            }
-          },
-          onWebResourceError: (error) {
-            if (error.isForMainFrame == true) {
-              progress.value = 1;
-              errorMessage.value = error.description;
-            }
-          },
-        ),
-      );
-    ohosWebViewController = controller;
-    controller.loadRequest(Uri.parse(_loginUrl));
   }
 
   void onWebViewCreated(InAppWebViewController controller) {
@@ -118,11 +72,7 @@ class BiliBiliWebLoginController extends BaseController {
 
   Future<void> reload() async {
     errorMessage.value = '';
-    if (Utils.isOhos) {
-      await ohosWebViewController?.reload();
-    } else {
-      await webViewController?.reload();
-    }
+    await webViewController?.reload();
   }
 
   void toQRLogin() async {
@@ -172,40 +122,16 @@ class BiliBiliWebLoginController extends BaseController {
       'https://www.bilibili.com',
       'https://passport.bilibili.com',
     ]) {
-      if (Utils.isOhos) {
-        final cookie = await _ohosWebCookieChannel.invokeMethod<String>(
-              'getCookie',
-              {'url': url},
-            ) ??
-            '';
-        _mergeCookieString(values, cookie);
-      } else {
-        final cookies = await cookieManager.getCookies(url: WebUri(url));
-        for (final cookie in cookies) {
-          if (cookie.name.isNotEmpty && cookie.value.isNotEmpty) {
-            values[cookie.name] = cookie.value;
-          }
+      final cookies = await cookieManager.getCookies(url: WebUri(url));
+      for (final cookie in cookies) {
+        if (cookie.name.isNotEmpty && cookie.value.isNotEmpty) {
+          values[cookie.name] = cookie.value;
         }
       }
     }
     return values.entries
         .map((entry) => '${entry.key}=${entry.value}')
         .join('; ');
-  }
-
-  void _mergeCookieString(Map<String, String> values, String cookie) {
-    for (final part in cookie.split(';')) {
-      final item = part.trim();
-      final separator = item.indexOf('=');
-      if (separator <= 0) {
-        continue;
-      }
-      final name = item.substring(0, separator).trim();
-      final value = item.substring(separator + 1).trim();
-      if (name.isNotEmpty && value.isNotEmpty) {
-        values[name] = value;
-      }
-    }
   }
 }
 

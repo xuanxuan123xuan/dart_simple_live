@@ -27,7 +27,6 @@ enum AppUpdatePlatform {
   windows,
   linux,
   macos,
-  ohos,
   tv;
 
   String get label => switch (this) {
@@ -35,7 +34,6 @@ enum AppUpdatePlatform {
         AppUpdatePlatform.windows => 'Windows',
         AppUpdatePlatform.linux => 'Linux',
         AppUpdatePlatform.macos => 'macOS',
-        AppUpdatePlatform.ohos => 'HarmonyOS',
         AppUpdatePlatform.tv => 'Android TV',
       };
 
@@ -59,9 +57,6 @@ enum AppUpdatePlatform {
     if (lower.contains('-macos.')) {
       return AppUpdatePlatform.macos;
     }
-    if (lower.contains('-ohos-')) {
-      return AppUpdatePlatform.ohos;
-    }
     return null;
   }
 }
@@ -73,7 +68,6 @@ enum AppUpdatePackageKind {
   appImage,
   deb,
   dmg,
-  hap,
   aab,
   ipa;
 
@@ -84,7 +78,6 @@ enum AppUpdatePackageKind {
         AppUpdatePackageKind.appImage => 'AppImage',
         AppUpdatePackageKind.deb => 'DEB',
         AppUpdatePackageKind.dmg => 'DMG',
-        AppUpdatePackageKind.hap => 'HAP',
         AppUpdatePackageKind.aab => 'AAB',
         AppUpdatePackageKind.ipa => 'IPA',
       };
@@ -96,7 +89,6 @@ enum AppUpdatePackageKind {
     if (lower.endsWith('.appimage')) return AppUpdatePackageKind.appImage;
     if (lower.endsWith('.deb')) return AppUpdatePackageKind.deb;
     if (lower.endsWith('.dmg')) return AppUpdatePackageKind.dmg;
-    if (lower.endsWith('.hap')) return AppUpdatePackageKind.hap;
     if (lower.endsWith('.apk')) return AppUpdatePackageKind.apk;
     if (lower.endsWith('.aab')) return AppUpdatePackageKind.aab;
     if (lower.endsWith('.ipa')) return AppUpdatePackageKind.ipa;

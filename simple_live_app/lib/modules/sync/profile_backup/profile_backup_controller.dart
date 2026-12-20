@@ -9,7 +9,6 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_import_dialog.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -98,17 +97,6 @@ class ProfileBackupController extends BaseController {
         options: options,
       );
       final fileName = _exportFileName(options);
-      if (Utils.isOhos) {
-        final saved = await OhosDocumentService.saveText(
-          fileName: fileName,
-          extension: 'json',
-          content: content,
-        );
-        if (saved) {
-          SmartDialog.showToast("已导出配置包");
-        }
-        return;
-      }
       final inlineSave = Platform.isAndroid || Platform.isIOS || kIsWeb;
       final path = await FilePicker.platform.saveFile(
         allowedExtensions: ["json"],
@@ -192,14 +180,6 @@ class ProfileBackupController extends BaseController {
 
   /// 返回 null 表示用户取消了选择。
   Future<String?> _pickProfileContent() async {
-    if (Utils.isOhos) {
-      // 与导出一致：调用鸿蒙文件管理器选择配置包，而非粘贴 JSON。
-      final content = await OhosDocumentService.pickText();
-      if (content == null || content.trim().isEmpty) {
-        return null;
-      }
-      return content;
-    }
     final picked = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ["json"],

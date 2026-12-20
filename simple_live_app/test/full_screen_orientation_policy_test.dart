@@ -33,28 +33,7 @@ void main() {
     expect(initPlaylist, contains('isVertical.value = false;'));
     expect(
       initPlaylist.indexOf('isVertical.value = false;'),
-      lessThan(initPlaylist.indexOf('if (Utils.isOhos)')),
+      lessThan(initPlaylist.indexOf('await openListeningMedia(')),
     );
-  });
-
-  test('OHOS fullscreen exit releases rather than forces orientation', () {
-    final player = File(
-      'lib/modules/live_room/player/player_controller.dart',
-    ).readAsStringSync();
-    final exitStart = player.indexOf('Future<void> exitFull()');
-    final ohosExitEnd = player.indexOf(
-      'if (Platform.isAndroid || Platform.isIOS)',
-      exitStart,
-    );
-    final ohosExit = player.substring(exitStart, ohosExitEnd);
-
-    expect(
-      ohosExit,
-      contains(
-        'SystemChrome.setPreferredOrientations(DeviceOrientation.values)',
-      ),
-    );
-    expect(ohosExit, isNot(contains('DeviceOrientation.portraitUp')));
-    expect(ohosExit, isNot(contains('_waitForOhosViewport(portrait: true)')));
   });
 }

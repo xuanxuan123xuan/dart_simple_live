@@ -37,16 +37,13 @@ void main() {
     }
   });
 
-  test('OHOS cold start clears pending room without restoring it', () async {
-    await storage.setValue(
-      LocalStorageService.kLastLiveRoomResumePending,
-      true,
-    );
+  test('cold start restores a pending room only once', () async {
     final settings = AppSettingsController();
-
-    final room = await settings.consumePendingLastLiveRoom(restore: false);
-
-    expect(room, isNull);
+    await settings.saveLastLiveRoom(
+        siteId: 'douyu', roomId: '123', resumePending: true);
+    expect(await settings.consumePendingLastLiveRoom(),
+        {'siteId': 'douyu', 'roomId': '123'});
+    expect(await settings.consumePendingLastLiveRoom(), isNull);
     expect(
       storage.getValue(
         LocalStorageService.kLastLiveRoomResumePending,

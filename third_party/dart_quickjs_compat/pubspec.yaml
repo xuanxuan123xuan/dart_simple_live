@@ -1,5 +1,5 @@
 name: dart_quickjs
-description: Dart 3.4 compatible QuickJS adapter for the HarmonyOS build.
+description: Synchronous JavaScript adapter for Simple Live.
 version: 1.0.0
 publish_to: none
 

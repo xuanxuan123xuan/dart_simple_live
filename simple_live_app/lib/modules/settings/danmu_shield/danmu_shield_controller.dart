@@ -10,7 +10,6 @@ import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_input_dialog.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
 
 class DanmuShieldController extends BaseController {
   final TextEditingController textEditingController = TextEditingController();
@@ -206,18 +205,6 @@ class DanmuShieldController extends BaseController {
       final fileName =
           'SimpleLiveShield_${DateTime.now().millisecondsSinceEpoch ~/ 1000}.json';
       final content = settingsController.generateShieldPresetJson();
-      if (Utils.isOhos) {
-        final saved = await OhosDocumentService.saveText(
-          fileName: fileName,
-          extension: 'json',
-          content: content,
-        );
-        if (saved) {
-          SmartDialog.showToast("已导出屏蔽预设");
-        }
-        return;
-      }
-
       var dir = "";
       if (Platform.isIOS) {
         dir = (await getApplicationDocumentsDirectory()).path;

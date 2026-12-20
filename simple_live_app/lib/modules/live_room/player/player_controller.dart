@@ -20,7 +20,6 @@ import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/custom_throttle.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
 import 'package:simple_live_app/modules/live_room/player/player_volume_session_policy.dart';
@@ -35,7 +34,6 @@ import 'package:simple_live_app/services/live_link_health_tracker.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_sampling_loop.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
-import 'package:simple_live_app/services/ohos_pip_service.dart';
 import 'package:simple_live_app/services/ios_video_output_size.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
@@ -43,9 +41,7 @@ import 'package:simple_live_app/services/player_resource_lifecycle.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:simple_live_app/services/windows_fullscreen_service.dart';
-import 'package:video_player/video_player.dart';
 
-const _ohosMediaChannel = MethodChannel('simple_live/ohos_media');
 const _androidWindowChannel = MethodChannel('simple_live/app_window');
 int _androidWindowHandlerGeneration = 0;
 
@@ -182,10 +178,6 @@ mixin PlayerMixin {
   }
 
   Future<void> _preparePlayerView() async {
-    if (Utils.isOhos) {
-      playerViewReady.value = !lifecycleClosing;
-      return;
-    }
     var status = await PlayerRetirementCoordinator.shared.waitUntilReleased(
       instanceId: playerLifecycleInstanceId,
       timeout: _nativePlayerOperationTimeout,
@@ -209,9 +201,7 @@ mixin PlayerMixin {
   }
 
   bool get listeningPlaybackAvailable =>
-      hasMpvPlayer &&
-      _playerInitialized &&
-      player.state.playlist.medias.isNotEmpty;
+      _playerInitialized && player.state.playlist.medias.isNotEmpty;
 
   /// Room integrations can veto listening while a recorder is active/starting.
   bool get listeningRecordingBusy => false;
@@ -350,7 +340,6 @@ mixin PlayerMixin {
   StreamSubscription? _androidTrackSubscription;
   GlobalKey<VideoState> globalPlayerKey = GlobalKey<VideoState>();
   GlobalKey globalDanmuKey = GlobalKey();
-  GlobalKey ohosScreenshotKey = GlobalKey();
   PlaybackDisplayLease? _playbackDisplayLease;
 
   void initPlaybackDisplayLease() {
@@ -377,10 +366,6 @@ mixin PlayerMixin {
   }
 
   /// media_kit 播放器实例。
-  ///
-  /// OHOS 上不初始化 media_kit（见 `main.dart` 跳过 `MediaKit.ensureInitialized()`），
-  /// 播放走 [ohosVideoController]。因此这里只在非 OHOS 平台惰性构造，
-  /// 通过 [player] getter 访问以便在缺少平台守卫时给出明确报错。
   late final Player _mpvPlayer = Player(
     configuration: PlayerConfiguration(
       title: "Simple Live Player",
@@ -393,22 +378,10 @@ mixin PlayerMixin {
   bool _mpvPlayerCreated = false;
 
   /// 播放器实例
-  ///
-  /// 在 OHOS 上访问会抛出 [StateError]，提示调用点缺少 `Utils.isOhos` 守卫。
-  /// 这样可以避免在未初始化 media_kit 的情况下构造 mpv 实例导致的原生崩溃。
   Player get player {
-    if (Utils.isOhos) {
-      throw StateError(
-        'media_kit player 在 OHOS 上不可用：该平台使用 video_player'
-        '（ohosVideoController）播放。此调用点缺少 Utils.isOhos 守卫。',
-      );
-    }
     _mpvPlayerCreated = true;
     return _mpvPlayer;
   }
-
-  /// 当前平台是否存在可用的 media_kit 播放器。
-  bool get hasMpvPlayer => !Utils.isOhos;
 
   /// Safe, signature-free target used by shadow health logs.
   String get liveLinkHealthTarget => 'unknown';
@@ -429,12 +402,8 @@ mixin PlayerMixin {
   final LiveLinkHealthShadowCollector _liveLinkHealthCollector =
       LiveLinkHealthShadowCollector(
     tracker: LiveLinkHealthTracker(
-      capabilities: LiveLinkHealthCapabilities(
-        // AVPlayer 没有等价的音频欠载回调，保持 unsupported。
-        audioUnderrunEvents: !Utils.isOhos,
-        // 鸿蒙侧的重开由 OhosReconnectConfirmation 与原生播放确认
-        // （initialized / 首帧 / 心跳）配对后才记账，语义与 mpv 侧的
-        // "重开完成即计次"一致，因此两端都按支持上报。
+      capabilities: const LiveLinkHealthCapabilities(
+        audioUnderrunEvents: true,
         automaticReconnectEvents: true,
       ),
     ),
@@ -515,10 +484,8 @@ mixin PlayerMixin {
   }
 
   /// 初始化播放器并设置静态 mpv 参数。
-  ///
-  /// OHOS 上没有 media_kit，直接返回；播放由 [ohosVideoController] 负责。
   Future<void> initializePlayer() async {
-    if (Utils.isOhos || _playerInitialized) {
+    if (_playerInitialized) {
       return;
     }
     _playerInitialized = true;
@@ -559,7 +526,7 @@ mixin PlayerMixin {
   bool _androidAudioDucked = false;
 
   Future<void> _handleAndroidBackgroundControl(String control) async {
-    if ((!Platform.isAndroid && !Platform.isIOS) || Utils.isOhos) return;
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     switch (control) {
       case 'play':
       case 'resume':
@@ -610,18 +577,16 @@ mixin PlayerMixin {
     _livePlaybackProtocol = classifyLiveStreamProtocol(source);
     _liveLatencyChaseSuspended = !_isLiveLatencyChaseActivationAllowed;
     final now = openedAt ?? DateTime.now();
-    if (!Utils.isOhos) {
-      await _liveLatencyChaser.start(
-        latencyMode: AppSettingsController.instance.mpvLiveLatencyMode.value,
-        protocol: _livePlaybackProtocol!,
-        startedAt: now,
-      );
-      if (generation == _livePlaybackGeneration &&
-          canonicalSource == _livePlaybackSource &&
-          activationRevision == _liveLatencyChaseActivationRevision &&
-          _isLiveLatencyChaseActivationAllowed) {
-        _liveLatencyChaseServiceGeneration = _liveLatencyChaser.generation;
-      }
+    await _liveLatencyChaser.start(
+      latencyMode: AppSettingsController.instance.mpvLiveLatencyMode.value,
+      protocol: _livePlaybackProtocol!,
+      startedAt: now,
+    );
+    if (generation == _livePlaybackGeneration &&
+        canonicalSource == _livePlaybackSource &&
+        activationRevision == _liveLatencyChaseActivationRevision &&
+        _isLiveLatencyChaseActivationAllowed) {
+      _liveLatencyChaseServiceGeneration = _liveLatencyChaser.generation;
     }
     if (generation != _livePlaybackGeneration ||
         canonicalSource != _livePlaybackSource) {
@@ -634,19 +599,17 @@ mixin PlayerMixin {
         type: LiveLinkEventType.streamOpened,
       ),
     );
-    if (!Utils.isOhos) {
-      _livePlaybackBufferingSubscription ??=
-          player.stream.buffering.listen((buffering) {
-        _recordLivePlaybackBuffering(buffering, at: DateTime.now());
-        if (buffering) {
-          unawaited(
-            protectLiveLatencyChase(
-              MpvLiveLatencyProtectionReason.buffering,
-            ),
-          );
-        }
-      });
-    }
+    _livePlaybackBufferingSubscription ??=
+        player.stream.buffering.listen((buffering) {
+      _recordLivePlaybackBuffering(buffering, at: DateTime.now());
+      if (buffering) {
+        unawaited(
+          protectLiveLatencyChase(
+            MpvLiveLatencyProtectionReason.buffering,
+          ),
+        );
+      }
+    });
     if (activationRevision == _liveLatencyChaseActivationRevision &&
         _isLiveLatencyChaseActivationAllowed) {
       _liveLatencyChaseSuspended = false;
@@ -662,8 +625,7 @@ mixin PlayerMixin {
       return null;
     }
     return MpvLiveLatencyChaseSamplingLoop.nextDelay(
-      chaseInterval:
-          Utils.isOhos ? null : _liveLatencyChaser.recommendedSampleInterval,
+      chaseInterval: _liveLatencyChaser.recommendedSampleInterval,
       healthDueAt: _nextLivePlaybackHealthSampleAt,
     );
   }
@@ -687,41 +649,6 @@ mixin PlayerMixin {
         _nextLivePlaybackHealthSampleAt =
             sampledAt.add(LiveLinkHealthTracker.sampleInterval);
       }
-      if (Utils.isOhos) {
-        if (!shouldCollectHealth) return;
-        final controller = _ohosVideoController;
-        if (controller == null) {
-          return;
-        }
-        final value = controller.value;
-        _recordLivePlaybackBuffering(
-          value.isBuffering || !value.isInitialized,
-          at: sampledAt,
-        );
-        final ohosCacheSeconds = _ohosDemuxerCacheSeconds;
-        if (ohosCacheSeconds != null) {
-          _latestLivePlaybackCacheSampledAt = sampledAt;
-          _latestLivePlaybackCacheDurationSeconds = ohosCacheSeconds;
-        }
-        _recordLiveLinkHealthSample(
-          LiveLinkHealthSample(
-            generation: generation,
-            sampledAt: sampledAt,
-            position: value.position,
-            playing: value.isPlaying,
-            buffering: value.isBuffering || !value.isInitialized,
-            playbackSpeed: value.playbackSpeed,
-            streamActive:
-                value.isInitialized && (value.isPlaying || value.isBuffering),
-            demuxerCacheSeconds: ohosCacheSeconds,
-            playbackEndpointReachable: currentPlaybackEndpointReachable(
-              sampledAt,
-            ),
-          ),
-        );
-        return;
-      }
-
       final state = player.state;
       final playlist = state.playlist;
       if (playlist.medias.isEmpty ||
@@ -779,8 +706,7 @@ mixin PlayerMixin {
       }
     } catch (error) {
       Log.d('live playback lightweight sample skipped: $error');
-      if (!Utils.isOhos &&
-          !_liveLatencyChaseSuspended &&
+      if (!_liveLatencyChaseSuspended &&
           generation == _livePlaybackGeneration &&
           source == _livePlaybackSource &&
           chaseGeneration == _liveLatencyChaseServiceGeneration) {
@@ -799,7 +725,6 @@ mixin PlayerMixin {
     MpvLiveLatencyProtectionReason reason, {
     DateTime? sampledAt,
   }) async {
-    if (Utils.isOhos) return;
     if (reason == MpvLiveLatencyProtectionReason.audioUnderrun) {
       final now = sampledAt ?? DateTime.now();
       final previous = _lastLiveLatencyChaseAudioUnderrunAt;
@@ -865,21 +790,19 @@ mixin PlayerMixin {
         !_liveLinkHealthCollector.isActive) {
       return;
     }
-    if (!Utils.isOhos) {
-      await _liveLatencyChaser.start(
-        latencyMode: AppSettingsController.instance.mpvLiveLatencyMode.value,
-        protocol: protocol,
-        startedAt: DateTime.now(),
-      );
-      if (generation != _livePlaybackGeneration ||
-          source != _livePlaybackSource ||
-          activationRevision != _liveLatencyChaseActivationRevision ||
-          !_liveLatencyChaseSuspended ||
-          !_isLiveLatencyChaseActivationAllowed) {
-        return;
-      }
-      _liveLatencyChaseServiceGeneration = _liveLatencyChaser.generation;
+    await _liveLatencyChaser.start(
+      latencyMode: AppSettingsController.instance.mpvLiveLatencyMode.value,
+      protocol: protocol,
+      startedAt: DateTime.now(),
+    );
+    if (generation != _livePlaybackGeneration ||
+        source != _livePlaybackSource ||
+        activationRevision != _liveLatencyChaseActivationRevision ||
+        !_liveLatencyChaseSuspended ||
+        !_isLiveLatencyChaseActivationAllowed) {
+      return;
     }
+    _liveLatencyChaseServiceGeneration = _liveLatencyChaser.generation;
     if (generation != _livePlaybackGeneration ||
         source != _livePlaybackSource ||
         activationRevision != _liveLatencyChaseActivationRevision ||
@@ -967,7 +890,6 @@ mixin PlayerMixin {
     _lastLiveLatencyChaseAudioUnderrunAt = null;
     _latestLivePlaybackCacheSampledAt = null;
     _latestLivePlaybackCacheDurationSeconds = null;
-    _ohosDemuxerCacheSeconds = null;
     await _cancelLivePlaybackSamplingInfrastructure();
     _livePlaybackSource = null;
     _livePlaybackProtocol = null;
@@ -975,15 +897,13 @@ mixin PlayerMixin {
       generation: _livePlaybackGeneration,
       target: liveLinkHealthTarget,
     );
-    if (!Utils.isOhos) {
-      if (chaseGeneration != null) {
-        await _liveLatencyChaser.protect(
-          reason: MpvLiveLatencyProtectionReason.sourceChanged,
-          generation: chaseGeneration,
-        );
-      }
-      await _liveLatencyChaser.reset();
+    if (chaseGeneration != null) {
+      await _liveLatencyChaser.protect(
+        reason: MpvLiveLatencyProtectionReason.sourceChanged,
+        generation: chaseGeneration,
+      );
     }
+    await _liveLatencyChaser.reset();
   }
 
   Future<void> stopLiveLatencyChase() async {
@@ -995,57 +915,27 @@ mixin PlayerMixin {
     _lastLiveLatencyChaseAudioUnderrunAt = null;
     _latestLivePlaybackCacheSampledAt = null;
     _latestLivePlaybackCacheDurationSeconds = null;
-    _ohosDemuxerCacheSeconds = null;
     await _cancelLivePlaybackSamplingInfrastructure();
     _livePlaybackSource = null;
     _livePlaybackProtocol = null;
     _liveLinkHealthCollector.stop();
-    if (!Utils.isOhos) {
-      await _liveLatencyChaser.stop();
-    }
+    await _liveLatencyChaser.stop();
   }
 
   late final VideoController _mpvVideoController = VideoController(
     _mpvPlayer,
     configuration: MpvOptionsService.videoControllerConfiguration(
-      onDiagnostic: Platform.isAndroid && !Utils.isOhos
-          ? _onAndroidVideoDiagnosticEvent
-          : null,
+      onDiagnostic: Platform.isAndroid ? _onAndroidVideoDiagnosticEvent : null,
     ),
   );
   bool _mpvVideoControllerCreated = false;
 
   /// 视频控制器
-  ///
-  /// 与 [player] 同理，OHOS 上访问会抛出 [StateError]。
   VideoController get videoController {
-    if (Utils.isOhos) {
-      throw StateError(
-        'media_kit videoController 在 OHOS 上不可用：该平台使用 video_player'
-        '（ohosVideoController）播放。此调用点缺少 Utils.isOhos 守卫。',
-      );
-    }
     final controller = _mpvVideoController;
     _mpvVideoControllerCreated = true;
     return controller;
   }
-
-  VideoPlayerController? _ohosVideoController;
-
-  /// 鸿蒙原生上报的读取缓存深度（秒）。
-  ///
-  /// 没有它时，鸿蒙的健康采样只有 intake 一个可用维度，
-  /// [LiveLinkHealthEvaluator] 永远停在 insufficientData，评分无从计算。
-  double? _ohosDemuxerCacheSeconds;
-
-  /// 记录一次鸿蒙原生缓存深度上报。
-  void recordOhosDemuxerCacheDuration(Duration? cacheDuration) {
-    _ohosDemuxerCacheSeconds =
-        cacheDuration == null ? null : cacheDuration.inMilliseconds / 1000.0;
-  }
-
-  /// 最近一次原生时钟跳动的时刻，仅供播放信息面板展示。
-  DateTime? _ohosLastNativeHeartbeatAt;
 
   /// 最近一次播放端点 TCP 建连探测的结论及其时刻。
   ///
@@ -1089,31 +979,6 @@ mixin PlayerMixin {
     _lastEndpointReachableAt = null;
   }
 
-  /// 记录原生心跳时刻（只有 TIME_UPDATE 触发，缓存事件不算）。
-  void recordOhosNativeHeartbeat(DateTime? heartbeatAt) {
-    if (heartbeatAt == null) {
-      return;
-    }
-    _ohosLastNativeHeartbeatAt = heartbeatAt;
-  }
-
-  /// 换播放器代次时清空面板用的心跳时刻，避免旧代次心跳看起来仍然新鲜。
-  void resetOhosNativeHeartbeat() {
-    _ohosLastNativeHeartbeatAt = null;
-  }
-
-  final GlobalKey ohosPlayerWidgetKey =
-      GlobalKey(debugLabel: 'ohos-native-player');
-  final RxBool ohosPlaying = false.obs;
-  final RxBool ohosBuffering = true.obs;
-  final RxBool ohosScreenshotInProgress = false.obs;
-
-  /// Native OHOS 0..1 mirror. Persisted 0..100 user intent remains
-  /// [AppSettingsController.playerVolume] and is the source of truth.
-  final RxDouble ohosVolume = 1.0.obs;
-  final RxDouble ohosAspectRatio = (16 / 9).obs;
-  final RxInt ohosScaleRevision = 0.obs;
-
   /// Whether the current source is actually taller than it is wide.
   final RxBool isVertical = false.obs;
 
@@ -1148,73 +1013,6 @@ mixin PlayerMixin {
   void resetDecodedVideoSize() {
     decodedVideoWidth.value = 0;
     decodedVideoHeight.value = 0;
-  }
-
-  VideoPlayerController? get ohosVideoController => _ohosVideoController;
-
-  void attachOhosVideoController(VideoPlayerController controller) {
-    _ohosVideoController = controller;
-    BackgroundPlaybackService.instance.attachOhosController(controller);
-    updateOhosVideoState(controller.value);
-    if (_livePlaybackSource != null && _liveLinkHealthCollector.isActive) {
-      _liveLatencyChaseSamplingLoop.start();
-    }
-  }
-
-  void detachOhosVideoController(VideoPlayerController controller) {
-    if (identical(_ohosVideoController, controller)) {
-      BackgroundPlaybackService.instance.detachOhosController(controller);
-      _ohosVideoController = null;
-      _liveLatencyChaseSamplingLoop.stop();
-      ohosPlaying.value = false;
-      ohosBuffering.value = false;
-      _setKeepScreenAwake(false);
-    }
-  }
-
-  void updateOhosVideoState(VideoPlayerValue value) {
-    final wasPlaying = ohosPlaying.value;
-    ohosPlaying.value = value.isPlaying;
-    ohosBuffering.value = value.isBuffering || !value.isInitialized;
-    _setKeepScreenAwake(value.isPlaying);
-    if (value.aspectRatio > 0) {
-      ohosAspectRatio.value = value.aspectRatio;
-    }
-    final size = value.size;
-    if (value.isInitialized && size.width > 0 && size.height > 0) {
-      isVertical.value = size.height > size.width;
-    }
-    if (Utils.isOhos && wasPlaying != value.isPlaying) {
-      unawaited(_syncOhosBackgroundPlayback(value.isPlaying));
-    }
-  }
-
-  Future<void> _syncOhosBackgroundPlayback(bool playing) async {
-    if (playing &&
-        AppSettingsController.instance.allowBackgroundPlayback.value) {
-      await BackgroundPlaybackService.instance.start();
-    } else {
-      await BackgroundPlaybackService.instance.stop();
-    }
-  }
-
-  Future<void> toggleOhosPlayback() async {
-    final controller = _ohosVideoController;
-    if (controller == null || !controller.value.isInitialized) {
-      return;
-    }
-    if (controller.value.isPlaying) {
-      await suspendLiveLatencyChase(
-        MpvLiveLatencyProtectionReason.userPaused,
-      );
-      await controller.pause();
-      recordLiveLinkHealthEvent(LiveLinkEventType.playbackPausedByUser);
-    } else {
-      await controller.play();
-      await resumeLiveLatencyChase();
-      recordLiveLinkHealthEvent(LiveLinkEventType.playbackResumedByUser);
-    }
-    updateOhosVideoState(controller.value);
   }
 }
 
@@ -1262,17 +1060,9 @@ mixin PlayerStateMixin on PlayerMixin {
 
   /// 是否处于全屏状态
   RxBool fullScreenState = false.obs;
-  RxBool ohosFullscreenTransition = false.obs;
   RxBool androidInPipState = false.obs;
   RxBool androidInMultiWindowState = false.obs;
   RxBool androidFreeformState = false.obs;
-
-  /// 鸿蒙全屏过渡期间收到退出请求时置位，待过渡结束后立即消费执行退出。
-  /// 避免过渡中 exitFull 直接返回导致 fullScreenState/方向/系统栏残留。
-  bool _pendingExitFullscreen = false;
-
-  bool get showOhosFullscreenSurface =>
-      Utils.isOhos && (fullScreenState.value || ohosFullscreenTransition.value);
 
   /// 显示手势Tip
   RxBool showGestureTip = false.obs;
@@ -1302,8 +1092,7 @@ mixin PlayerStateMixin on PlayerMixin {
   var showLines = false.obs;
 
   bool get useBottomSheetPlayerMenus =>
-      (Platform.isAndroid || Platform.isIOS || Utils.isOhos) &&
-      !fullScreenState.value;
+      (Platform.isAndroid || Platform.isIOS) && !fullScreenState.value;
 
   bool get desktopVolumeDragging => _desktopVolumeDragging;
 
@@ -1420,10 +1209,6 @@ mixin PlayerStateMixin on PlayerMixin {
   }
 
   void updateScaleMode() {
-    if (Utils.isOhos) {
-      ohosScaleRevision.value += 1;
-      return;
-    }
     var boxFit = BoxFit.contain;
     double? aspectRatio;
     aspectRatio = parseLivePlayerAspectRatio(
@@ -1650,7 +1435,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
 
   final pip = Floating();
   StreamSubscription<PiPStatus>? _pipSubscription;
-  StreamSubscription<bool>? _ohosPipSubscription;
   int? _androidWindowHandlerToken;
   bool _androidWindowChannelActive = false;
   bool _mobileSystemUiApplied = false;
@@ -1666,9 +1450,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       VolumeController.instance.showSystemUI = false;
     }
 
-    if (Utils.isOhos) {
-      _ensureOhosPipStatusListener();
-    }
     if (Platform.isAndroid) {
       _ensureAndroidWindowStateListener();
     }
@@ -1689,7 +1470,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     _androidLandscapePendingAfterExternalWindow = false;
     _androidExternalWindowExitGeneration += 1;
     _pipSubscription?.cancel();
-    _ohosPipSubscription?.cancel();
     if (Platform.isAndroid && _androidWindowChannelActive) {
       final token = _androidWindowHandlerToken;
       if (token != null && token == _androidWindowHandlerGeneration) {
@@ -1707,10 +1487,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     } else if (hadAndroidExternalLandscape) {
       await resetPreferredOrientation();
     }
-    if (Platform.isAndroid ||
-        Platform.isIOS ||
-        Platform.isMacOS ||
-        Utils.isOhos) {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       // 亮度重置,桌面平台可能会报错,暂时不处理桌面平台的亮度
       try {
         await ScreenBrightness.instance.resetApplicationScreenBrightness();
@@ -1726,50 +1503,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       await exitSmallWindow();
       return;
     }
-    if (Utils.isOhos) {
-      if (ohosFullscreenTransition.value) {
-        return;
-      }
-      // 开始新一轮进入全屏：清掉上次可能残留的待处理退出请求。
-      _pendingExitFullscreen = false;
-      ohosFullscreenTransition.value = true;
-      // 立即切全屏布局，方向同步转：过渡期间画面在竖屏窗口里等比
-      // letterbox（黑边），方向就绪后恢复横屏满屏。比"先转方向再全屏"
-      // 响应更快（用户选择黑边过渡）。
-      fullScreenState.value = true;
-      showControls();
-      await WidgetsBinding.instance.endOfFrame;
-      unawaited(
-        _runOhosSystemUiOperation(
-          SystemChrome.setEnabledSystemUIMode(
-            SystemUiMode.manual,
-            overlays: [],
-          ),
-          "隐藏系统栏",
-        ),
-      );
-      if (!isVertical.value) {
-        // Observe the viewport directly. The platform method can acknowledge
-        // the request later than the window actually rotates.
-        unawaited(
-          _runOhosSystemUiOperation(
-            SystemChrome.setPreferredOrientations([
-              DeviceOrientation.landscapeLeft,
-              DeviceOrientation.landscapeRight,
-            ]),
-            "切换横屏",
-          ),
-        );
-        await _waitForOhosViewport(portrait: false);
-      }
-      ohosFullscreenTransition.value = false;
-      // 过渡期间若有退出请求（如关闭直播间），此时立即接续执行完整退出，
-      // 避免 fullScreenState/方向/系统栏停留残留。
-      if (_pendingExitFullscreen) {
-        _pendingExitFullscreen = false;
-        await exitFull();
-      }
-    } else if (Platform.isAndroid || Platform.isIOS) {
+    if (Platform.isAndroid || Platform.isIOS) {
       fullScreenState.value = true;
       if (Platform.isIOS) {
         await IphoneDuoPostureService.instance.refresh();
@@ -1916,43 +1650,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
         IphoneDuoPostureService.instance.layout.value.isBookMode;
     _androidLandscapePendingAfterExternalWindow = false;
     _androidExternalWindowExitGeneration += 1;
-    if (Utils.isOhos) {
-      if (ohosFullscreenTransition.value) {
-        // 全屏过渡中：不要直接 return（会导致全屏/方向/系统栏残留），
-        // 置待处理标记，由 enterFullScreen 过渡结束后接续执行退出，
-        // 或由 closePlayerResources 的兜底逻辑强制恢复系统状态。
-        _pendingExitFullscreen = true;
-        return;
-      }
-      // Keep the fullscreen surface alive while the platform direction policy
-      // is released, so the native AVPlayer texture remains attached.
-      ohosFullscreenTransition.value = true;
-      lockControlsState.value = false;
-      showLockEdgeState.value = false;
-      // System-bar restoration can take hundreds of milliseconds on some
-      // HarmonyOS builds. Do not hold the portrait page behind that operation.
-      unawaited(
-        _runOhosSystemUiOperation(
-          SystemChrome.setEnabledSystemUIMode(
-            // 与 enterFullScreen 的 manual+[] 对称：flutter_ohos 对
-            // SystemUiMode.edgeToEdge 支持不完整（channel 永不 reply，
-            // 650ms 超时报"恢复系统栏失败"，退出全屏后系统栏不恢复）。
-            SystemUiMode.manual,
-            overlays: SystemUiOverlay.values,
-          ),
-          "恢复系统栏",
-        ),
-      );
-      await _runOhosSystemUiOperation(
-        SystemChrome.setPreferredOrientations(DeviceOrientation.values),
-        "恢复屏幕方向",
-      );
-      fullScreenState.value = false;
-      ohosFullscreenTransition.value = false;
-      onPlayerWindowModeExited();
-      showControls();
-      return;
-    }
     if (Platform.isAndroid) {
       fullScreenState.value = false;
     }
@@ -1998,35 +1695,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     onPlayerWindowModeExited();
 
     //danmakuController?.clear();
-  }
-
-  Future<void> _runOhosSystemUiOperation(
-    Future<void> operation,
-    String description,
-  ) async {
-    try {
-      await operation.timeout(const Duration(milliseconds: 650));
-    } catch (e) {
-      Log.logPrint("鸿蒙$description失败: $e");
-    }
-  }
-
-  Future<void> _waitForOhosViewport({required bool portrait}) async {
-    // 鸿蒙方向切换实际耗时可达 1s 左右，450ms 超时会在方向未就绪时
-    // 提前切布局（画面被压成细长横条/拉伸填满）。放宽到 1.5s。
-    final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
-    while (DateTime.now().isBefore(deadline)) {
-      final views = WidgetsBinding.instance.platformDispatcher.views;
-      if (views.isNotEmpty) {
-        final size = views.first.physicalSize;
-        final matches =
-            portrait ? size.height >= size.width : size.width >= size.height;
-        if (matches) {
-          return;
-        }
-      }
-      await Future.delayed(const Duration(milliseconds: 16));
-    }
   }
 
   Size? _lastWindowSize;
@@ -2138,10 +1806,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
   }
 
   Future<void> enterSmallWindow() async {
-    if (Platform.isAndroid ||
-        Platform.isIOS ||
-        Utils.isOhos ||
-        smallWindowState.value) {
+    if (Platform.isAndroid || Platform.isIOS || smallWindowState.value) {
       return;
     }
 
@@ -2181,10 +1846,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
 
   ///退出小窗模式()
   Future<void> exitSmallWindow() async {
-    if (Platform.isAndroid ||
-        Platform.isIOS ||
-        Utils.isOhos ||
-        !smallWindowState.value) {
+    if (Platform.isAndroid || Platform.isIOS || !smallWindowState.value) {
       return;
     }
 
@@ -2225,20 +1887,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
   }
 
   Future<void> toggleMute() async {
-    if (Utils.isOhos) {
-      if (mutedState.value) {
-        final restoreVolume =
-            PlayerVolumeSessionPolicy.volumeToRestoreAfterMute(
-          lastAudibleVolume: _volumeBeforeMute,
-          userIntentVolume: AppSettingsController.instance.playerVolume.value,
-        );
-        await setSessionPlayerVolume(restoreVolume, persist: true);
-      } else {
-        _volumeBeforeMute = ohosVolume.value * 100;
-        await setSessionPlayerVolume(0);
-      }
-      return;
-    }
     if (mutedState.value) {
       final restoreVolume = PlayerVolumeSessionPolicy.volumeToRestoreAfterMute(
         lastAudibleVolume: _volumeBeforeMute,
@@ -2269,18 +1917,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     bool persist = false,
   }) async {
     final value = volume.clamp(0.0, 100.0).toDouble();
-    if (Utils.isOhos) {
-      mutedState.value = value <= 0;
-      if (value > 0) {
-        _volumeBeforeMute = value;
-      }
-      ohosVolume.value = value / 100;
-      await _ohosVideoController?.setVolume(ohosVolume.value);
-      if (persist) {
-        AppSettingsController.instance.setPlayerVolume(value);
-      }
-      return;
-    }
     if (value <= 0) {
       mutedState.value = true;
       await player.setVolume(0);
@@ -2443,77 +2079,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     }
   }
 
-  Future<Uint8List?> _captureOhosScreenshot() async {
-    final context = ohosScreenshotKey.currentContext;
-    if (context == null) {
-      return null;
-    }
-    final renderObject = context.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) {
-      return null;
-    }
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    ohosScreenshotInProgress.value = true;
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-      final topLeft = renderObject.localToGlobal(Offset.zero);
-      try {
-        final nativeImage = await _ohosMediaChannel.invokeMethod<Uint8List>(
-          "captureWindowRegion",
-          {
-            "x": (topLeft.dx * pixelRatio).round(),
-            "y": (topLeft.dy * pixelRatio).round(),
-            "width": (renderObject.size.width * pixelRatio).round(),
-            "height": (renderObject.size.height * pixelRatio).round(),
-          },
-        );
-        if (nativeImage != null && nativeImage.isNotEmpty) {
-          return nativeImage;
-        }
-        // 原生截图未返回有效数据：视频由原生 AVPlayer 纹理渲染，不在
-        // Flutter 渲染树中，回退 renderObject.toImage() 只会得到黑底图。
-        // 直接提示失败并返回，不调用保存逻辑。
-        Log.e("鸿蒙原生窗口截图未返回数据，放弃 Flutter 回退", StackTrace.current);
-        SmartDialog.showToast("截图失败");
-        return null;
-      } catch (e, stackTrace) {
-        // 原生截图失败：同样不再回退 Flutter 截图，避免保存黑屏图。
-        Log.e("鸿蒙原生窗口截图失败：$e", stackTrace);
-        SmartDialog.showToast("截图失败");
-        return null;
-      }
-    } finally {
-      ohosScreenshotInProgress.value = false;
-    }
-  }
-
-  /// 保存截图到鸿蒙图库。
-  ///
-  /// 返回 `false` 表示用户取消了系统保存对话框（不是失败）。
-  Future<bool> _saveOhosScreenshot(Uint8List imageData) async {
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final title = "SimpleLive_$timestamp";
-    final tempDirectory = await getTemporaryDirectory();
-    final tempFile = File("${tempDirectory.path}/$title.png");
-    await tempFile.writeAsBytes(imageData, flush: true);
-    try {
-      final savedUri = await _ohosMediaChannel.invokeMethod<String>(
-        "saveImage",
-        {
-          "path": tempFile.path,
-          "title": title,
-          "extension": "png",
-        },
-      );
-      // 原生侧在用户取消对话框时返回 null，与保存失败区分开。
-      return savedUri != null && savedUri.isNotEmpty;
-    } finally {
-      if (await tempFile.exists()) {
-        await tempFile.delete();
-      }
-    }
-  }
-
   Future saveScreenshot() async {
     if (!videoPresentationEnabled) {
       SmartDialog.showToast('请先返回视频');
@@ -2528,9 +2093,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
         return;
       }
 
-      var imageData = Utils.isOhos
-          ? await _captureOhosScreenshot()
-          : await player.screenshot();
+      final imageData = await player.screenshot();
       SmartDialog.showLoading(msg: "正在保存截图");
       loadingShown = true;
       if (imageData == null) {
@@ -2538,10 +2101,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
         return;
       }
 
-      if (Utils.isOhos) {
-        final saved = await _saveOhosScreenshot(imageData);
-        SmartDialog.showToast(saved ? "已保存截图至图库" : "取消保存");
-      } else if (Platform.isIOS || Platform.isAndroid) {
+      if (Platform.isIOS || Platform.isAndroid) {
         await ImageGallerySaverPlus.saveImage(
           imageData,
         );
@@ -2759,28 +2319,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     });
   }
 
-  Size _resolveOhosPipSize() {
-    final value = ohosVideoController?.value;
-    final size = value?.size ?? Size.zero;
-    if (size.width > 0 && size.height > 0) {
-      return size;
-    }
-    return const Size(16, 9);
-  }
-
-  void _ensureOhosPipStatusListener() {
-    OhosPipService.instance.initialize();
-    _ohosPipSubscription ??=
-        OhosPipService.instance.stateChanges.listen((enabled) {
-      if (enabled) {
-        _applyPipEnteredState();
-      } else {
-        _restorePipExitedState();
-      }
-      Log.w('OHOS PiP enabled=$enabled');
-    });
-  }
-
   void _applyPipEnteredState() {
     if (_pipStateApplied) {
       return;
@@ -2804,15 +2342,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
   }
 
   Future<void> cancelAutoPipOnLeave() async {
-    if (Utils.isOhos) {
-      _autoPipOnLeaveConfigured = false;
-      try {
-        await OhosPipService.instance.cancelAuto();
-      } catch (e) {
-        Log.d("取消鸿蒙自动小窗失败: $e");
-      }
-      return;
-    }
     if (!Platform.isAndroid) {
       return;
     }
@@ -2828,27 +2357,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     if (!videoPresentationEnabled) {
       await cancelAutoPipOnLeave();
       return false;
-    }
-    if (Utils.isOhos) {
-      if (_autoPipOnLeaveConfigured) {
-        return true;
-      }
-      _ensureOhosPipStatusListener();
-      final size = _resolveOhosPipSize();
-      try {
-        final configured = await OhosPipService.instance.prepareAuto(
-          width: size.width,
-          height: size.height,
-        );
-        _autoPipOnLeaveConfigured = configured;
-        if (configured) {
-          showControlsState.value = false;
-        }
-        return configured;
-      } catch (e) {
-        Log.d("配置鸿蒙退后台自动小窗失败: $e");
-        return false;
-      }
     }
     if (!Platform.isAndroid || _autoPipOnLeaveConfigured) {
       return _autoPipOnLeaveConfigured;
@@ -2876,25 +2384,6 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
   Future enablePIP() async {
     if (!videoPresentationEnabled) {
       SmartDialog.showToast('请先返回视频');
-      return;
-    }
-    if (Utils.isOhos) {
-      _ensureOhosPipStatusListener();
-      if (!await OhosPipService.instance.isAvailable()) {
-        SmartDialog.showToast("设备不支持小窗播放");
-        return;
-      }
-      await cancelAutoPipOnLeave();
-      final size = _resolveOhosPipSize();
-      try {
-        await OhosPipService.instance.enter(
-          width: size.width,
-          height: size.height,
-        );
-      } catch (e) {
-        Log.d("开启鸿蒙小窗失败: $e");
-        SmartDialog.showToast("开启小窗失败");
-      }
       return;
     }
     if (!Platform.isAndroid) {
@@ -3038,8 +2527,7 @@ mixin PlayerGestureControlMixin
         Platform.isIOS ||
         Platform.isMacOS ||
         Platform.isWindows ||
-        Platform.isLinux ||
-        Utils.isOhos) {
+        Platform.isLinux) {
       showGestureTip.value = true;
     }
     if (Platform.isWindows || Platform.isLinux) {
@@ -3051,8 +2539,6 @@ mixin PlayerGestureControlMixin
                 .clamp(0.0, 100.0) /
             100;
       }
-    } else if (Utils.isOhos) {
-      _currentVolume = ohosVolume.value;
     } else if (Platform.isAndroid || Platform.isIOS) {
       _currentVolume = await VolumeController.instance.getVolume();
     }
@@ -3060,8 +2546,7 @@ mixin PlayerGestureControlMixin
         Platform.isIOS ||
         Platform.isMacOS ||
         Platform.isWindows ||
-        Platform.isLinux ||
-        Utils.isOhos) {
+        Platform.isLinux) {
       try {
         _currentBrightness = await ScreenBrightness.instance.application;
       } catch (e) {
@@ -3083,8 +2568,7 @@ mixin PlayerGestureControlMixin
     if (!Platform.isAndroid &&
         !Platform.isIOS &&
         !Platform.isWindows &&
-        !Platform.isLinux &&
-        !Utils.isOhos) {
+        !Platform.isLinux) {
       return;
     }
     //String text = "";
@@ -3135,7 +2619,7 @@ mixin PlayerGestureControlMixin
 
   Future _realSetVolume(int volume) async {
     Log.logPrint(volume);
-    if (Platform.isWindows || Platform.isLinux || Utils.isOhos) {
+    if (Platform.isWindows || Platform.isLinux) {
       await setSessionPlayerVolume(volume.toDouble(), persist: true);
       return;
     }
@@ -3284,7 +2768,7 @@ class PlayerController extends BaseController
   }
 
   void _initializeAndroidVideoDiagnostics() {
-    if (!Platform.isAndroid || Utils.isOhos) return;
+    if (!Platform.isAndroid) return;
 
     final settings = AppSettingsController.instance;
     _androidVideoDiagnosticService = AndroidVideoDiagnosticService(
@@ -3315,7 +2799,7 @@ class PlayerController extends BaseController
     String event,
     Map<String, Object?> fields,
   ) {
-    if (!Platform.isAndroid || Utils.isOhos) return;
+    if (!Platform.isAndroid) return;
     final service = _androidVideoDiagnosticService;
     if (service == null) return;
     try {
@@ -3381,20 +2865,6 @@ class PlayerController extends BaseController
 
   @override
   void onInit() {
-    if (Utils.isOhos) {
-      initPlaybackDisplayLease();
-      unawaited(restoreUserIntentPlayerVolumeForRoom());
-      if (AppSettingsController.instance.autoFullScreen.value) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!isPlayerClosing && !fullScreenState.value) {
-            unawaited(enterFullScreen());
-          }
-        });
-      }
-      showControls();
-      super.onInit();
-      return;
-    }
     initSystem();
     initStream();
     _initializeAndroidVideoDiagnostics();
@@ -3795,7 +3265,7 @@ class PlayerController extends BaseController
     });
     _videoParamsSubscription = player.stream.videoParams.listen((params) {
       if (!videoPresentationEnabled) return;
-      if (Platform.isAndroid && !Utils.isOhos) {
+      if (Platform.isAndroid) {
         onAndroidVideoParamsAvailable();
       }
       _handleVideoParamsForIosOutput(params);
@@ -3813,10 +3283,7 @@ class PlayerController extends BaseController
   }
 
   void observeAutoNetworkDiagnosisBuffering(bool buffering) {
-    if (isPlayerClosing ||
-        (Utils.isOhos &&
-            !AppSettingsController
-                .instance.ohosNetworkFluctuationNotice.value)) {
+    if (isPlayerClosing) {
       return;
     }
     final now = DateTime.now();
@@ -3907,7 +3374,6 @@ class PlayerController extends BaseController
     _androidTrackSubscription = null;
     _logSubscription?.cancel();
     _pipSubscription?.cancel();
-    _ohosPipSubscription?.cancel();
     _playingSubscription?.cancel();
     _bufferingSubscription?.cancel();
     _backgroundPlaybackSettingWorker?.dispose();
@@ -4474,9 +3940,6 @@ class PlayerController extends BaseController
   }
 
   Future<List<MapEntry<String, String>>> readPlaybackDiagnosticRows() async {
-    if (Utils.isOhos) {
-      return _buildOhosDiagnosticRows();
-    }
     final mpvProperties = await _readMpvDiagnosticProperties();
     final videoTrack = player.state.track.video;
     final sourceResolution =
@@ -4576,90 +4039,6 @@ class PlayerController extends BaseController
     );
   }
 
-  String _ohosLastHeartbeatAgeLabel() {
-    final heartbeatAt = _ohosLastNativeHeartbeatAt;
-    if (heartbeatAt == null) {
-      return "未上报";
-    }
-    final age = DateTime.now().difference(heartbeatAt);
-    return "${age.inMilliseconds}ms 前";
-  }
-
-  String _endpointReachableLabel() {
-    final observedAt = _lastEndpointReachableAt;
-    final reachable = _lastEndpointReachable;
-    if (reachable == null || observedAt == null) {
-      return "未探测";
-    }
-    final age = DateTime.now().difference(observedAt);
-    final freshness = age >= PlayerMixin.endpointReachabilityTtl
-        ? "已过期"
-        : "${age.inSeconds}s 前";
-    // 这里是 TCP 建连结论，不是码流是否在流动。
-    return "${reachable ? "可建连" : "不可建连"}（$freshness）";
-  }
-
-  List<MapEntry<String, String>> _buildOhosDiagnosticRows() {
-    final controller = _ohosVideoController;
-    final value = controller?.value;
-    final size = value?.size ?? Size.zero;
-    final state = value == null
-        ? "未创建"
-        : value.hasError
-            ? "错误"
-            : !value.isInitialized
-                ? "初始化中"
-                : value.isBuffering
-                    ? "缓冲中"
-                    : value.isPlaying
-                        ? "播放中"
-                        : "已暂停";
-    return <MapEntry<String, String>>[
-      const MapEntry("Backend", "HarmonyOS AVPlayer"),
-      MapEntry("State", state),
-      MapEntry(
-        "Resolution",
-        size.isEmpty ? "未知" : "${size.width.round()}x${size.height.round()}",
-      ),
-      MapEntry(
-        "AspectRatio",
-        value == null || !value.isInitialized
-            ? "未知"
-            : value.aspectRatio.toStringAsFixed(4),
-      ),
-      MapEntry("Position", value?.position.toString() ?? "未知"),
-      MapEntry("Duration", value?.duration.toString() ?? "未知"),
-      MapEntry(
-        "Volume",
-        "${(ohosVolume.value * 100).round()}%",
-      ),
-      MapEntry("PlaybackSpeed", value?.playbackSpeed.toString() ?? "未知"),
-      MapEntry(
-        "CacheDepth",
-        _ohosDemuxerCacheSeconds == null
-            ? "未上报"
-            : "${_ohosDemuxerCacheSeconds!.toStringAsFixed(2)}s",
-      ),
-      MapEntry(
-        "Heartbeat",
-        _ohosLastHeartbeatAgeLabel(),
-      ),
-      MapEntry(
-        "EndpointReachable",
-        _endpointReachableLabel(),
-      ),
-      if (Utils.isOhos)
-        MapEntry("PlaybackProfile", ohosPlaybackProfileDiagnostic),
-      MapEntry("Media", controller?.dataSource ?? "未创建"),
-      if (value?.errorDescription != null)
-        MapEntry("Error", value!.errorDescription!),
-    ];
-  }
-
-  /// Current OHOS playback profile for diagnostics. Room controllers override
-  /// this with the profile actually selected for the active generation.
-  String get ohosPlaybackProfileDiagnostic => 'stable';
-
   Future<void> closePlayerResources() {
     final existing = _closePlayerResourcesFuture;
     if (existing != null) {
@@ -4699,55 +4078,6 @@ class PlayerController extends BaseController
     try {
       _setKeepScreenAwake(false);
       await releasePlaybackDisplayLease();
-      if (Utils.isOhos) {
-        if (fullScreenState.value) {
-          await exitFull();
-        }
-        hideControlsTimer?.cancel();
-        try {
-          await OhosPipService.instance.exit();
-        } catch (e) {
-          Log.logPrint("鸿蒙画中画关闭失败: $e");
-        }
-        hideMouseCursorTimer?.cancel();
-        final ohosController = _ohosVideoController;
-        try {
-          await ohosController?.pause();
-        } catch (e) {
-          Log.logPrint("鸿蒙播放器暂停失败: $e");
-        }
-        if (ohosController != null) {
-          BackgroundPlaybackService.instance
-              .detachOhosController(ohosController);
-        }
-        await BackgroundPlaybackService.instance.release();
-        try {
-          await ScreenBrightness.instance.resetApplicationScreenBrightness();
-        } catch (e) {
-          Log.logPrint("鸿蒙应用亮度恢复失败: $e");
-        }
-        // 最终兜底：无论是否处于全屏过渡（此时 exitFull 只会置
-        // _pendingExitFullscreen 标记而无法真正退出），都无条件强制恢复
-        // 屏幕方向与系统栏，避免 fullScreenState 残留横屏锁死/系统栏消失。
-        fullScreenState.value = false;
-        ohosFullscreenTransition.value = false;
-        _pendingExitFullscreen = false;
-        await _runOhosSystemUiOperation(
-          SystemChrome.setPreferredOrientations(DeviceOrientation.values),
-          "强制恢复屏幕方向",
-        );
-        await _runOhosSystemUiOperation(
-          SystemChrome.setEnabledSystemUIMode(
-            SystemUiMode.manual,
-            overlays: SystemUiOverlay.values,
-          ),
-          "强制恢复系统栏",
-        );
-        _ohosVideoController = null;
-        disposeDanmakuController();
-        await stopLiveLatencyChase();
-        return;
-      }
       await stopBackgroundPlaybackService();
       BackgroundPlaybackService.instance.setAndroidControlHandler(null);
       await stopLiveLatencyChase();

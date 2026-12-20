@@ -135,10 +135,6 @@ class MpvOptionsService {
   }
 
   /// Platform token used to match [platformExclusiveValues].
-  ///
-  /// OHOS is not special-cased: it never reaches libmpv (playback uses
-  /// video_player there), and reporting it as Android keeps Android values,
-  /// which is the harmless direction.
   static String currentPlatform() {
     if (Platform.isWindows) return "windows";
     if (Platform.isMacOS) return "macos";

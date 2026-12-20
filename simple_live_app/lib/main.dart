@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,17 +20,14 @@ import 'package:simple_live_app/app/desktop_startup_args.dart';
 import 'package:simple_live_app/app/desktop_window_bounds.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/utils/listen_fourth_button.dart';
-import 'package:simple_live_app/generated/app_version.g.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/other/debug_log_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
-import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/app_pages.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -47,8 +43,6 @@ import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';
 import 'package:simple_live_app/widgets/xiaohongshu_web_session_host.dart';
-import 'package:simple_live_app/services/live_notification_service.dart';
-import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
@@ -82,11 +76,6 @@ void main(List<String> args) async {
       Log.d('AppNavigation: global pointer up at ${event.position}');
     }
   });
-
-  if (Utils.isOhos) {
-    runApp(OhosBootstrapApp(args: args));
-    return;
-  }
 
   await initializeApplication(args);
   // GTK shows the window on the first frame. Size it before Flutter lays
@@ -143,29 +132,19 @@ class _RouteDiagObserver extends NavigatorObserver {
 
 Future<void> initializeApplication(List<String> args) async {
   await _writeDuoInitializationStage('migrateData:start');
-  if (Utils.isOhos) {
-    FilePickerOhos.registerWith();
-  }
   await migrateData();
   await _writeDuoInitializationStage('migrateData:done');
   await initWindow();
   await _writeDuoInitializationStage('initWindow:done');
-  if (!Utils.isOhos) {
-    MediaKit.ensureInitialized();
-  }
+  MediaKit.ensureInitialized();
   await _writeDuoInitializationStage('mediaKit:done');
   await Hive.initFlutter(await resolveHivePath(args));
   await _writeDuoInitializationStage('hive:done');
   //初始化服务
   await initServices();
   await _writeDuoInitializationStage('services:done');
-  if (!Utils.isOhos) {
-    await AppGlassController.initialize();
-  }
+  await AppGlassController.initialize();
   await _writeDuoInitializationStage('glass:done');
-  if (Utils.isOhos) {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-  }
   //设置状态栏为透明
   SystemUiOverlayStyle systemUiOverlayStyle = const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -191,57 +170,8 @@ Future<void> _writeDuoInitializationStage(String stage) async {
   }
 }
 
-class OhosBootstrapApp extends StatefulWidget {
-  const OhosBootstrapApp({super.key, required this.args});
-
-  final List<String> args;
-
-  @override
-  State<OhosBootstrapApp> createState() => _OhosBootstrapAppState();
-}
-
-class _OhosBootstrapAppState extends State<OhosBootstrapApp> {
-  late final Future<void> initialization = initializeApplication(widget.args);
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<void>(
-      future: initialization,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.done &&
-            !snapshot.hasError) {
-          return const MyApp();
-        }
-        return MaterialApp(
-          debugShowCheckedModeBanner: false,
-          home: Scaffold(
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: snapshot.hasError
-                    ? SelectableText(
-                        '应用初始化失败\n\n${snapshot.error}',
-                        textAlign: TextAlign.center,
-                      )
-                    : const Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 20),
-                          Text('Simple Live 正在初始化'),
-                        ],
-                      ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
 Future<String?> resolveHivePath(List<String> args) async {
-  if (Platform.isAndroid || Platform.isIOS || Utils.isOhos) {
+  if (Platform.isAndroid || Platform.isIOS) {
     return null;
   }
   final appSupportDir = await getApplicationSupportDirectory();
@@ -317,7 +247,7 @@ Future<void> cleanupOldSecondaryHiveDirectories(
 
 /// 将Hive数据迁移到Application Support
 Future migrateData() async {
-  if (Platform.isAndroid || Platform.isIOS || Utils.isOhos) {
+  if (Platform.isAndroid || Platform.isIOS) {
     return;
   }
   var hiveFileList = [
@@ -605,16 +535,14 @@ class _DesktopWindowLifecycle with WindowListener {
       timeout: const Duration(milliseconds: 300),
     );
     try {
-      if (!Utils.isOhos) {
-        // Disable auto-export synchronously before the room stop can finish.
-        // Both barriers must complete before the engine is destroyed.
-        await Future.wait<void>([
-          RecordingService.instance.shutdown(),
-          RecordingPlayerPage.closeAll(),
-          if (Get.isRegistered<LiveRoomController>())
-            Get.find<LiveRoomController>().recording.stop(reason: '退出应用'),
-        ]);
-      }
+      // Disable auto-export synchronously before the room stop can finish.
+      // Both barriers must complete before the engine is destroyed.
+      await Future.wait<void>([
+        RecordingService.instance.shutdown(),
+        RecordingPlayerPage.closeAll(),
+        if (Get.isRegistered<LiveRoomController>())
+          Get.find<LiveRoomController>().recording.stop(reason: '退出应用'),
+      ]);
       if (Get.isRegistered<LiveRoomController>()) {
         await Get.find<LiveRoomController>().closePlayerResources();
       }
@@ -679,14 +607,7 @@ Future initServices() async {
   Hive.registerAdapter(FollowUserTagAdapter());
 
   //包信息
-  Utils.packageInfo = Utils.isOhos
-      ? PackageInfo(
-          appName: 'Simple Live',
-          packageName: 'com.simplelive.app',
-          version: GeneratedAppVersion.versionName,
-          buildNumber: GeneratedAppVersion.buildNumber,
-        )
-      : await PackageInfo.fromPlatform();
+  Utils.packageInfo = await PackageInfo.fromPlatform();
   //本地存储
   Log.d("Init LocalStorage Service");
   await Get.put(LocalStorageService()).init();
@@ -711,17 +632,6 @@ Future initServices() async {
 
   Get.put(FollowService());
   Get.put(ProfileBackupService());
-
-  if (Utils.isOhos) {
-    // 冷启动先用数据库里的历史状态铺一次卡片，避免关注刷新完成前卡片空白。
-    unawaited(
-      OhosFollowWidgetService.syncSnapshot(DBService.instance.getFollowList()),
-    );
-    // 重启后按设置恢复后台检查任务（isPersisted 不保证跨重装存活）。
-    if (AppSettingsController.instance.ohosBackgroundFollowCheck.value) {
-      unawaited(OhosFollowWidgetService.startBackgroundCheck());
-    }
-  }
 
   if (DesktopStartupArgs.isSecondaryDesktopInstance) {
     Log.i("Skip SyncService for desktop secondary player instance");
@@ -766,22 +676,12 @@ class MyApp extends StatelessWidget {
   static bool _desktopShortcutHandlerBound = false;
   static bool _appleMenuHandlerBound = false;
   static bool? _desktopShortcutCaptureEnabled;
-  static bool _ohosNotificationNavigationBound = false;
   static bool _appUpdateAutoCheckStarted = false;
 
   const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (Utils.isOhos && !_ohosNotificationNavigationBound) {
-      _ohosNotificationNavigationBound = true;
-      LiveNotificationService.bindOhosNavigation(
-        _openOhosNotificationTarget,
-      );
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        unawaited(LiveNotificationService.consumePendingOhosTarget());
-      });
-    }
     if (!_desktopShortcutHandlerBound) {
       _desktopShortcutChannel.setMethodCallHandler(
         _handleDesktopShortcutMethod,
@@ -944,9 +844,7 @@ class MyApp extends StatelessWidget {
                 const GuideOverlay(),
               ],
             );
-            final routedContent = Utils.isOhos
-                ? appContent
-                : GlassRouteBackground(child: appContent);
+            final routedContent = GlassRouteBackground(child: appContent);
             return MediaQuery(
               data: fixedMediaQueryData,
               child: MobilePageInsets(
@@ -961,22 +859,6 @@ class MyApp extends StatelessWidget {
         ),
       );
     }));
-  }
-
-  static Future<void> _openOhosNotificationTarget(
-    LiveNotificationTarget target,
-  ) async {
-    final site = Sites.allSites[target.siteId];
-    if (site == null) {
-      Log.d('忽略未知直播平台的通知跳转: ${target.siteId}');
-      return;
-    }
-    if (Get.currentRoute == RoutePath.kLiveRoomDetail &&
-        Get.isRegistered<LiveRoomController>()) {
-      Get.find<LiveRoomController>().resetRoom(site, target.roomId);
-      return;
-    }
-    AppNavigator.toLiveRoomDetail(site: site, roomId: target.roomId);
   }
 
   static bool get _isDesktopPlatform =>

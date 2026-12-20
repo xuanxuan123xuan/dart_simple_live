@@ -6,7 +6,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
 
 /// Process-wide bridge between app settings and liquid_glass_widgets.
 class AppGlassController {
@@ -17,9 +16,6 @@ class AppGlassController {
   static bool get initializationFailed => _initializationFailed;
 
   static Future<void> initialize() async {
-    if (Utils.isOhos) {
-      return;
-    }
     try {
       await LiquidGlassWidgets.initialize(
         warmUpMode: GlassWarmUpMode.auto,
@@ -31,7 +27,7 @@ class AppGlassController {
   }
 
   static Widget wrap(Widget child) {
-    if (Utils.isOhos || _initializationFailed) {
+    if (_initializationFailed) {
       return child;
     }
     return LiquidGlassWidgets.wrap(
@@ -56,7 +52,7 @@ class AppGlassController {
       mode: selectedMode,
       role: role,
       capabilities: capabilities,
-      initializationFailed: _initializationFailed || Utils.isOhos,
+      initializationFailed: _initializationFailed,
       highContrast: MediaQuery.highContrastOf(context),
     );
   }

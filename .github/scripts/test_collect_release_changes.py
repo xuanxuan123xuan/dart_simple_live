@@ -123,8 +123,6 @@ class CollectReleaseChangesTest(unittest.TestCase):
         self.commit({
             'simple_live_app/pubspec.yaml': 'name: client\nversion: 1.0.0\n',
             'simple_live_tv_app/pubspec.yaml': 'name: tv\nversion: 1.0.0\n',
-            'simple_live_app/ohos/AppScope/app.json5':
-                '{\n  "versionCode": 100,\n  "versionName": "1.0.0"\n}\n',
         })
         self.git('tag', 'v1.0.0')
         self.git('tag', 'tv_v1.0.0')
@@ -133,8 +131,6 @@ class CollectReleaseChangesTest(unittest.TestCase):
             'simple_live_tv_app/pubspec.yaml': 'name: tv\nversion: 1.0.1\n',
             'simple_live_app/lib/generated/app_version.g.dart': 'version = "1.0.1";\n',
             'simple_live_app/lib/generated/app_update_channel.g.dart': 'channel = "dev";\n',
-            'simple_live_app/ohos/AppScope/app.json5':
-                '{\n  "versionCode": 101,\n  "versionName": "1.0.1"\n}\n',
             'simple_live_core/test/player_test.dart': 'test change\n',
             'simple_live_tv_app/test/remote_test.dart': 'test change\n',
             'simple_live_app/docs/guide.txt': 'documentation\n',
@@ -144,20 +140,6 @@ class CollectReleaseChangesTest(unittest.TestCase):
         for audience in ('App', 'TV'):
             with self.subTest(audience=audience):
                 self.assertEqual(collect_changes(self.repo, audience, ''), '')
-
-    def test_manifest_behavior_change_is_retained_alongside_version_bump(self):
-        manifest = 'simple_live_app/ohos/AppScope/app.json5'
-        self.commit({manifest:
-                     '{\n  "versionCode": 100,\n  "versionName": "1.0.0",\n'
-                     '  "icon": "$media:old_icon"\n}\n'})
-        self.git('tag', 'v1.0.0')
-        commit = self.commit({manifest:
-                              '{\n  "versionCode": 101,\n  "versionName": "1.0.1",\n'
-                              '  "icon": "$media:new_icon"\n}\n'})
-        record = self.records('App')[0]
-        self.assertEqual(record['commit'], commit)
-        self.assertEqual(record['files'], [manifest])
-        self.assertIn('+  "icon": "$media:new_icon"', record['patch'])
 
     def test_pubspec_dependency_changes_remain_in_evidence(self):
         self.commit({'simple_live_core/pubspec.yaml':

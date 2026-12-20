@@ -26,11 +26,6 @@ on:
         required: true
         type: boolean
         default: false
-      include_ohos:
-        description: "使用自建 harmonyos runner 生成已签名 HAP"
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -60,7 +55,6 @@ jobs:
       publish_release: ${{ steps.settings.outputs.publish_release }}
       prerelease: ${{ steps.settings.outputs.prerelease }}
       signed_ios: ${{ steps.settings.outputs.signed_ios }}
-      include_ohos: ${{ steps.settings.outputs.include_ohos }}
     steps:
       - name: 检出源码
         uses: actions/checkout@v4
@@ -75,24 +69,20 @@ jobs:
           INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
           INPUT_PRERELEASE: ${{ inputs.prerelease }}
           INPUT_SIGNED_IOS: ${{ inputs.signed_ios }}
-          INPUT_INCLUDE_OHOS: ${{ inputs.include_ohos }}
         run: |
           if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
             publish_release="${INPUT_PUBLISH_RELEASE:-true}"
             prerelease="${INPUT_PRERELEASE:-false}"
             signed_ios="${INPUT_SIGNED_IOS:-false}"
-            include_ohos="${INPUT_INCLUDE_OHOS:-true}"
           else
             publish_release=true
             prerelease=false
             signed_ios=false
-            include_ohos=true
           fi
           {
             echo "publish_release=$publish_release"
             echo "prerelease=$prerelease"
             echo "signed_ios=$signed_ios"
-            echo "include_ohos=$include_ohos"
           } >> "$GITHUB_OUTPUT"
 
       - name: 配置 Flutter
@@ -696,137 +686,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  ohos:
-    name: HarmonyOS已签名 HAP
-    needs: prepare
-    if: ${{ needs.prepare.outputs.include_ohos == 'true' }}
-    runs-on: [self-hosted, Windows, X64, harmonyos]
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-
-      - name: 解析 runner 工具链
-        shell: pwsh
-        env:
-          VAR_FLUTTER_OHOS_ROOT: ${{ vars.FLUTTER_OHOS_ROOT }}
-          VAR_HOS_SDK_HOME: ${{ vars.HOS_SDK_HOME }}
-          VAR_JAVA_HOME: ${{ vars.JAVA_HOME }}
-          VAR_OHOS_PUB_CACHE: ${{ vars.OHOS_PUB_CACHE }}
-        run: |
-          $flutterRoot = if ($env:VAR_FLUTTER_OHOS_ROOT) { $env:VAR_FLUTTER_OHOS_ROOT } else { $env:FLUTTER_OHOS_ROOT }
-          $sdkRoot = if ($env:VAR_HOS_SDK_HOME) { $env:VAR_HOS_SDK_HOME } else { $env:HOS_SDK_HOME }
-          $javaHome = if ($env:VAR_JAVA_HOME) { $env:VAR_JAVA_HOME } else { $env:JAVA_HOME }
-          $pubCache = if ($env:VAR_OHOS_PUB_CACHE) { $env:VAR_OHOS_PUB_CACHE } else { Join-Path $env:RUNNER_TEMP "pub-cache-ohos" }
-          $required = @{
-            FLUTTER_OHOS_ROOT = $flutterRoot
-            HOS_SDK_HOME = $sdkRoot
-            JAVA_HOME = $javaHome
-          }
-          foreach ($item in $required.GetEnumerator()) {
-            if ([string]::IsNullOrWhiteSpace($item.Value) -or -not (Test-Path -LiteralPath $item.Value)) {
-              throw "Missing runner toolchain path: $($item.Key)."
-            }
-          }
-          "FLUTTER_OHOS_ROOT=$flutterRoot" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-          "HOS_SDK_HOME=$sdkRoot" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-          "JAVA_HOME=$javaHome" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-          "PUB_CACHE=$pubCache" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: 恢复签名材料
-        shell: pwsh
-        env:
-          KEYSTORE_P12: ${{ secrets.OHOS_KEYSTORE_P12_BASE64 }}
-          PROFILE_CERT_PEM: ${{ secrets.OHOS_PROFILE_CERT_PEM_BASE64 }}
-          APP_CERT_CHAIN_PEM: ${{ secrets.OHOS_APP_CERT_CHAIN_PEM_BASE64 }}
-          PROFILE_JSON: ${{ secrets.OHOS_PROFILE_JSON_BASE64 }}
-        run: |
-          $signingDir = Join-Path $env:RUNNER_TEMP "simple-live-ohos-signing"
-          New-Item -ItemType Directory -Force $signingDir | Out-Null
-          $files = @{
-            "OpenHarmony.p12" = $env:KEYSTORE_P12
-            "OpenHarmonyProfileRelease.pem" = $env:PROFILE_CERT_PEM
-            "app-release-chain.pem" = $env:APP_CERT_CHAIN_PEM
-            "profile-release.json" = $env:PROFILE_JSON
-          }
-          foreach ($item in $files.GetEnumerator()) {
-            if ([string]::IsNullOrWhiteSpace($item.Value)) {
-              throw "Missing OHOS signing secret for $($item.Key)."
-            }
-            [IO.File]::WriteAllBytes(
-              (Join-Path $signingDir $item.Key),
-              [Convert]::FromBase64String($item.Value)
-            )
-          }
-          "OHOS_SIGNING_DIR=$signingDir" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: 恢复依赖包 and check version
-        working-directory: simple_live_app
-        shell: pwsh
-        env:
-          APP_UPDATE_CHANNEL: ${{ github.ref_name == 'dev' && 'dev' || 'stable' }}
-        run: |
-          $flutter = Join-Path $env:FLUTTER_OHOS_ROOT "bin\flutter.bat"
-          $dart = Join-Path $env:FLUTTER_OHOS_ROOT "bin\dart.bat"
-          & $dart run tool/app_version.dart set "${{ needs.prepare.outputs.version }}"
-          if ($LASTEXITCODE -ne 0) { throw "Version apply failed" }
-          & $flutter pub get
-          if ($LASTEXITCODE -ne 0) { throw "flutter pub get failed" }
-          & $dart run tool/app_version.dart check
-          if ($LASTEXITCODE -ne 0) { throw "Version check failed" }
-
-      - name: 构建已签名 HAP
-        working-directory: simple_live_app
-        shell: pwsh
-        env:
-          OHOS_KEYSTORE_PASSWORD: ${{ secrets.OHOS_KEYSTORE_PASSWORD }}
-          OHOS_KEY_PASSWORD: ${{ secrets.OHOS_KEY_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrWhiteSpace($env:OHOS_KEYSTORE_PASSWORD) -or
-              [string]::IsNullOrWhiteSpace($env:OHOS_KEY_PASSWORD)) {
-            throw "Missing OHOS keystore passwords."
-          }
-          & .\tool\build_ohos_hap.ps1 `
-            -FlutterRoot $env:FLUTTER_OHOS_ROOT `
-            -SdkRoot $env:HOS_SDK_HOME `
-            -JavaHome $env:JAVA_HOME `
-            -PubCache $env:PUB_CACHE `
-            -SigningDir $env:OHOS_SIGNING_DIR `
-            -KeystorePassword $env:OHOS_KEYSTORE_PASSWORD `
-            -KeyPassword $env:OHOS_KEY_PASSWORD
-          if ($LASTEXITCODE -ne 0) { throw "HAP build failed" }
-
-      - name: 暂存 HAP
-        shell: pwsh
-        run: |
-          $out = Join-Path $env:RUNNER_TEMP "release-ohos"
-          New-Item -ItemType Directory -Force $out | Out-Null
-          $source = Join-Path $env:GITHUB_WORKSPACE "simple_live_app\build\ohos\hap\simple_live_app-release-signed.hap"
-          $target = Join-Path $out "simple-live-${{ needs.prepare.outputs.version }}-ohos-arm64-signed.hap"
-          Copy-Item -LiteralPath $source -Destination $target -Force
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash.ToLowerInvariant()
-          "$hash  $([IO.Path]::GetFileName($target))" |
-            Out-File -LiteralPath (Join-Path $out "SHA256SUMS-ohos.txt") -Encoding ascii
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-ohos
-          path: ${{ runner.temp }}/release-ohos/*
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: 移除签名材料
-        if: always()
-        shell: pwsh
-        run: |
-          if ($env:OHOS_SIGNING_DIR -and (Test-Path -LiteralPath $env:OHOS_SIGNING_DIR)) {
-            Remove-Item -LiteralPath $env:OHOS_SIGNING_DIR -Recurse -Force
-          }
-
   release:
     name: 发布 GitHub Release
-    needs: [prepare, tag, android, ios, macos, windows, linux, ohos]
+    needs: [prepare, tag, android, ios, macos, windows, linux]
     if: ${{ always() && needs.prepare.result == 'success' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -843,8 +705,6 @@ jobs:
           MACOS_RESULT: ${{ needs.macos.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
           LINUX_RESULT: ${{ needs.linux.result }}
-          OHOS_RESULT: ${{ needs.ohos.result }}
-          INCLUDE_OHOS: ${{ needs.prepare.outputs.include_ohos }}
           PUBLISH_RELEASE: ${{ needs.prepare.outputs.publish_release }}
           TAG_RESULT: ${{ needs.tag.result }}
         run: |
@@ -865,10 +725,6 @@ jobs:
               exit 1
             fi
           done
-          if [[ "$INCLUDE_OHOS" == "true" && "$OHOS_RESULT" != "success" ]]; then
-            echo "::error::HarmonyOS build result: $OHOS_RESULT" >&2
-            exit 1
-          fi
 
       - name: 检出源码（What's Changed 需要 git 历史与 tags）
         uses: actions/checkout@v4

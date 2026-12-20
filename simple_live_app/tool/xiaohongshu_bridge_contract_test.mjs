@@ -29,7 +29,7 @@ const paths = {
   profile: '/api/sns/web/v1/user/hover_card?target_user_id=5a1234567890abcdef123456&image_formats=jpg%2Cwebp&xsec_source=pc_hovercard&xsec_token=',
 };
 const origins = {room: 'https://live-room.xiaohongshu.com', profile: 'https://edith.xiaohongshu.com'};
-const bridges = ['webview2', 'webkit', 'ohos', 'inappwebview'];
+const bridges = ['webview2', 'webkit', 'inappwebview'];
 let cases = 0;
 
 function bridgeWindow(bridge, messages) {
@@ -37,7 +37,6 @@ function bridgeWindow(bridge, messages) {
   switch (bridge) {
     case 'webview2': return {chrome: {webview: {postMessage}}};
     case 'webkit': return {webkit: {messageHandlers: {XiaohongshuBridge: {postMessage}}}};
-    case 'ohos': return {XiaohongshuBridge: {postMessage}};
     case 'inappwebview': return {flutter_inappwebview: {callHandler: (name, text) => {
       assert.equal(name, 'XiaohongshuBridge');
       postMessage(text);

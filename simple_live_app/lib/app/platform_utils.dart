@@ -8,9 +8,7 @@ class PlatformUtils {
 
   PlatformUtils._();
 
-  static bool get isOhos => Platform.operatingSystem == 'ohos';
-
-  static bool get isMobileApp => Platform.isAndroid || Platform.isIOS || isOhos;
+  static bool get isMobileApp => Platform.isAndroid || Platform.isIOS;
 
   /// 多开同屏所需的最小屏幕短边（逻辑像素）。
   ///
@@ -23,11 +21,6 @@ class PlatformUtils {
   /// 这里是多开门禁的唯一判定入口，[supportsInlineMultiRoom] 与各处提示都由它派生，
   /// 避免"能不能开"和"为什么不能开"两套逻辑走偏。
   static String? get inlineMultiRoomUnavailableReason {
-    // 多开完全基于 media_kit，而鸿蒙上 media_kit 不初始化（见 `main.dart`），
-    // 播放走 video_player_ohos，因此鸿蒙暂不支持多开。
-    if (isOhos) {
-      return "鸿蒙版暂不支持多开同屏";
-    }
     if (isMobileApp && _shortestSide < multiRoomMinShortestSide) {
       return "屏幕太小，多开同屏需要平板或桌面端";
     }
@@ -45,9 +38,6 @@ class PlatformUtils {
   ///
   /// 通过 `MediaQuery` 读取尺寸，分屏 / 悬浮窗改变窗口大小时会触发重建。
   static bool supportsInlineMultiRoomOf(BuildContext context) {
-    if (isOhos) {
-      return false;
-    }
     if (!isMobileApp) {
       return true;
     }

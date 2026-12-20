@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
   const KuaishouWebLoginPage({super.key});
@@ -74,41 +72,36 @@ class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
               );
             }),
             Expanded(
-              child: Utils.isOhos
-                  ? ohos_webview.WebViewWidget(
-                      controller: controller.ohosWebViewController!,
-                    )
-                  : InAppWebView(
-                      onWebViewCreated: controller.onWebViewCreated,
-                      onLoadStart: controller.onLoadStart,
-                      onLoadStop: controller.onLoadStop,
-                      onProgressChanged: controller.onProgressChanged,
-                      onReceivedError: controller.onReceivedError,
-                      onReceivedHttpError: controller.onReceivedHttpError,
-                      initialSettings: InAppWebViewSettings(
-                        userAgent: controller.userAgent,
-                        javaScriptEnabled: true,
-                        domStorageEnabled: true,
-                        databaseEnabled: true,
-                        // iOS CookieManager only reads the default data store.
-                        // Backup-session isolation is managed by the controller.
-                        incognito: false,
-                        sharedCookiesEnabled: !controller.requiresFreshSession,
-                        thirdPartyCookiesEnabled: true,
-                        javaScriptCanOpenWindowsAutomatically: true,
-                        supportMultipleWindows: true,
-                      ),
-                      onCreateWindow:
-                          (webController, createWindowAction) async {
-                        final url = createWindowAction.request.url;
-                        if (url != null) {
-                          await webController.loadUrl(
-                            urlRequest: URLRequest(url: url),
-                          );
-                        }
-                        return false;
-                      },
-                    ),
+              child: InAppWebView(
+                onWebViewCreated: controller.onWebViewCreated,
+                onLoadStart: controller.onLoadStart,
+                onLoadStop: controller.onLoadStop,
+                onProgressChanged: controller.onProgressChanged,
+                onReceivedError: controller.onReceivedError,
+                onReceivedHttpError: controller.onReceivedHttpError,
+                initialSettings: InAppWebViewSettings(
+                  userAgent: controller.userAgent,
+                  javaScriptEnabled: true,
+                  domStorageEnabled: true,
+                  databaseEnabled: true,
+                  // iOS CookieManager only reads the default data store.
+                  // Backup-session isolation is managed by the controller.
+                  incognito: false,
+                  sharedCookiesEnabled: !controller.requiresFreshSession,
+                  thirdPartyCookiesEnabled: true,
+                  javaScriptCanOpenWindowsAutomatically: true,
+                  supportMultipleWindows: true,
+                ),
+                onCreateWindow: (webController, createWindowAction) async {
+                  final url = createWindowAction.request.url;
+                  if (url != null) {
+                    await webController.loadUrl(
+                      urlRequest: URLRequest(url: url),
+                    );
+                  }
+                  return false;
+                },
+              ),
             ),
           ],
         ),

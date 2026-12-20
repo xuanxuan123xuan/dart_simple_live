@@ -179,13 +179,6 @@ void _set(Directory appRoot, AppVersion version) {
 }
 
 void _sync(Directory appRoot, AppVersion version, String updateChannel) {
-  final ohosManifest = File('${appRoot.path}/ohos/AppScope/app.json5');
-  final manifestContents = ohosManifest.readAsStringSync();
-  final updatedManifest = _updatedOhosManifest(manifestContents, version);
-  if (updatedManifest != manifestContents) {
-    ohosManifest.writeAsStringSync(updatedManifest);
-  }
-
   final generatedFile = File(_generatedVersionPath(appRoot));
   final generatedContents = _generatedVersionContents(version);
   if (!generatedFile.existsSync() ||
@@ -205,12 +198,6 @@ void _sync(Directory appRoot, AppVersion version, String updateChannel) {
 
 void _check(Directory appRoot, AppVersion version, String updateChannel) {
   final problems = <String>[];
-  final ohosManifest = File('${appRoot.path}/ohos/AppScope/app.json5');
-  final manifestContents = ohosManifest.readAsStringSync();
-  if (_updatedOhosManifest(manifestContents, version) != manifestContents) {
-    problems.add('ohos/AppScope/app.json5');
-  }
-
   final generatedFile = File(_generatedVersionPath(appRoot));
   if (!generatedFile.existsSync() ||
       generatedFile.readAsStringSync() != _generatedVersionContents(version)) {
@@ -230,27 +217,6 @@ void _check(Directory appRoot, AppVersion version, String updateChannel) {
       'Run dart run tool/app_version.dart sync.',
     );
   }
-}
-
-String _updatedOhosManifest(String contents, AppVersion version) {
-  final versionCodePattern = RegExp(r'("versionCode"\s*:\s*)[0-9]+');
-  final versionNamePattern = RegExp(r'("versionName"\s*:\s*)"[^"]*"');
-  if (!versionCodePattern.hasMatch(contents) ||
-      !versionNamePattern.hasMatch(contents)) {
-    throw const FormatException(
-      'ohos/AppScope/app.json5 must contain versionCode and versionName.',
-    );
-  }
-
-  return contents
-      .replaceFirstMapped(
-        versionCodePattern,
-        (match) => '${match.group(1)}${version.buildNumber}',
-      )
-      .replaceFirstMapped(
-        versionNamePattern,
-        (match) => '${match.group(1)}"${version.name}"',
-      );
 }
 
 String _generatedVersionPath(Directory appRoot) =>

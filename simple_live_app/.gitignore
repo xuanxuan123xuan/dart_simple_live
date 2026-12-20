@@ -52,12 +52,8 @@ pubspec.lock
 
 /android/app/.cxx
 
-# Local HarmonyOS signing material must never be committed.
-/ohos/signing/
-
-# Generated content from vendored HarmonyOS compatibility plugins.
+# Generated content from vendored plugins.
 /third_party/**/.dart_tool/
 /third_party/**/build/
-/third_party/**/oh_modules/
 /third_party/**/example/
 /third_party/media_kit_libs_*/.tmp/

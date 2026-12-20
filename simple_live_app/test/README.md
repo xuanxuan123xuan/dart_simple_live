@@ -16,7 +16,7 @@ dart analyze lib test
 | `playback/multi_room/` | 多房间播放、配置、控制与手势 |
 | `ui/` | 通用控件、玻璃效果、布局、绘制与交互 |
 | `features/` | 搜索、关注、首页分页、链接解析与配置导入 |
-| `platform/` | Android、iOS、Windows、OHOS 专属适配 |
+| `platform/` | Android、iOS、Windows 专属适配 |
 | `infrastructure/` | 缓存、日志、更新、引导初始化与发布工作流 |
 | `contracts/` | 纯源码文本、静态配置与资源约束 |
 

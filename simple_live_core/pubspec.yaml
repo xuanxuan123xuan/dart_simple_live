@@ -20,8 +20,6 @@ dependencies:
   fixnum: ^1.1.0
   # git 源为纯 Dart（ffi/native_toolchain_c，无 Flutter SDK 依赖），
   # 保证 simple_live_core 可在纯 Dart 环境解析并跑单测。
-  # 鸿蒙构建由 simple_live_app 的 dependency_overrides 覆盖为
-  # third_party/dart_quickjs_compat（OHOS 3.22 工具链无法消费 Native Assets）。
   dart_quickjs:
     git:
       url: https://github.com/xiaoyaocz/dart_quickjs

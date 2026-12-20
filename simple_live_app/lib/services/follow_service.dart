@@ -22,8 +22,6 @@ import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/live_notification_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
-import 'package:simple_live_app/services/ohos_follow_widget_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -1092,7 +1090,8 @@ class FollowService extends GetxService {
     final isSpecialFollow =
         merged.any((candidate) => candidate.isSpecialFollow);
     final pins = FollowPin.sequence(merged);
-    final manuallyPinned = pins.any((candidate) => candidate.pinOverride == true);
+    final manuallyPinned =
+        pins.any((candidate) => candidate.pinOverride == true);
     final customTag =
         merged.map((candidate) => candidate.tag.trim()).firstWhere(
               (tag) => tag.isNotEmpty && tag != '全部',
@@ -2098,8 +2097,6 @@ class FollowService extends GetxService {
         if (scope.includeAllNormals) {
           _persistStatusSnapshot();
         }
-        // 刷新收尾后同步鸿蒙服务卡片快照（非鸿蒙平台内部短路）。
-        unawaited(OhosFollowWidgetService.syncSnapshot(followList));
       }
     }
   }
@@ -2200,18 +2197,6 @@ class FollowService extends GetxService {
       final fileName =
           'SimpleLive_${DateTime.now().millisecondsSinceEpoch ~/ 1000}.json';
       final jsonText = generateJson();
-      if (Utils.isOhos) {
-        final saved = await OhosDocumentService.saveText(
-          fileName: fileName,
-          extension: 'json',
-          content: jsonText,
-        );
-        if (saved) {
-          SmartDialog.showToast("已导出关注列表");
-        }
-        return;
-      }
-
       var dir = "";
       if (Platform.isIOS) {
         dir = (await getApplicationDocumentsDirectory()).path;

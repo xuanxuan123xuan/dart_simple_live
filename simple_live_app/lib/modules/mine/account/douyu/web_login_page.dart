@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/douyu/web_login_controller.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class DouyuWebLoginPage extends GetView<DouyuWebLoginController> {
   const DouyuWebLoginPage({super.key});
@@ -87,40 +85,36 @@ class DouyuWebLoginPage extends GetView<DouyuWebLoginController> {
             );
           }),
           Expanded(
-            child: Utils.isOhos
-                ? ohos_webview.WebViewWidget(
-                    controller: controller.ohosWebViewController!,
-                  )
-                : InAppWebView(
-                    onWebViewCreated: controller.onWebViewCreated,
-                    onLoadStart: controller.onLoadStart,
-                    onLoadStop: controller.onLoadStop,
-                    onProgressChanged: controller.onProgressChanged,
-                    onReceivedError: controller.onReceivedError,
-                    onReceivedHttpError: controller.onReceivedHttpError,
-                    onUpdateVisitedHistory: (webController, uri, isReload) {
-                      controller.onHistoryChanged();
-                    },
-                    initialSettings: InAppWebViewSettings(
-                      userAgent: controller.userAgent,
-                      javaScriptEnabled: true,
-                      domStorageEnabled: true,
-                      databaseEnabled: true,
-                      sharedCookiesEnabled: true,
-                      thirdPartyCookiesEnabled: true,
-                      javaScriptCanOpenWindowsAutomatically: true,
-                      supportMultipleWindows: true,
-                    ),
-                    onCreateWindow: (webController, action) async {
-                      final url = action.request.url;
-                      if (url != null) {
-                        await webController.loadUrl(
-                          urlRequest: URLRequest(url: url),
-                        );
-                      }
-                      return false;
-                    },
-                  ),
+            child: InAppWebView(
+              onWebViewCreated: controller.onWebViewCreated,
+              onLoadStart: controller.onLoadStart,
+              onLoadStop: controller.onLoadStop,
+              onProgressChanged: controller.onProgressChanged,
+              onReceivedError: controller.onReceivedError,
+              onReceivedHttpError: controller.onReceivedHttpError,
+              onUpdateVisitedHistory: (webController, uri, isReload) {
+                controller.onHistoryChanged();
+              },
+              initialSettings: InAppWebViewSettings(
+                userAgent: controller.userAgent,
+                javaScriptEnabled: true,
+                domStorageEnabled: true,
+                databaseEnabled: true,
+                sharedCookiesEnabled: true,
+                thirdPartyCookiesEnabled: true,
+                javaScriptCanOpenWindowsAutomatically: true,
+                supportMultipleWindows: true,
+              ),
+              onCreateWindow: (webController, action) async {
+                final url = action.request.url;
+                if (url != null) {
+                  await webController.loadUrl(
+                    urlRequest: URLRequest(url: url),
+                  );
+                }
+                return false;
+              },
+            ),
           ),
         ],
       ),

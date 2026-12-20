@@ -154,8 +154,6 @@ class XiaohongshuDesktopWebviewWindowFactory
         } else if (window.webkit && window.webkit.messageHandlers &&
                    window.webkit.messageHandlers.XiaohongshuBridge) {
           window.webkit.messageHandlers.XiaohongshuBridge.postMessage(message);
-        } else if (window.XiaohongshuBridge) {
-          window.XiaohongshuBridge.postMessage(message);
         }
       };
       if (document.readyState === 'loading') {

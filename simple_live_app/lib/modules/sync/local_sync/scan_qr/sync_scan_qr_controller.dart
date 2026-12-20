@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
@@ -11,50 +10,10 @@ import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
 
 class SyncScanQRControlelr extends BaseController {
-  static const _ohosScanChannel = MethodChannel('simple_live/ohos_scan');
   final GlobalKey qrKey = GlobalKey(debugLabel: 'QR');
   QRViewController? qrController;
   StreamSubscription<Barcode>? barcodeStreamSubscription;
-  final ohosScanning = false.obs;
-  final ohosError = ''.obs;
   bool _handlingCode = false;
-
-  @override
-  void onReady() {
-    super.onReady();
-    if (Utils.isOhos) {
-      startOhosScan();
-    }
-  }
-
-  Future<void> startOhosScan() async {
-    if (ohosScanning.value) {
-      return;
-    }
-    ohosScanning.value = true;
-    ohosError.value = '';
-    try {
-      final code = await _ohosScanChannel.invokeMethod<String>('scanQrCode');
-      if (code == null || code.trim().isEmpty) {
-        ohosError.value = '未识别到二维码内容';
-        return;
-      }
-      final completed = await _handleCode(code);
-      if (!completed && !isClosed) {
-        ohosError.value = '已取消地址选择，请重新扫码';
-      }
-    } on PlatformException catch (e) {
-      if (e.code == 'scan_cancelled') {
-        if (!isClosed) Get.back();
-        return;
-      }
-      ohosError.value = '扫码失败：${e.message ?? e.code}';
-    } catch (e) {
-      ohosError.value = '扫码失败：$e';
-    } finally {
-      ohosScanning.value = false;
-    }
-  }
 
   void onQRViewCreated(QRViewController controller) {
     qrController = controller;

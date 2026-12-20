@@ -91,9 +91,7 @@ class IndexedController extends GetxController {
       await settingsController.setLastLiveRoomResumePending(false);
       lastRoom = startupRoom;
     } else {
-      lastRoom = await settingsController.consumePendingLastLiveRoom(
-        restore: !Utils.isOhos,
-      );
+      lastRoom = await settingsController.consumePendingLastLiveRoom();
     }
     if (lastRoom == null) {
       return;

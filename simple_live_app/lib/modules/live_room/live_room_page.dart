@@ -17,7 +17,6 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
-import 'package:simple_live_app/modules/live_room/player/ohos_video_player.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_tab_bar.dart';
@@ -40,7 +39,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   static const double _desktopSidePanelWidth = 300.0;
   static const double _desktopSidePanelCollapsedWidth = 48.0;
   static const double _actionSpacing = 8;
-  static const double _ohosFullscreenHorizontalInset = 28.0;
 
   const LiveRoomPage({Key? key}) : super(key: key);
 
@@ -904,9 +902,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
   }
 
   Widget buildMediaPlayer() {
-    if (Utils.isOhos) {
-      return _buildOhosMediaPlayer();
-    }
     final playerContent = _buildMediaPlayerContent();
     if (!Platform.isAndroid) {
       return playerContent;
@@ -915,430 +910,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       floating: controller.pip,
       childWhenDisabled: playerContent,
       childWhenEnabled: playerContent,
-    );
-  }
-
-  Widget _buildOhosMediaPlayer() {
-    return Builder(
-      builder: (context) => ColoredBox(
-        color: Colors.black,
-        child: Obx(() {
-          final revision = controller.ohosPlayerRevision.value;
-          controller.ohosScaleRevision.value;
-          final fullScreen = controller.fullScreenState.value;
-          final controlsVisible = controller.showControlsState.value &&
-              !controller.lockControlsState.value;
-          final mediaQuery = MediaQuery.of(context);
-          final safePadding = EdgeInsets.fromLTRB(
-            mediaQuery.viewPadding.left,
-            mediaQuery.viewPadding.top,
-            mediaQuery.viewPadding.right,
-            mediaQuery.viewPadding.bottom,
-          );
-          if (controller.showOfflineOverlay) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                const Center(
-                  child: Text(
-                    "未开播",
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-                if (fullScreen)
-                  _buildOhosTopBarOverlay(
-                    context,
-                    controlsVisible: controlsVisible,
-                    safePadding: safePadding,
-                  ),
-              ],
-            );
-          }
-          if (controller.currentLineIndex < 0 || controller.playUrls.isEmpty) {
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Center(
-                  child: controller.waitingForPlaybackUrl.value
-                      ? const Text(
-                          "正在获取播放地址",
-                          style: TextStyle(color: Colors.white),
-                        )
-                      : const CircularProgressIndicator(),
-                ),
-                if (fullScreen)
-                  _buildOhosTopBarOverlay(
-                    context,
-                    controlsVisible: controlsVisible,
-                    safePadding: safePadding,
-                  ),
-              ],
-            );
-          }
-
-          var url = controller.playUrls[controller.currentLineIndex];
-          if (AppSettingsController.instance.playerForceHttps.value) {
-            url = url.replaceAll("http://", "https://");
-          }
-          var fit = BoxFit.contain;
-          double? forcedAspectRatio;
-          switch (AppSettingsController.instance.scaleMode.value) {
-            case 1:
-              fit = BoxFit.fill;
-              break;
-            case 2:
-              fit = BoxFit.cover;
-              break;
-            case 3:
-              forcedAspectRatio = 16 / 9;
-              break;
-            case 4:
-              forcedAspectRatio = 4 / 3;
-              break;
-          }
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              RepaintBoundary(
-                key: controller.ohosScreenshotKey,
-                child: OhosVideoPlayer(
-                  key: controller.ohosPlayerWidgetKey,
-                  url: url,
-                  revision: revision,
-                  sessionGeneration: controller.ohosPlaybackSessionGeneration,
-                  requestedPlaybackProfile:
-                      AppSettingsController.instance.ohosPlaybackProfile.value,
-                  headers: controller.playHeaders,
-                  onError: controller.mediaError,
-                  onControllerReady: controller.attachOhosVideoController,
-                  onControllerDisposed: controller.detachOhosVideoController,
-                  onGenerationValueChanged:
-                      controller.updateOhosVideoStateForGeneration,
-                  onTelemetry: controller.updateOhosTelemetryForGeneration,
-                  onFirstFrame: controller.updateOhosFirstFrameForGeneration,
-                  onPlaybackProfileChanged:
-                      controller.updateOhosPlaybackProfileDecision,
-                  onCompleted: controller.mediaEnd,
-                  initialVolume: controller.ohosVolume.value,
-                  fit: fit,
-                  forcedAspectRatio: forcedAspectRatio,
-                ),
-              ),
-              if (!controller.ohosScreenshotInProgress.value)
-                buildDanmuView(context, controller),
-              if (!controller.ohosScreenshotInProgress.value)
-                buildPlayerSuperChatOverlay(controller),
-              buildPlayerGestureLayer(
-                controller,
-                enableQuickAccessLongPress: fullScreen,
-              ),
-              if (controller.ohosBuffering.value &&
-                  !controller.ohosScreenshotInProgress.value)
-                const Center(child: CircularProgressIndicator()),
-              if (fullScreen && !controller.ohosScreenshotInProgress.value)
-                _buildOhosTopBarOverlay(
-                  context,
-                  controlsVisible: controlsVisible,
-                  safePadding: safePadding,
-                ),
-              if (!controller.ohosScreenshotInProgress.value)
-                AnimatedPositioned(
-                  left: 0,
-                  right: 0,
-                  bottom: controlsVisible
-                      ? 0
-                      : -(fullScreen ? 80 : 48) - safePadding.bottom,
-                  duration: const Duration(milliseconds: 200),
-                  child: _buildOhosBottomBar(context),
-                ),
-              if (fullScreen)
-                AnimatedPositioned(
-                  left: controller.lockControlsState.value || controlsVisible
-                      ? safePadding.left + _ohosFullscreenHorizontalInset
-                      : -(64 + safePadding.left),
-                  top: 0,
-                  bottom: 0,
-                  duration: const Duration(milliseconds: 200),
-                  child: buildLockButton(controller),
-                ),
-              buildGestureTip(controller),
-            ],
-          );
-        }),
-      ),
-    );
-  }
-
-  Widget _buildOhosTopBarOverlay(
-    BuildContext context, {
-    required bool controlsVisible,
-    required EdgeInsets safePadding,
-  }) {
-    return AnimatedPositioned(
-      left: 0,
-      right: 0,
-      top: controlsVisible ? 0 : -(48 + safePadding.top),
-      duration: const Duration(milliseconds: 200),
-      child: _buildOhosTopBar(context),
-    );
-  }
-
-  Widget _buildOhosTopBar(BuildContext context) {
-    final padding = MediaQuery.viewPaddingOf(context);
-    final detail = controller.detail.value;
-    final title = detail?.title ?? "直播间";
-    final userName = detail?.userName ?? "";
-    return Container(
-      height: 48 + padding.top,
-      padding: EdgeInsets.only(
-        left: padding.left + _ohosFullscreenHorizontalInset,
-        right: padding.right + _ohosFullscreenHorizontalInset,
-        top: padding.top,
-      ),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.bottomCenter,
-          end: Alignment.topCenter,
-          colors: [Colors.transparent, Colors.black87],
-        ),
-      ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: "退出全屏",
-            onPressed: controller.exitFull,
-            icon: const Icon(
-              Icons.arrow_back,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          AppStyle.hGap12,
-          Expanded(
-            child: Text(
-              userName.isEmpty ? title : "$title - $userName",
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 16),
-            ),
-          ),
-          AppStyle.hGap12,
-          IconButton(
-            tooltip: "快捷入口",
-            onPressed: () => showQuickAccess(controller),
-            icon: const Icon(
-              Remix.play_list_2_line,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          IconButton(
-            tooltip: "播放器设置",
-            onPressed: () => showPlayerSettings(controller),
-            icon: const Icon(Icons.more_horiz, color: Colors.white),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildOhosBottomBar(BuildContext context) {
-    final mediaQuery = MediaQuery.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final fullScreen = controller.fullScreenState.value;
-        final padding = fullScreen ? mediaQuery.viewPadding : EdgeInsets.zero;
-        // 底栏在窄屏/横屏全屏时会把清晰度、线路、时长等全部撑开导致横向
-        // overflow。compact 不再排除全屏：只要可用宽度不足就收起次要文本与
-        // 弹幕设置按钮（"更多功能"菜单里仍可访问），避免 Row 溢出。
-        final compact = constraints.maxWidth < 520;
-        return Container(
-          height: 48 + padding.bottom,
-          padding: EdgeInsets.only(
-            left:
-                fullScreen ? padding.left + _ohosFullscreenHorizontalInset : 0,
-            right:
-                fullScreen ? padding.right + _ohosFullscreenHorizontalInset : 0,
-            bottom: padding.bottom,
-          ),
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.transparent, Colors.black87],
-            ),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: "刷新直播间",
-                onPressed: controller.refreshRoom,
-                icon: const Icon(Remix.refresh_line, color: Colors.white),
-              ),
-              IconButton(
-                tooltip: "弹幕开关",
-                onPressed: controller.toggleDanmakuByShortcut,
-                icon: ImageIcon(
-                  AssetImage(
-                    controller.showDanmakuState.value
-                        ? 'assets/icons/icon_danmaku_close.png'
-                        : 'assets/icons/icon_danmaku_open.png',
-                  ),
-                  size: 24,
-                  color: Colors.white,
-                ),
-              ),
-              if (!compact)
-                IconButton(
-                  tooltip: "弹幕设置",
-                  onPressed: () => showDanmakuSettings(controller),
-                  icon: const ImageIcon(
-                    AssetImage('assets/icons/icon_danmaku_setting.png'),
-                    size: 24,
-                    color: Colors.white,
-                  ),
-                ),
-              if (!compact)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    controller.liveDuration.value,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              if (!compact || fullScreen)
-                IconButton(
-                  tooltip: controller.mutedState.value ? "恢复声音" : "静音",
-                  onPressed: controller.toggleMute,
-                  icon: Icon(
-                    controller.mutedState.value
-                        ? Icons.volume_off
-                        : Icons.volume_up,
-                    color: Colors.white,
-                  ),
-                ),
-              if (fullScreen && !compact && controller.qualites.isNotEmpty)
-                TextButton(
-                  onPressed: () => showQualitesInfo(controller),
-                  child: Text(
-                    controller.currentQualityInfo.value,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              if (fullScreen && !compact && controller.playUrls.isNotEmpty)
-                TextButton(
-                  onPressed: () => showLinesInfo(controller),
-                  child: Text(
-                    controller.currentLineInfo.value,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              if (compact)
-                IconButton(
-                  tooltip: "更多功能",
-                  onPressed: _showOhosPlayerMenu,
-                  icon: const Icon(Icons.more_vert, color: Colors.white),
-                ),
-              IconButton(
-                tooltip: fullScreen ? "退出全屏" : "全屏",
-                onPressed: fullScreen
-                    ? controller.exitFull
-                    : controller.enterFullScreen,
-                icon: Icon(
-                  fullScreen
-                      ? Remix.fullscreen_exit_fill
-                      : Remix.fullscreen_line,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  void _showOhosPlayerMenu() {
-    Utils.showBottomSheet(
-      title: "播放器功能",
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: Icon(
-              controller.mutedState.value ? Icons.volume_off : Icons.volume_up,
-            ),
-            title: Text(controller.mutedState.value ? "恢复声音" : "静音"),
-            onTap: () {
-              Get.back();
-              controller.toggleMute();
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.subtitles_outlined),
-            title: const Text("弹幕设置"),
-            onTap: () {
-              Get.back();
-              showDanmakuSettings(controller);
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.aspect_ratio),
-            title: const Text("画面尺寸"),
-            onTap: () {
-              Get.back();
-              showPlayerSettings(controller);
-            },
-          ),
-          if (controller.qualites.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.high_quality_outlined),
-              title: const Text("画质"),
-              subtitle: Text(controller.currentQualityInfo.value),
-              onTap: () {
-                Get.back();
-                showQualitesInfo(controller);
-              },
-            ),
-          if (controller.playUrls.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.route),
-              title: const Text("播放线路"),
-              subtitle: Text(controller.currentLineInfo.value),
-              onTap: () {
-                Get.back();
-                showLinesInfo(controller);
-              },
-            ),
-          ListTile(
-            leading: const Icon(Icons.playlist_play),
-            title: const Text("快捷入口"),
-            onTap: () {
-              Get.back();
-              showQuickAccess(controller);
-            },
-          ),
-          if (controller.fullScreenState.value)
-            ListTile(
-              leading: const Icon(Icons.lock_outline),
-              title: const Text("锁定控制"),
-              onTap: () {
-                Get.back();
-                controller.setLockState();
-              },
-            ),
-        ],
-      ),
     );
   }
 
@@ -2082,38 +1653,37 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           shrinkWrap: true,
           padding: EdgeInsets.zero,
           children: [
-            if (!Utils.isOhos)
-              Obx(() {
-                final listening = controller.listeningMode.value;
-                final changing = controller.listeningModeChanging.value;
-                final hasLivePlayback = controller.liveStatus.value ||
-                    controller.player.state.playing ||
-                    controller.player.state.buffering;
-                final canToggle =
-                    controller.canToggleListeningMode && hasLivePlayback;
-                return ListTile(
-                  key: const ValueKey('live-listening-mode-entry'),
-                  leading: Icon(
-                    listening ? Icons.videocam_outlined : Icons.headphones,
-                  ),
-                  title: Text(listening ? '返回视频' : '听直播'),
-                  trailing: changing
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.chevron_right),
-                  enabled: canToggle,
-                  onTap: canToggle
-                      ? () async {
-                          Get.back();
-                          await Future<void>.delayed(Duration.zero);
-                          await controller.toggleListeningMode();
-                        }
-                      : null,
-                );
-              }),
+            Obx(() {
+              final listening = controller.listeningMode.value;
+              final changing = controller.listeningModeChanging.value;
+              final hasLivePlayback = controller.liveStatus.value ||
+                  controller.player.state.playing ||
+                  controller.player.state.buffering;
+              final canToggle =
+                  controller.canToggleListeningMode && hasLivePlayback;
+              return ListTile(
+                key: const ValueKey('live-listening-mode-entry'),
+                leading: Icon(
+                  listening ? Icons.videocam_outlined : Icons.headphones,
+                ),
+                title: Text(listening ? '返回视频' : '听直播'),
+                trailing: changing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.chevron_right),
+                enabled: canToggle,
+                onTap: canToggle
+                    ? () async {
+                        Get.back();
+                        await Future<void>.delayed(Duration.zero);
+                        await controller.toggleListeningMode();
+                      }
+                    : null,
+              );
+            }),
             ListTile(
               leading: const Icon(Icons.tune),
               title: const Text("播放调整"),
@@ -2126,11 +1696,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 _showPlaybackActions();
               },
             ),
-            if (!Utils.isOhos)
-              RecordingMenuTile(
-                recording: controller.recording,
-                closeMenu: () => Get.back(),
-              ),
+            RecordingMenuTile(
+              recording: controller.recording,
+              closeMenu: () => Get.back(),
+            ),
             ListTile(
               leading: const Icon(Icons.camera_alt_outlined),
               title: const Text("截图"),
@@ -2141,7 +1710,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               },
             ),
             Visibility(
-              visible: Platform.isAndroid || Utils.isOhos,
+              visible: Platform.isAndroid,
               child: ListTile(
                 leading: const Icon(Icons.picture_in_picture),
                 title: const Text("小窗播放"),

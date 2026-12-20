@@ -4,10 +4,8 @@ import 'dart:io';
 
 import 'package:get/get.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos;
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/xiaohongshu_desktop_web_session_host.dart';
 import 'package:simple_live_app/services/xiaohongshu_desktop_webview_window_host.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
@@ -50,7 +48,6 @@ class XiaohongshuWebSessionService extends GetxService
       profile ? pcProfileUserAgent : XiaohongshuSite.defaultUserAgent;
   static XiaohongshuWebSessionService get instance => Get.find();
   static bool get isSupported =>
-      Utils.isOhos ||
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.isMacOS ||
@@ -284,22 +281,16 @@ class XiaohongshuWebSessionService extends GetxService
       return;
     }
     try {
-      // Mobile and OHOS preserve their existing WebView cookie integration.
       // Only overwrite cookies previously injected by this account.
       for (final part in previousCookie.split(';')) {
         final separator = part.indexOf('=');
         if (separator <= 0) continue;
         final name = part.substring(0, separator).trim();
-        if (Utils.isOhos) {
-          await ohos.WebViewCookieManager().setCookie(ohos.WebViewCookie(
-              name: name, value: '', domain: '.xiaohongshu.com', path: '/'));
-        } else {
-          await CookieManager.instance().deleteCookie(
-              url: WebUri(XiaohongshuSite.webBaseUrl),
-              name: name,
-              domain: '.xiaohongshu.com',
-              path: '/');
-        }
+        await CookieManager.instance().deleteCookie(
+            url: WebUri(XiaohongshuSite.webBaseUrl),
+            name: name,
+            domain: '.xiaohongshu.com',
+            path: '/');
       }
     } catch (_) {}
     if (pageUrl.value != null) await reset();
@@ -534,9 +525,6 @@ class XiaohongshuWebSessionService extends GetxService
     if (!_platformSupported()) {
       return Future<dynamic>.error(CoreError('此设备未提供小红书网页签名能力'));
     }
-    if (Utils.isOhos && !_desktopEnabled) {
-      return Future<dynamic>.error(CoreError('此设备未提供小红书 PC 网页签名能力'));
-    }
     final epoch = _roomEpoch[normalizedRoomId] ?? 0;
     final task = _hostQueue.then((_) {
       _checkRoom(normalizedRoomId, epoch);
@@ -645,8 +633,6 @@ class XiaohongshuWebSessionService extends GetxService
         } else if (window.webkit && window.webkit.messageHandlers &&
                    window.webkit.messageHandlers.XiaohongshuBridge) {
           window.webkit.messageHandlers.XiaohongshuBridge.postMessage(message);
-        } else if (window.XiaohongshuBridge) {
-          window.XiaohongshuBridge.postMessage(message);
         } else if (window.flutter_inappwebview) {
           window.flutter_inappwebview.callHandler('XiaohongshuBridge', message);
         }
@@ -694,8 +680,6 @@ class XiaohongshuWebSessionService extends GetxService
         } else if (window.webkit && window.webkit.messageHandlers &&
                    window.webkit.messageHandlers.XiaohongshuBridge) {
           window.webkit.messageHandlers.XiaohongshuBridge.postMessage(message);
-        } else if (window.XiaohongshuBridge) {
-          window.XiaohongshuBridge.postMessage(message);
         } else if (window.flutter_inappwebview) {
           window.flutter_inappwebview.callHandler('XiaohongshuBridge', message);
         }

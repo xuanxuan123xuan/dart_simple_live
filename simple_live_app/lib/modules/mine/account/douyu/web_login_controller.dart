@@ -1,16 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/account_controller.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 typedef DouyuBrowserCookieReader = Future<String> Function(String url);
 typedef DouyuCookieWriter = Future<bool> Function(String cookie);
@@ -25,8 +22,6 @@ class DouyuWebLoginController extends BaseController {
   static const _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
       '(KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.43';
-  static const _ohosWebCookieChannel =
-      MethodChannel('simple_live/ohos_web_cookie');
 
   DouyuWebLoginController({
     DouyuBrowserCookieReader? browserCookieReader,
@@ -47,7 +42,6 @@ class DouyuWebLoginController extends BaseController {
   final void Function(String message)? _showMessage;
 
   InAppWebViewController? webViewController;
-  ohos_webview.WebViewController? ohosWebViewController;
   CookieManager? cookieManager;
   final progress = 0.0.obs;
   final checking = false.obs;
@@ -62,9 +56,6 @@ class DouyuWebLoginController extends BaseController {
   void onInit() {
     super.onInit();
     _flowCookieRevision ??= _currentCookieRevision();
-    if (Utils.isOhos) {
-      _initializeOhosWebView();
-    }
     _sessionPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_pageReady &&
           !checking.value &&
@@ -79,32 +70,6 @@ class DouyuWebLoginController extends BaseController {
     _disposed = true;
     _sessionPollTimer?.cancel();
     super.onClose();
-  }
-
-  void _initializeOhosWebView() {
-    final controller = ohos_webview.WebViewController()
-      ..setJavaScriptMode(ohos_webview.JavaScriptMode.unrestricted)
-      ..setUserAgent(userAgent)
-      ..setNavigationDelegate(
-        ohos_webview.NavigationDelegate(
-          onProgress: (value) {
-            if (!_isAlive) return;
-            progress.value = value / 100;
-          },
-          onPageStarted: (_) => _onPageStarted(),
-          onPageFinished: (_) => _onPageFinished(),
-          onUrlChange: (_) {
-            if (_pageReady) unawaited(saveCookie(silent: true));
-          },
-          onWebResourceError: (error) {
-            if (!_isAlive || error.isForMainFrame != true) return;
-            progress.value = 1;
-            errorMessage.value = error.description;
-          },
-        ),
-      );
-    ohosWebViewController = controller;
-    unawaited(controller.loadRequest(Uri.parse(loginUrl)));
   }
 
   void onWebViewCreated(InAppWebViewController controller) {
@@ -167,11 +132,7 @@ class DouyuWebLoginController extends BaseController {
   Future<void> reload() async {
     if (!_isFlowCurrent(_flowCookieRevision!)) return;
     errorMessage.value = '';
-    if (Utils.isOhos) {
-      await ohosWebViewController?.reload();
-    } else {
-      await webViewController?.reload();
-    }
+    await webViewController?.reload();
     if (!_isFlowCurrent(_flowCookieRevision!)) return;
   }
 
@@ -277,14 +238,6 @@ class DouyuWebLoginController extends BaseController {
   Future<String> _readCookieAt(String url) async {
     final injectedReader = _browserCookieReader;
     if (injectedReader != null) return injectedReader(url);
-
-    if (Utils.isOhos) {
-      return await _ohosWebCookieChannel.invokeMethod<String>(
-            'getCookie',
-            {'url': url},
-          ) ??
-          '';
-    }
 
     final cookies =
         await (cookieManager ??= CookieManager.instance()).getCookies(

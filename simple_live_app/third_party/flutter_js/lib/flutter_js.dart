@@ -30,8 +30,7 @@ JavascriptRuntime getJavascriptRuntime({
   Map<String, dynamic>? extraArgs = const {},
 }) {
   JavascriptRuntime runtime;
-  if (((Platform.isAndroid || Platform.operatingSystem == 'ohos') &&
-      !forceJavascriptCoreOnAndroid)) {
+  if (Platform.isAndroid && !forceJavascriptCoreOnAndroid) {
     int stackSize = extraArgs?['stackSize'] ?? 1024 * 1024;
     runtime = QuickJsRuntime2(stackSize: stackSize);
     // FlutterJs engine = FlutterJs();

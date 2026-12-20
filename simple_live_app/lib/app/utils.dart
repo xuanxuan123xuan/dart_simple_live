@@ -23,8 +23,6 @@ class Utils {
   static Route<void>? _rightDialogRoute;
   static NavigatorState? _rightDialogNavigator;
   static Future<void>? _rightDialogFuture;
-  static bool get isOhos => Platform.operatingSystem == 'ohos';
-
   static late PackageInfo packageInfo;
   static DateFormat dateFormat = DateFormat("MM-dd HH:mm");
   static DateFormat dateFormatWithYear = DateFormat("yyyy-MM-dd HH:mm");
@@ -69,7 +67,7 @@ class Utils {
         title: Text(title),
         content: Container(
           constraints: BoxConstraints(
-            // 屏幕 30% 高（clamp 160-420）：鸿蒙字体缩放/小屏下 content
+            // 屏幕 30% 高（clamp 160-420）：字体缩放/小屏下 content
             // 过高会把 actions 挤出（BOTTOM OVERFLOWED 27px）。
             // content 内部 SingleChildScrollView 滚动看全文，按钮固定。
             maxHeight: (MediaQuery.sizeOf(dialogContext).height * 0.3)
@@ -583,7 +581,7 @@ class Utils {
   /// 检查文件权限
   static Future<bool> checkStorgePermission() async {
     try {
-      if (!Platform.isAndroid || Utils.isOhos) {
+      if (!Platform.isAndroid) {
         return true;
       }
       Permission permission = Permission.storage;
@@ -1207,8 +1205,8 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
       freeLeft: freeLeft,
       freeRight: freeRight,
     );
-    final useGlassSurface = !Utils.isOhos &&
-        (backgroundColor == null || backgroundColor == Colors.transparent);
+    final useGlassSurface =
+        backgroundColor == null || backgroundColor == Colors.transparent;
     final contentTheme = useGlassSurface
         ? Theme.of(context).copyWith(
             dialogTheme: const DialogThemeData(

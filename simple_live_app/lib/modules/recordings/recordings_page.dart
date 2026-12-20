@@ -12,7 +12,6 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_preferences.dart';
 import 'package:simple_live_app/modules/recordings/recording_session_tile.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
 import 'package:simple_live_app/services/recording/recording_service.dart';
 
 class RecordingsPage extends StatefulWidget {
@@ -189,20 +188,12 @@ class _RecordingsPageState extends State<RecordingsPage> {
   Future<void> _shareSession(RecordingSession session) =>
       _runSessionAction(session, () async {
         final path = await _existingOutput(session);
-        if (Utils.isOhos) {
-          await OhosDocumentService.shareFile(path, title: p.basename(path));
-        } else {
-          await _shareFiles([path]);
-        }
+        await _shareFiles([path]);
       }, '分享失败', fileLease: true);
 
   Future<void> _saveAs(RecordingSession session) =>
       _runSessionAction(session, () async {
         final path = await _existingOutput(session);
-        if (Utils.isOhos) {
-          SmartDialog.showToast('请使用分享功能保存录制文件');
-          return;
-        }
         if (!_isDesktop) {
           await _shareFiles([path], subject: '保存录制视频到文件');
           return;

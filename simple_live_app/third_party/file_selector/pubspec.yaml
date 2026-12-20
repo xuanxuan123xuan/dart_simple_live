@@ -24,8 +24,6 @@ flutter:
         default_package: file_selector_web
       windows:
         default_package: file_selector_windows
-      ohos:
-        default_package: file_selector_ohos
 
 dependencies:
   file_selector_android: ^0.5.0
@@ -35,8 +33,6 @@ dependencies:
   file_selector_platform_interface: ^2.6.0
   file_selector_web: ^0.9.1
   file_selector_windows: ^0.9.3
-  file_selector_ohos:
-    path: ../file_selector_ohos
   flutter:
     sdk: flutter
 

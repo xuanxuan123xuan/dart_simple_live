@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:simple_live_app/app/utils.dart';
 
 /// Keeps the session's file lease until native playback has actually closed,
 /// including the route's reverse transition and asynchronous widget disposal.
@@ -54,10 +53,6 @@ class _RecordingPlayerPageState extends State<RecordingPlayerPage> {
     if (widget.lifetime?._closing ?? false) {
       _closing = true;
       _error = '回放已关闭';
-      return;
-    }
-    if (Utils.isOhos) {
-      _error = '本平台暂不支持在应用内播放录制文件';
       return;
     }
     try {

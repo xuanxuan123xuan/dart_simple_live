@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
@@ -84,42 +83,5 @@ void main() {
     expect(camera.resumes, 1);
     expect(find.text('打开扫码'), findsOneWidget);
     expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('cancelling the OHOS address picker allows a new system scan',
-      (tester) async {
-    Get.testMode = true;
-    addTearDown(Get.reset);
-    const channel = MethodChannel('simple_live/ohos_scan');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    var scanCount = 0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'scanQrCode');
-      scanCount++;
-      return '192.168.0.1:23234;192.168.0.2:23234';
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-
-    final scanner = SyncScanQRControlelr();
-    await tester.pumpWidget(
-      GetMaterialApp(
-        home: Scaffold(
-          body: TextButton(
-            onPressed: scanner.startOhosScan,
-            child: const Text('启动系统扫码'),
-          ),
-        ),
-      ),
-    );
-    for (var attempt = 1; attempt <= 2; attempt++) {
-      await tester.tap(find.text('启动系统扫码'));
-      await tester.pumpAndSettle();
-      expect(find.text('请选择地址'), findsOneWidget);
-      expect(scanCount, attempt);
-      Get.back<String>();
-      await tester.pumpAndSettle();
-      expect(scanner.ohosScanning.value, isFalse);
-      expect(scanner.ohosError.value, '已取消地址选择，请重新扫码');
-    }
   });
 }

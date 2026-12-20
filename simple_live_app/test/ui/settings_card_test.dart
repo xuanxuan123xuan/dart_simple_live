@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -52,19 +50,5 @@ void main() {
         find.byKey(const ValueKey<String>('settings-card-expanded'));
     expect(expanded, findsOneWidget);
     expect(tester.getSize(expanded).height, 56);
-  });
-
-  test('OHOS settings cards do not create a painted wrapper', () {
-    final source = File(
-      'lib/widgets/settings/settings_card.dart',
-    ).readAsStringSync();
-    final ohosBranchStart = source.indexOf('if (PlatformUtils.isOhos)');
-    final nonOhosBranchStart = source.indexOf('return GlassSurface', ohosBranchStart);
-    final ohosBranch = source.substring(ohosBranchStart, nonOhosBranchStart);
-
-    expect(ohosBranch, contains('return child;'));
-    expect(ohosBranch, isNot(contains('Material(')));
-    expect(ohosBranch, isNot(contains('Container(')));
-    expect(ohosBranch, isNot(contains('DecoratedBox(')));
   });
 }

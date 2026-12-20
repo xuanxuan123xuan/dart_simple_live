@@ -16,9 +16,7 @@ class JsException implements Exception {
 
 /// Compatibility facade for the API used by Simple Live 1.12.7.
 ///
-/// The upstream package uses Dart 3.10 Native Assets, which the current
-/// Flutter OHOS 3.22 toolchain cannot consume. This facade keeps its small
-/// synchronous API while using the already ported QuickJS FFI bridge.
+/// This facade exposes a synchronous API over the QuickJS FFI bridge.
 ///
 /// On iOS and macOS, QuickJS FFI is not available (no native C library
 /// compiled), so we use JavaScriptCore instead — the system JavaScript
@@ -30,11 +28,6 @@ class JsRuntime {
             ? JavascriptCoreRuntime()
             : QuickJsRuntime2(
                 stackSize: maxStackSize ?? 512 * 1024,
-                // 不传 memoryLimit：flutter_js 的 ffi.dart 对 jsSetMemoryLimit
-                // 是惰性 dlsym，仅在 memoryLimit > 0 时访问。鸿蒙 fastdev
-                // QuickJS（libfastdev_quickjs_runtime.so）未导出该符号，传入
-                // 会导致 dlsym 抛异常、签名初始化失败（抖音/斗鱼列表加载失败）。
-                // memoryLimit 仅为防御性上限，不设置不影响签名执行。
               );
 
   final JavascriptRuntime _runtime;

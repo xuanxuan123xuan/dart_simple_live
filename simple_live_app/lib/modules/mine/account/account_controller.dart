@@ -72,7 +72,7 @@ class AccountController extends GetxController {
         padding: EdgeInsets.zero,
         children: [
           Visibility(
-            visible: Platform.isAndroid || Platform.isIOS || Utils.isOhos,
+            visible: Platform.isAndroid || Platform.isIOS,
             child: ListTile(
               leading: const Icon(Icons.account_circle_outlined),
               title: const Text("Web登录"),
@@ -133,10 +133,7 @@ class AccountController extends GetxController {
   void douyuLogin() {
     final account = DouyuAccountService.instance;
     final hasCookie = account.hasCookie.value;
-    final supportsInAppLogin = douyuInAppLoginAvailable(
-      defaultTargetPlatform,
-      isOhos: Utils.isOhos,
-    );
+    final supportsInAppLogin = douyuInAppLoginAvailable(defaultTargetPlatform);
     Utils.showBottomSheet(
       title: "斗鱼账号",
       child: ListView(
@@ -463,7 +460,7 @@ class AccountController extends GetxController {
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         children: [
-          if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
+          if (Platform.isAndroid || Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.login),
               title: const Text('网页登录'),
@@ -474,7 +471,7 @@ class AccountController extends GetxController {
                 await Get.toNamed(RoutePath.kDouyinWebLogin);
               },
             ),
-          if (!Platform.isAndroid && !Platform.isIOS && !Utils.isOhos)
+          if (!Platform.isAndroid && !Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.open_in_browser),
               title: const Text("浏览器登录后粘贴 Cookie"),
@@ -517,7 +514,7 @@ class AccountController extends GetxController {
                 exportDouyinCookieToClipboard();
               },
             ),
-          if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
+          if (Platform.isAndroid || Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.file_open_outlined),
               title: const Text("从文件导入 Cookie"),
@@ -565,7 +562,7 @@ class AccountController extends GetxController {
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         children: [
-          if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
+          if (Platform.isAndroid || Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.account_circle_outlined),
               title: const Text("Web登录"),
@@ -576,7 +573,7 @@ class AccountController extends GetxController {
                 kuaishouWebLogin(slot);
               },
             ),
-          if (!Platform.isAndroid && !Platform.isIOS && !Utils.isOhos)
+          if (!Platform.isAndroid && !Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.open_in_browser),
               title: const Text("浏览器登录后粘贴 Cookie"),
@@ -623,7 +620,7 @@ class AccountController extends GetxController {
                 exportKuaishouCookieToClipboard(slot);
               },
             ),
-          if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
+          if (Platform.isAndroid || Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.file_open_outlined),
               title: const Text("从文件导入 Cookie"),
@@ -1222,10 +1219,5 @@ class AccountController extends GetxController {
   }
 }
 
-bool douyuInAppLoginAvailable(
-  TargetPlatform platform, {
-  required bool isOhos,
-}) =>
-    isOhos ||
-    platform == TargetPlatform.android ||
-    platform == TargetPlatform.iOS;
+bool douyuInAppLoginAvailable(TargetPlatform platform) =>
+    platform == TargetPlatform.android || platform == TargetPlatform.iOS;

@@ -1,26 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/account_controller.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class DouyinWebLoginController extends BaseController {
   static const _loginUrl = 'https://www.douyin.com/';
-  static const _ohosWebCookieChannel = MethodChannel(
-    'simple_live/ohos_web_cookie',
-  );
-
   InAppWebViewController? webViewController;
-  ohos_webview.WebViewController? ohosWebViewController;
   CookieManager? cookieManager;
   final progress = 0.0.obs;
   final checking = false.obs;
@@ -31,9 +23,6 @@ class DouyinWebLoginController extends BaseController {
   @override
   void onInit() {
     super.onInit();
-    if (Utils.isOhos) {
-      _initializeOhosWebView();
-    }
     _sessionPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_pageReady) {
         unawaited(saveCookie(silent: true));
@@ -45,40 +34,6 @@ class DouyinWebLoginController extends BaseController {
   void onClose() {
     _sessionPollTimer?.cancel();
     super.onClose();
-  }
-
-  void _initializeOhosWebView() {
-    final controller = ohos_webview.WebViewController()
-      ..setJavaScriptMode(ohos_webview.JavaScriptMode.unrestricted)
-      ..setUserAgent(userAgent)
-      ..setNavigationDelegate(
-        ohos_webview.NavigationDelegate(
-          onProgress: (value) => progress.value = value / 100,
-          onPageStarted: (_) {
-            _pageReady = false;
-            progress.value = 0;
-            errorMessage.value = '';
-          },
-          onPageFinished: (_) {
-            _pageReady = true;
-            progress.value = 1;
-            unawaited(saveCookie(silent: true));
-          },
-          onUrlChange: (_) {
-            if (_pageReady) {
-              unawaited(saveCookie(silent: true));
-            }
-          },
-          onWebResourceError: (error) {
-            if (error.isForMainFrame == true) {
-              progress.value = 1;
-              errorMessage.value = error.description;
-            }
-          },
-        ),
-      );
-    ohosWebViewController = controller;
-    controller.loadRequest(Uri.parse(_loginUrl));
   }
 
   void onWebViewCreated(InAppWebViewController controller) {
@@ -152,11 +107,7 @@ class DouyinWebLoginController extends BaseController {
 
   Future<void> reload() async {
     errorMessage.value = '';
-    if (Utils.isOhos) {
-      await ohosWebViewController?.reload();
-    } else {
-      await webViewController?.reload();
-    }
+    await webViewController?.reload();
   }
 
   Future<void> saveCookie({bool silent = false}) async {
@@ -198,40 +149,29 @@ class DouyinWebLoginController extends BaseController {
       'https://douyin.com',
       'https://live.douyin.com',
     ]) {
-      if (Utils.isOhos) {
-        final cookie = await _ohosWebCookieChannel.invokeMethod<String>(
-              'getCookie',
-              {'url': url},
-            ) ??
-            '';
-        mergeDouyinCookieString(values, cookie);
-      } else {
-        final manager = cookieManager ??= CookieManager.instance();
-        final cookies = await manager.getCookies(
-          url: WebUri(url),
-          webViewController: webViewController,
-        );
-        for (final item in cookies) {
-          final name = item.name.trim();
-          final value = item.value.trim();
-          if (name.isNotEmpty && value.isNotEmpty) {
-            values[name] = value;
-          }
+      final manager = cookieManager ??= CookieManager.instance();
+      final cookies = await manager.getCookies(
+        url: WebUri(url),
+        webViewController: webViewController,
+      );
+      for (final item in cookies) {
+        final name = item.name.trim();
+        final value = item.value.trim();
+        if (name.isNotEmpty && value.isNotEmpty) {
+          values[name] = value;
         }
       }
     }
-    if (!Utils.isOhos) {
-      // `xmst` is the msToken used by Douyin's own web search requests. Keep
-      // it with the saved browser session so the native search request does
-      // not replace it with an unrelated random token.
-      final msToken = await _readLocalStorageValue('xmst');
-      if (msToken.isNotEmpty) {
-        values['msToken'] = msToken;
-      }
-      final webSessionId = await _readLocalStorageValue('s_v_web_id');
-      if (webSessionId.isNotEmpty) {
-        values.putIfAbsent('s_v_web_id', () => webSessionId);
-      }
+    // `xmst` is the msToken used by Douyin's own web search requests. Keep
+    // it with the saved browser session so the native search request does
+    // not replace it with an unrelated random token.
+    final msToken = await _readLocalStorageValue('xmst');
+    if (msToken.isNotEmpty) {
+      values['msToken'] = msToken;
+    }
+    final webSessionId = await _readLocalStorageValue('s_v_web_id');
+    if (webSessionId.isNotEmpty) {
+      values.putIfAbsent('s_v_web_id', () => webSessionId);
     }
     return values.entries.map((e) => '${e.key}=${e.value}').join('; ');
   }
@@ -256,23 +196,6 @@ class DouyinWebLoginController extends BaseController {
   }
 
   String get userAgent => DouyinSite.kSearchUserAgent;
-}
-
-Map<String, String> mergeDouyinCookieString(
-  Map<String, String> values,
-  String cookie,
-) {
-  for (final part in cookie.split(';')) {
-    final item = part.trim();
-    final separator = item.indexOf('=');
-    if (separator <= 0) continue;
-    final name = item.substring(0, separator).trim();
-    final value = item.substring(separator + 1).trim();
-    if (name.isNotEmpty && value.isNotEmpty) {
-      values[name] = value;
-    }
-  }
-  return values;
 }
 
 String normalizeDouyinJavascriptValue(Object? result) {

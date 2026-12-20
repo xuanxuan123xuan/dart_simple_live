@@ -15,7 +15,6 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/recording/recording_diagnostics.dart';
-import 'package:simple_live_app/services/ohos_document_service.dart';
 
 class SupportToolsController extends BaseController {
   final logFiles = <SupportLogFile>[].obs;
@@ -86,10 +85,6 @@ class SupportToolsController extends BaseController {
   }) async {
     await Log.flushWriter();
     await RecordingDiagnostics.instance.flush();
-    if (Utils.isOhos) {
-      await OhosDocumentService.shareFile(item.path, title: item.name);
-      return;
-    }
     final tmpDir = await getTemporaryDirectory();
     final tmpFile = await File(item.path).copy('${tmpDir.path}/${item.name}');
     await Share.shareXFiles(
@@ -101,15 +96,6 @@ class SupportToolsController extends BaseController {
   Future<void> saveLogFile(SupportLogFile item) async {
     await Log.flushWriter();
     await RecordingDiagnostics.instance.flush();
-    if (Utils.isOhos) {
-      final saved = await OhosDocumentService.saveBytes(
-        fileName: item.name,
-        extension: 'log',
-        bytes: await File(item.path).readAsBytes(),
-      );
-      if (saved) SmartDialog.showToast("保存成功");
-      return;
-    }
     final filePath = await FilePicker.platform.saveFile(
       allowedExtensions: ['log'],
       type: FileType.custom,

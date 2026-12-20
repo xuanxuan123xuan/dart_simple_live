@@ -20,7 +20,6 @@ Simple Live 是一个跨平台直播观看客户端，支持哔哩哔哩、虎�
 | 普通版 | Windows | EXE / ZIP |
 | 普通版 | macOS | DMG |
 | 普通版 | Linux | AppImage / DEB |
-| 普通版 | HarmonyOS NEXT | arm64 签名 HAP |
 | TV 版 | Android TV | Universal APK |
 | TV 版 | Windows | EXE，使用电视界面 |
 | Apple TV 原生版 | tvOS 17+ | TV Release 附带未签名 IPA，安装前需签名。详见 [原生客户端说明](simple_live_tvos_native/README.md) |
@@ -41,12 +40,12 @@ Simple Live 是一个跨平台直播观看客户端，支持哔哩哔哩、虎�
 
 - **找直播**。支持跨平台聚合搜索、按平台分页浏览，以及通过房间号或直播分享链接进房。小红书的推荐、分类和搜索可用性取决于客户端和网页会话。
 - **直播间**。支持画质和线路切换、弹幕接收，以及部分平台的直播排行榜。普通版提供听播模式，支持的设备还可使用画中画。
-- **直播录制**。普通版可在直播间「更多」中开启录制，并在「我的 → 录制文件」中管理。Android、iOS 和 macOS 支持「仅视频」，Windows 和 Linux x86_64 还可选择「视频＋弹幕数据」或「自动合成弹幕」。HarmonyOS NEXT 暂不支持录制。
+- **直播录制**。普通版可在直播间「更多」中开启录制，并在「我的 → 录制文件」中管理。Android、iOS 和 macOS 支持「仅视频」，Windows 和 Linux x86_64 还可选择「视频＋弹幕数据」或「自动合成弹幕」。
 - **关注与同步**。管理本地关注、标签、历史和弹幕屏蔽词，支持配置导入导出、局域网同步、远程房间同步及 WebDAV。
 
 ### 多开同屏
 
-- **普通版**可在关注页批量选房，或在单房间全屏时添加直播间。支持 2～4 路、均分和主次布局、独立画质与音量控制。iOS 和 Android 需要屏幕短边至少 600 逻辑像素。Windows 和 macOS 也可使用独立窗口。HarmonyOS NEXT 暂不支持同屏多开。
+- **普通版**可在关注页批量选房，或在单房间全屏时添加直播间。支持 2～4 路、均分和主次布局、独立画质与音量控制。iOS 和 Android 需要屏幕短边至少 600 逻辑像素。Windows 和 macOS 也可使用独立窗口。
 - **TV 版**在 Android TV 和 Windows 上支持 2～4 路同屏，可用遥控器或键盘选择房间并独立控制画质、声音和弹幕。
 
 ### Apple TV
@@ -92,22 +91,6 @@ Simple Live 会一直坚持**免费、开源、不向用户收费**。目前项�
 | 普通版 | 全平台发布 workflow 使用 Flutter 3.44.7 | [应用目录与开发检查](simple_live_app/README.md) · [发布 workflow](.github/workflows/release_all_platforms.yml) |
 | TV 版 | 发布 workflow 使用 Flutter 3.41.x | [TV 发布 workflow](.github/workflows/release_tv.yml) |
 | Apple TV 原生版 | 带 tvOS SDK 的 Xcode、XcodeGen | [原生客户端构建说明](simple_live_tvos_native/README.md) |
-| HarmonyOS NEXT | 支持 HAP 构建的 Flutter OHOS、HarmonyOS SDK、JDK 17 | [HAP 构建脚本](simple_live_app/tool/build_ohos_hap.ps1) |
-
-### HarmonyOS NEXT HAP
-
-先使用 Flutter OHOS 在 `simple_live_app` 目录运行 `flutter pub get`。在 Windows PowerShell 中调用下方脚本，路径按本机安装位置修改。签名密码可通过 `OHOS_KEYSTORE_PASSWORD` 和 `OHOS_KEY_PASSWORD` 环境变量提供，签名材料的文件名见[发布 workflow](.github/workflows/release_all_platforms.yml)。
-
-```powershell
-.\simple_live_app\tool\build_ohos_hap.ps1 `
-  -FlutterRoot 'C:\path\to\flutter_ohos' `
-  -SdkRoot 'C:\path\to\harmonyos\sdk' `
-  -JavaHome 'C:\path\to\jdk-17' `
-  -PubCache 'C:\path\to\pub-cache' `
-  -SigningDir 'C:\path\to\signing'
-```
-
-脚本从仓库根目录调用，签名产物位于 `simple_live_app/build/ohos/hap/simple_live_app-release-signed.hap`。
 
 ### 版本号维护
 

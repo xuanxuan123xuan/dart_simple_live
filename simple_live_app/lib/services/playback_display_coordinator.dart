@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
-import 'package:simple_live_app/services/ohos_display_service.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 /// The only platform-facing gateway used to control playback display state.
@@ -22,13 +20,8 @@ abstract interface class PlaybackDisplayGateway {
 }
 
 class FlutterPlaybackDisplayGateway implements PlaybackDisplayGateway {
-  FlutterPlaybackDisplayGateway({OhosDisplayService? ohosDisplayService})
-      : _ohosDisplayService = ohosDisplayService ?? OhosDisplayService.instance;
-
-  final OhosDisplayService _ohosDisplayService;
-
   bool get _supportsFlutterMobileDisplay =>
-      !Utils.isOhos && (Platform.isAndroid || Platform.isIOS);
+      Platform.isAndroid || Platform.isIOS;
 
   @override
   bool get requiresImmersiveRecheck =>
@@ -36,10 +29,6 @@ class FlutterPlaybackDisplayGateway implements PlaybackDisplayGateway {
 
   @override
   Future<void> setKeepScreenAwake(bool enabled) async {
-    if (Utils.isOhos) {
-      await _ohosDisplayService.setKeepScreenOn(enabled);
-      return;
-    }
     if (!_supportsFlutterMobileDisplay) {
       return;
     }

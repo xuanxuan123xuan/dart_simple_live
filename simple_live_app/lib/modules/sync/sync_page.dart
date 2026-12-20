@@ -19,7 +19,7 @@ class SyncPage extends StatelessWidget {
         title: const Text("数据与同步"),
         actions: [
           Visibility(
-            visible: GetPlatform.isAndroid || GetPlatform.isIOS || Utils.isOhos,
+            visible: GetPlatform.isAndroid || GetPlatform.isIOS,
             child: TextButton.icon(
               onPressed: () async {
                 var result = await Get.toNamed(RoutePath.kSyncScan);

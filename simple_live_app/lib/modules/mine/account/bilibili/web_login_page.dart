@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/web_login_controller.dart';
-import 'package:webview_flutter/webview_flutter.dart' as ohos_webview;
 
 class BiliBiliWebLoginPage extends GetView<BiliBiliWebLoginController> {
   const BiliBiliWebLoginPage({super.key});
@@ -62,26 +60,22 @@ class BiliBiliWebLoginPage extends GetView<BiliBiliWebLoginController> {
             );
           }),
           Expanded(
-            child: Utils.isOhos
-                ? ohos_webview.WebViewWidget(
-                    controller: controller.ohosWebViewController!,
-                  )
-                : InAppWebView(
-                    onWebViewCreated: controller.onWebViewCreated,
-                    onLoadStart: controller.onLoadStart,
-                    onLoadStop: controller.onLoadStop,
-                    onProgressChanged: controller.onProgressChanged,
-                    onReceivedError: controller.onReceivedError,
-                    initialSettings: InAppWebViewSettings(
-                      userAgent:
-                          'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 '
-                          '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
-                      javaScriptEnabled: true,
-                      domStorageEnabled: true,
-                      sharedCookiesEnabled: true,
-                      thirdPartyCookiesEnabled: true,
-                    ),
-                  ),
+            child: InAppWebView(
+              onWebViewCreated: controller.onWebViewCreated,
+              onLoadStart: controller.onLoadStart,
+              onLoadStop: controller.onLoadStop,
+              onProgressChanged: controller.onProgressChanged,
+              onReceivedError: controller.onReceivedError,
+              initialSettings: InAppWebViewSettings(
+                userAgent:
+                    'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 '
+                    '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+                javaScriptEnabled: true,
+                domStorageEnabled: true,
+                sharedCookiesEnabled: true,
+                thirdPartyCookiesEnabled: true,
+              ),
+            ),
           ),
         ],
       ),
