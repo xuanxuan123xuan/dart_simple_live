@@ -63,6 +63,9 @@ class RoutePath {
   /// 我的关注
   static const kFollowUser = "/user/follow";
 
+  /// 置顶序列管理
+  static const kFollowPinManagement = "/user/follow/pin_management";
+
   /// 主页设置
   static const kSettingsIndexed = "/settings/indexed";
 

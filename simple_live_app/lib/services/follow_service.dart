@@ -393,7 +393,7 @@ class FollowService extends GetxService {
   }
 
   Future<void> updateSpecialFollow(FollowUser follow, bool value) async {
-    follow.isSpecialFollow = value;
+    follow.setSpecialFollow(value, followList);
     if (value) {
       await LiveNotificationService.requestPermissionIfNeeded();
       if (follow.liveStatus.value != 0) {
@@ -406,6 +406,22 @@ class FollowService extends GetxService {
       _liveNotifySentIds.remove(follow.id);
     }
     await DBService.instance.addFollow(follow);
+    filterData();
+  }
+
+  List<FollowUser> get pinnedFollowList => FollowPin.sequence(followList);
+
+  Future<void> setPinnedFollow(FollowUser item, bool enabled) async {
+    if (item.inPinnedSequence == enabled) return;
+    item.setPinned(enabled, followList);
+    await DBService.instance.addFollow(item);
+    filterData();
+  }
+
+  Future<void> movePinnedFollow(FollowUser item, int offset) async {
+    final changed = FollowPin.move(followList, item, offset);
+    if (changed.isEmpty) return;
+    await DBService.instance.addFollows(changed);
     filterData();
   }
 
@@ -947,6 +963,8 @@ class FollowService extends GetxService {
       addTime: source.addTime,
       tag: source.tag,
       isSpecialFollow: source.isSpecialFollow,
+      specialFollowOrder: source.specialFollowOrder,
+      pinOverride: source.pinOverride,
       roomTitle: source.roomTitle,
       roomCover: source.roomCover,
       previewUpdatedAt: source.previewUpdatedAt,
@@ -968,6 +986,8 @@ class FollowService extends GetxService {
       ..addTime = from.addTime
       ..tag = from.tag
       ..isSpecialFollow = from.isSpecialFollow
+      ..specialFollowOrder = from.specialFollowOrder
+      ..pinOverride = from.pinOverride
       ..roomTitle = from.roomTitle
       ..roomCover = from.roomCover
       ..previewUpdatedAt = from.previewUpdatedAt
@@ -1076,6 +1096,8 @@ class FollowService extends GetxService {
         .reduce((a, b) => a.isBefore(b) ? a : b);
     final isSpecialFollow =
         merged.any((candidate) => candidate.isSpecialFollow);
+    final pins = FollowPin.sequence(merged);
+    final manuallyPinned = pins.any((candidate) => candidate.pinOverride == true);
     final customTag =
         merged.map((candidate) => candidate.tag.trim()).firstWhere(
               (tag) => tag.isNotEmpty && tag != '全部',
@@ -1119,6 +1141,10 @@ class FollowService extends GetxService {
     updated
       ..addTime = earliestAddTime
       ..isSpecialFollow = isSpecialFollow
+      ..pinOverride = manuallyPinned
+          ? true
+          : (isSpecialFollow && pins.isEmpty ? false : null)
+      ..specialFollowOrder = pins.isEmpty ? 0 : pins.first.specialFollowOrder
       ..tag = updated.tag.trim().isNotEmpty && updated.tag != '全部'
           ? updated.tag
           : customTag;
@@ -1273,23 +1299,8 @@ class FollowService extends GetxService {
     Log.w("抖音访问受限，已自动降速并继续处理剩余任务");
   }
 
-  int compareFollowUsers(FollowUser a, FollowUser b) {
-    final aBucket = _sortBucket(a);
-    final bBucket = _sortBucket(b);
-    final liveCompare = aBucket.compareTo(bBucket);
-    if (liveCompare != 0) {
-      return liveCompare;
-    }
-    return b.addTime.compareTo(a.addTime);
-  }
-
-  int _sortBucket(FollowUser item) {
-    final isLiving = item.liveStatus.value == 2;
-    if (item.isSpecialFollow) {
-      return isLiving ? 0 : 1;
-    }
-    return isLiving ? 2 : 3;
-  }
+  int compareFollowUsers(FollowUser a, FollowUser b) =>
+      FollowPin.compareFollows(a, b);
 
   List<FollowUser> sortFollowUsers(Iterable<FollowUser> items) {
     return items.toList()..sort(compareFollowUsers);
@@ -2358,7 +2369,9 @@ class FollowService extends GetxService {
             "face": item.face,
             "addTime": item.addTime.toString(),
             "tag": item.tag,
-            "isSpecialFollow": item.isSpecialFollow
+            "isSpecialFollow": item.isSpecialFollow,
+            "specialFollowOrder": item.specialFollowOrder,
+            if (item.pinOverride != null) "isPinnedFollow": item.pinOverride,
           },
         )
         .toList();

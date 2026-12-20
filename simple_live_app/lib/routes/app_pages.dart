@@ -61,6 +61,7 @@ import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_contr
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_page.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_page.dart';
+import 'package:simple_live_app/modules/follow_user/follow_pin_management_page.dart';
 import 'package:simple_live_app/modules/mine/history/history_controller.dart';
 import 'package:simple_live_app/modules/mine/history/history_page.dart';
 import 'package:simple_live_app/modules/recordings/recordings_page.dart';
@@ -157,6 +158,10 @@ class AppPages {
       bindings: [
         BindingsBuilder.put(() => FollowUserController()),
       ],
+    ),
+    GetPage(
+      name: RoutePath.kFollowPinManagement,
+      page: () => const FollowPinManagementPage(),
     ),
     // 搜索
     GetPage(
