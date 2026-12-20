@@ -318,11 +318,7 @@ class AppSettingsController extends GetxController {
     playerBufferSize.value = LocalStorageService.instance
         .getValue(LocalStorageService.kPlayerBufferSize, 32);
 
-    logEnable.value = LocalStorageService.instance
-        .getValue(LocalStorageService.kLogEnable, false);
-    if (logEnable.value) {
-      Log.initWriter();
-    }
+    _applyLogEnable(storage.getValue(LocalStorageService.kLogEnable, false));
 
     customPlayerOutput.value = LocalStorageService.instance
         .getValue(LocalStorageService.kCustomPlayerOutput, false);
@@ -2725,9 +2721,15 @@ class AppSettingsController extends GetxController {
   }
 
   var logEnable = false.obs;
-  void setLogEnable(bool e) {
-    logEnable.value = e;
-    LocalStorageService.instance.setValue(LocalStorageService.kLogEnable, e);
+  void _applyLogEnable(bool enabled) {
+    Log.setRecording(enabled);
+    logEnable.value = enabled;
+  }
+
+  void setLogEnable(bool enabled) {
+    _applyLogEnable(enabled);
+    LocalStorageService.instance
+        .setValue(LocalStorageService.kLogEnable, enabled);
   }
 
   var customPlayerOutput = false.obs;

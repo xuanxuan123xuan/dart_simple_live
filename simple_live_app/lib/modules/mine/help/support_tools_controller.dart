@@ -21,21 +21,27 @@ class SupportToolsController extends BaseController {
 
   @override
   void onInit() {
-    loadLogFiles();
+    unawaited(_loadFilesAfterWriterReady());
     super.onInit();
   }
 
   void setLogEnable(bool enabled) {
     AppSettingsController.instance.setLogEnable(enabled);
     if (enabled) {
-      Log.initWriter();
-      Future.delayed(const Duration(milliseconds: 100), loadLogFiles);
-    } else {
-      unawaited(Log.disposeWriter());
+      unawaited(_loadFilesAfterWriterReady());
+    }
+  }
+
+  Future<void> _loadFilesAfterWriterReady() async {
+    try {
+      await loadLogFiles();
+    } catch (_) {
+      // Logging may be unavailable; the setting still takes effect.
     }
   }
 
   Future<void> loadLogFiles() async {
+    await Log.flushWriter();
     final supportDir = await getApplicationSupportDirectory();
     final logDir = Directory("${supportDir.path}/log");
     if (!await logDir.exists()) await logDir.create();
@@ -60,6 +66,7 @@ class SupportToolsController extends BaseController {
       SmartDialog.showToast("请先关闭日志记录");
       return;
     }
+    await Log.flushWriter();
     final supportDir = await getApplicationSupportDirectory();
     final logDir = Directory("${supportDir.path}/log");
     if (await logDir.exists()) await logDir.delete(recursive: true);
@@ -70,6 +77,7 @@ class SupportToolsController extends BaseController {
     SupportLogFile item, {
     Rect? sharePositionOrigin,
   }) async {
+    await Log.flushWriter();
     if (Utils.isOhos) {
       await OhosDocumentService.shareFile(item.path, title: item.name);
       return;
@@ -83,6 +91,7 @@ class SupportToolsController extends BaseController {
   }
 
   Future<void> saveLogFile(SupportLogFile item) async {
+    await Log.flushWriter();
     if (Utils.isOhos) {
       final saved = await OhosDocumentService.saveBytes(
         fileName: item.name,
@@ -105,7 +114,8 @@ class SupportToolsController extends BaseController {
 
   Future<void> resetDefaultConfig() async {
     final confirmed = await Utils.showAlertDialog(
-      "将清空应用设置和弹幕屏蔽配置，账号、关注和观看记录不会删除。",
+      "将恢复应用默认设置，清空当前弹幕屏蔽列表、用户备注、平台登录信息和 WebDAV 配置。"
+      "重启后可能需要重新登录。\n\n关注列表、观看记录、屏蔽预设和日志文件会保留。确定重置吗？",
       title: "重置配置",
       confirm: "重置",
     );

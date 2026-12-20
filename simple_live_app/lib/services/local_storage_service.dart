@@ -224,6 +224,9 @@ class LocalStorageService extends GetxService {
   }
 
   bool _isSensitiveKey(dynamic key) => const {
+        kWebDAVUri,
+        kWebDAVUser,
+        kWebDAVPassword,
         kBilibiliCookie,
         kDouyinCookie,
         kDouyuCookie,
