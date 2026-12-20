@@ -654,6 +654,7 @@ class FollowService extends GetxService {
     KuaishouFollowRefreshLimiter? kuaishouLimiter,
     int workerIndex = 0,
     bool pauseRemainingOnLimited = false,
+    bool forceNetwork = false,
   }) async {
     final previousStatus = item.liveStatus.value;
     final notifyReady = _liveNotifyReadyIds.contains(item.id);
@@ -744,6 +745,7 @@ class FollowService extends GetxService {
           KuaishouRequestSource.followStatus,
           () => provider.getFollowRoomDetail(roomId: item.roomId),
           scopeId: 'kuaishou:follow-refresh',
+          forceNetwork: forceNetwork,
         );
         liveState = preview?.resolvedLiveStatus ?? LiveStatusState.unknown;
       } else {
@@ -1518,6 +1520,7 @@ class FollowService extends GetxService {
     required String stage,
     required bool refreshProgressUi,
     required bool reconcileDouyinIdentity,
+    bool forceNetwork = false,
   }) async {
     final metadataTargets =
         targets.where((item) => shouldRefreshFollowMetadata(item.siteId));
@@ -1586,6 +1589,7 @@ class FollowService extends GetxService {
                           roomId: item.roomId, supplement: true)
                       : provider.getRoomDetail(roomId: item.roomId),
                   scopeId: 'kuaishou:follow-refresh',
+                  forceNetwork: forceNetwork,
                 )
               : item.siteId == Constant.kXiaohongshu
                   ? await (site.liveSite as XiaohongshuSite).getRoomDetail(
@@ -1745,6 +1749,7 @@ class FollowService extends GetxService {
       stage: "正在补齐封面与标题",
       refreshProgressUi: true,
       reconcileDouyinIdentity: true,
+      forceNetwork: force,
     );
   }
 
@@ -1764,7 +1769,8 @@ class FollowService extends GetxService {
       filterData();
       return;
     }
-    if (updating.value &&
+    if (!force &&
+        updating.value &&
         refreshProgress.value.active &&
         refreshProgress.value.scopeKey == scope.scopeKey &&
         !refreshProgress.value.completed) {
@@ -1928,6 +1934,7 @@ class FollowService extends GetxService {
               kuaishouLimiter: kuaishouLimiter,
               workerIndex: workerId,
               pauseRemainingOnLimited: scope.includeAllNormals,
+              forceNetwork: force,
             );
             if (generation != _updateGeneration) {
               return;
