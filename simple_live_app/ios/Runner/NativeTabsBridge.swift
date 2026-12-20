@@ -80,6 +80,11 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
           let host, let view = host.viewIfLoaded, view.window != nil else { return false }
 
     let tabs = RootTabs()
+    if UIDevice.current.userInterfaceIdiom == .pad {
+      // Keep the system bar at the bottom, clear of Flutter's platform picker.
+      // Only the transparent tab controller should inherit compact width.
+      tabs.traitOverrides.horizontalSizeClass = .compact
+    }
     tabs.viewControllers = items.enumerated().map { i, item in
       let page = UIViewController()
       let symbol = symbols[ids[i]]!
