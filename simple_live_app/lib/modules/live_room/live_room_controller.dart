@@ -7399,10 +7399,7 @@ class LiveRoomController extends PlayerController
         // 停止当前播放
         _stopLiveLatencyTelemetry();
         await stopBackgroundPlaybackService();
-        if (!Utils.isOhos) {
-          await beforePlayerMutationForRecording();
-          await player.stop();
-        }
+        await _stopPlaybackForRoomSwitch();
 
         // 换房清理网络诊断与自动降画质会话（S3-T2）：
         // 诊断计数/冷却/提示/Timer 与诊断代次一起重置，旧房间异步结果不得串房；
@@ -7427,6 +7424,37 @@ class LiveRoomController extends PlayerController
     } finally {
       _roomSwitching = false;
     }
+  }
+
+  /// 切换房间时先撤销旧播放会话，避免新房间详情失败后旧流继续出声。
+  ///
+  /// 快手限流时不会进入获取播放地址的流程，因此不能依赖后续
+  /// [getPlayUrl] 清理旧的播放地址。鸿蒙播放器也需要主动暂停，否则
+  /// 错误页面移除播放组件后，原生 AVPlayer 仍可能短暂保持播放。
+  Future<void> _stopPlaybackForRoomSwitch() async {
+    _playbackRequestRevision += 1;
+    _hasActivePlaybackSession = false;
+    playUrls.clear();
+    currentLineIndex = -1;
+    currentLineInfo.value = "";
+
+    if (Utils.isOhos) {
+      final controller = ohosVideoController;
+      if (controller != null) {
+        try {
+          await controller.pause();
+        } catch (e) {
+          Log.d("切换直播间时暂停鸿蒙播放器失败: $e");
+        }
+        updateOhosVideoState(controller.value);
+      }
+      // 让 OhosVideoPlayer 丢弃旧代次，即使旧原生回调晚到也不会影响新房间。
+      ohosPlayerRevision.value += 1;
+      return;
+    }
+
+    await beforePlayerMutationForRecording();
+    await player.stop();
   }
 
   void copyErrorDetail() {
