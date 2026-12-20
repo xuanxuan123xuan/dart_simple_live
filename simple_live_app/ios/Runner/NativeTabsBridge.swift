@@ -35,6 +35,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   private var request = 0
   private var version = 0
   private var lastInsets: [Double]?
+  private var pendingConfiguration: FlutterResult?
 
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
@@ -54,12 +55,11 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
                UIDevice.current.userInterfaceIdiom == .pad),
               let items = args["items"] as? [[String: String]],
               let selected = args["selected"] as? String,
-              self.install(token, items, selected) else {
+              self.install(token, items, selected, result) else {
           self.remove()
           result(false)
           return
         }
-        result(self.lastInsets)
       case "applyState":
         result(self.session == token && self.apply(args))
       case "dispose":
@@ -72,7 +72,8 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   }
 
   @available(iOS 26.0, *)
-  private func install(_ token: String, _ items: [[String: String]], _ selected: String) -> Bool {
+  private func install(_ token: String, _ items: [[String: String]], _ selected: String,
+                       _ result: @escaping FlutterResult) -> Bool {
     let symbols = ["recommend": "house", "follow": "heart",
                    "category": "square.grid.2x2", "user": "person"]
     ids = items.compactMap { $0["id"] }
@@ -111,17 +112,23 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     tabs.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     overlay.addSubview(tabs.view)
     tabs.didMove(toParent: host)
-    tabs.view.setNeedsLayout()
-    tabs.view.layoutIfNeeded()
-    guard !tabs.tabBar.isHidden, !tabs.tabBar.bounds.isEmpty,
-          tabs.tabBar.window != nil, let initial = layoutInsets() else { return false }
-    lastInsets = initial
+    // UIKit can attach the bar on a later layout pass. Keep Flutter's bar
+    // until the first usable layout. Dart disposes the session on timeout.
+    pendingConfiguration = result
     tabs.onLayout = { [weak self] in
-      guard let self, self.session == token,
+      guard let self, self.session == token, let bar = self.tabs?.tabBar,
+            bar.window != nil, !bar.isHidden, !bar.bounds.isEmpty,
             let insets = self.layoutInsets(), insets != self.lastInsets else { return }
       self.lastInsets = insets
+      if let reply = self.pendingConfiguration {
+        self.pendingConfiguration = nil
+        reply(insets)
+        return
+      }
       self.channel.invokeMethod("layoutChanged", arguments: ["session": token, "insets": insets])
     }
+    tabs.view.setNeedsLayout()
+    tabs.view.layoutIfNeeded()
     return true
   }
 
@@ -199,6 +206,8 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   }
 
   private func remove() {
+    let pending = pendingConfiguration
+    pendingConfiguration = nil
     tabs?.onLayout = nil
     tabs?.delegate = nil
     tabs?.willMove(toParent: nil)
@@ -211,5 +220,6 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     lastInsets = nil
     request = 0
     version = 0
+    pending?(false)
   }
 }

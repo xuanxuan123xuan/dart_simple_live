@@ -107,6 +107,28 @@ void main() {
     expect(find.text('page-2'), findsOneWidget);
   });
 
+  testWidgets('enabling in settings waits for a usable native layout',
+      (tester) async {
+    await mount(tester, enabled: false);
+    final navigator = Get.key.currentState!;
+    navigator.push(CupertinoPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('settings'))));
+    await tester.pumpAndSettle();
+    delayedConfigure = Completer<Object>();
+    settings.iosNativeTabs.value = true;
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(bar, findsOneWidget);
+    expect(calls.map((c) => c.method), ['configure']);
+    delayedConfigure!.complete([0, 69, 0]);
+    await tester.pumpAndSettle();
+    expect(bar, findsNothing);
+    expect(getState()['visible'], true);
+    expect(getState()['selected'], 'category');
+    expect(tester.getSize(find.byType(IndexedStack)).width, 800 - 69);
+  });
+
   testWidgets(
       'timed out handshake cannot replace the fallback with a late reply',
       (tester) async {
