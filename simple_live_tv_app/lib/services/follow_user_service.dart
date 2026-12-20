@@ -949,7 +949,8 @@ class FollowUserService extends BasePageController<FollowUser> {
       return;
     }
 
-    if (updating.value &&
+    if (!force &&
+        updating.value &&
         refreshProgress.value.active &&
         refreshProgress.value.scopeKey == resolvedScope.scopeKey &&
         !refreshProgress.value.completed) {
@@ -1100,6 +1101,7 @@ class FollowUserService extends BasePageController<FollowUser> {
             generation: generation,
             douyinLimiter: douyinLimiter,
             workerIndex: workerIndex,
+            forceNetwork: force,
           );
           if (generation != _updateGeneration) {
             return;
@@ -1212,6 +1214,7 @@ class FollowUserService extends BasePageController<FollowUser> {
             reconcileDouyinIdentity: true,
             progressScopeKey: resolvedScope.scopeKey,
             automatic: automatic,
+            forceNetwork: force,
           );
         }
       }
@@ -1296,6 +1299,7 @@ class FollowUserService extends BasePageController<FollowUser> {
     int? generation,
     DouyinFollowRefreshLimiter? douyinLimiter,
     int workerIndex = 0,
+    bool forceNetwork = false,
   }) async {
     String? attemptedKuaishouSession;
     item.liveCheckState.value = FollowLiveCheckState.refreshing;
@@ -1316,6 +1320,7 @@ class FollowUserService extends BasePageController<FollowUser> {
           KuaishouRequestSource.followStatus,
           () => provider.getFollowRoomDetail(roomId: item.roomId),
           scopeId: 'kuaishou:follow-refresh',
+          forceNetwork: forceNetwork,
         );
         liveState = preview?.resolvedLiveStatus ?? LiveStatusState.unknown;
       } else {
@@ -1515,6 +1520,7 @@ class FollowUserService extends BasePageController<FollowUser> {
     required bool reconcileDouyinIdentity,
     String? progressScopeKey,
     bool automatic = false,
+    bool forceNetwork = false,
   }) async {
     final orderedTargets = _sortFollowUsers(_distinctFollowUsers(targets));
     if (orderedTargets.isEmpty) {
@@ -1558,6 +1564,7 @@ class FollowUserService extends BasePageController<FollowUser> {
                           roomId: item.roomId, supplement: true)
                       : provider.getRoomDetail(roomId: item.roomId),
                   scopeId: 'kuaishou:follow-refresh',
+                  forceNetwork: forceNetwork,
                 )
               : await site.liveSite.getRoomDetail(roomId: item.roomId);
           if (detail == null ||
