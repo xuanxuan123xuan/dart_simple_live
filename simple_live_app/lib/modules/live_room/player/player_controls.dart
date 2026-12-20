@@ -539,7 +539,7 @@ Widget _buildFullTopBar(
                       icon: Remix.play_list_add_line,
                     ),
                   ],
-                  if (Platform.isAndroid) ...[
+                  if (Platform.isAndroid || Platform.isIOS) ...[
                     const SizedBox(width: 4),
                     _buildFullscreenGlassIconButton(
                       tooltip: "画中画",

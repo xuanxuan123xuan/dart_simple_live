@@ -31,7 +31,10 @@ public class VideoOutput: NSObject {
   private let worker: Worker = .init()
   private var width: Int64?
   private var height: Int64?
-  private var texture: ResizableTextureProtocol!
+  private var texture: SafeResizableTexture!
+  private(set) var needsSoftwareOutput = false
+  private(set) var pictureInPicture: LivePictureInPicture?
+  private var limitPipSize = false // Accessed on the render worker only.
   private var textureId: Int64 = -1
   private var currentSize: CGSize = CGSize.zero
   private var disposed: Bool = false
@@ -87,39 +90,58 @@ public class VideoOutput: NSObject {
       )
     }
 
+    let update: () -> Void = { [weak self] in self?.updateCallback() }
     if enableHardwareAcceleration {
-      texture = SafeResizableTexture(
-        TextureHW(
-          handle: handle,
-          // Use `weak self` to prevent memory leaks
-          updateCallback: { [weak self]() in
-            guard let that = self else {
-              return
-            }
-            that.updateCallback()
-          }
-        )
-      )
+      texture = SafeResizableTexture(TextureHW(handle: handle, updateCallback: update))
+    } else if let software = TextureSW(handle: handle, updateCallback: update) {
+      texture = SafeResizableTexture(software)
     } else {
-      texture = SafeResizableTexture(
-        TextureSW(
-          handle: handle,
-          // Use `weak self` to prevent memory leaks
-          updateCallback: { [weak self]() in
-            guard let that = self else {
-              return
-            }
-            that.updateCallback()
-          }
-        )
-      )
+      return
     }
 
     DispatchQueue.main.sync { [weak self]() in
       guard let that = self else {
         return
       }
+      that.needsSoftwareOutput = enableHardwareAcceleration
       that.registerTextureId()
+    }
+  }
+
+  // Dart serializes this with source changes and disables the video track
+  // first. Only one libmpv render context may exist for the player.
+  func prepareSoftwareOutput(completion: @escaping (Bool) -> Void) {
+    guard needsSoftwareOutput else { completion(true); return }
+    worker.enqueue {
+      var ready = false
+      self.texture.replaceHardwareOutput {
+        let update: () -> Void = { [weak self] in self?.updateCallback() }
+        if let software = TextureSW(handle: self.handle, updateCallback: update) {
+          ready = true
+          return software
+        }
+        return TextureHW(handle: self.handle, updateCallback: update)
+      }
+      self.currentSize = .zero
+      let success = ready
+      DispatchQueue.main.async {
+        self.needsSoftwareOutput = !success
+        completion(success)
+      }
+    }
+  }
+
+  func startPictureInPicture(handle: Int64, channel: FlutterMethodChannel, result: @escaping FlutterResult) {
+    guard !needsSoftwareOutput, pictureInPicture == nil,
+          let session = LivePictureInPicture(handle: handle, channel: channel) else {
+      result(false)
+      return
+    }
+    pictureInPicture = session
+    worker.enqueue { self.limitPipSize = true }
+    session.start(result: result) { [weak self] in
+      self?.pictureInPicture = nil
+      self?.worker.enqueue { [weak self] in self?.limitPipSize = false }
     }
   }
 
@@ -148,10 +170,18 @@ public class VideoOutput: NSObject {
   }
 
   private func _updateCallback() {
-    let size = videoSize
+    var size = videoSize
 
     if size.width == 0 || size.height == 0 {
       return
+    }
+
+    // Bound CPU color conversion and the buffer pool for high-resolution streams.
+    let longEdge = max(size.width, size.height)
+    if limitPipSize && longEdge > 960 {
+      let scale = 960 / longEdge
+      size = CGSize(width: max(2, floor(size.width * scale / 2) * 2),
+                    height: max(2, floor(size.height * scale / 2) * 2))
     }
 
     if currentSize != size {
@@ -172,6 +202,10 @@ public class VideoOutput: NSObject {
     texture.render(size)
     DispatchQueue.main.sync { [weak self] in
       guard let that = self else { return }
+      if let session = that.pictureInPicture,
+         let frame = that.texture.copyPixelBuffer()?.takeRetainedValue() {
+        session.enqueue(frame)
+      }
       // Textures must be marked as available from the main thread
       that.registry.textureFrameAvailable(that.textureId)
     }

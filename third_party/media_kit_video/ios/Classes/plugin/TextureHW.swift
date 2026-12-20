@@ -30,7 +30,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
   deinit {
     disposePixelBuffer()
-    disposeMPV()
+    releaseRenderContext()
     OpenGLESHelpers.deleteTextureCache(textureCache)
 
     // Deleting the context may cause potential RAM or VRAM memory leaks, as it
@@ -89,15 +89,14 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
       renderContext,
       { (ctx) in
         let that = unsafeBitCast(ctx, to: TextureHW.self)
-        DispatchQueue.main.async {
-          that.updateCallback()
-        }
+        DispatchQueue.main.async(execute: that.updateCallback)
       },
       UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
     )
   }
 
-  private func disposeMPV() {
+  func releaseRenderContext() {
+    guard renderContext != nil else { return }
     EAGLContext.setCurrent(context)
     defer {
       OpenGLESHelpers.checkError("disposeMPV")
@@ -106,6 +105,7 @@ public class TextureHW: NSObject, FlutterTexture, ResizableTextureProtocol {
 
     mpv_render_context_set_update_callback(renderContext, nil, nil)
     mpv_render_context_free(renderContext)
+    renderContext = nil
   }
 
   public func resize(_ size: CGSize) {

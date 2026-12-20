@@ -1,0 +1,97 @@
+import 'package:flutter/services.dart';
+
+/// Controls the AVKit session attached to one media_kit video output.
+class IosPipSession {
+  IosPipSession({
+    required this.onControl,
+    required this.onStopped,
+    this.channel = const MethodChannel('simple_live/ios_pip'),
+  });
+
+  final MethodChannel channel;
+  final Future<void> Function(String control) onControl;
+  final Future<void> Function(bool restoring) onStopped;
+  int? _handle;
+  bool _requested = false;
+
+  Future<void> start({
+    required int handle,
+    required Future<void> Function(bool) setVideoEnabled,
+    required Future<void> Function() activateAudio,
+    required bool Function() canStart,
+  }) async {
+    if (_handle != null) return;
+    void checkCurrent() {
+      if (_handle != handle || !canStart()) throw StateError('Player closed');
+    }
+
+    _handle = handle;
+    final args = {'handle': handle};
+    try {
+      checkCurrent();
+      final needsSwitch = await channel.invokeMethod<bool>('check', args);
+      if (needsSwitch == null) throw UnsupportedError('PiP unavailable');
+      checkCurrent();
+      if (needsSwitch) {
+        // Detach libmpv's video output before replacing its render context.
+        // Audio and the original live connection stay on the same player.
+        try {
+          await setVideoEnabled(false);
+          checkCurrent();
+          if (await channel.invokeMethod<bool>('prepare', args) != true) {
+            throw StateError('Could not switch video output');
+          }
+        } finally {
+          await setVideoEnabled(true);
+        }
+      }
+      checkCurrent();
+      await activateAudio();
+      checkCurrent();
+      channel.setMethodCallHandler(_receive);
+      _requested = true;
+      if (await channel.invokeMethod<bool>('start', args) != true) {
+        throw StateError('PiP failed to start');
+      }
+    } catch (_) {
+      if (_handle == handle) _detach();
+      rethrow;
+    }
+  }
+
+  Future<void> _receive(MethodCall call) async {
+    final args = call.arguments as Map;
+    if (_handle == null || args['handle'] != _handle) return;
+    switch (call.method) {
+      case 'pause':
+      case 'play':
+        await onControl(call.method);
+        break;
+      case 'stopped':
+        _detach();
+        await onStopped(args['restoring'] == true);
+        break;
+    }
+  }
+
+  Future<void> updatePlaying(bool playing) async {
+    if (!_requested) return;
+    await channel.invokeMethod<void>('playing', {
+      'handle': _handle,
+      'playing': playing,
+    });
+  }
+
+  Future<void> stop() async {
+    final handle = _handle;
+    final requested = _requested;
+    _detach();
+    if (requested) await channel.invokeMethod<void>('stop', {'handle': handle});
+  }
+
+  void _detach() {
+    if (_requested) channel.setMethodCallHandler(null);
+    _requested = false;
+    _handle = null;
+  }
+}

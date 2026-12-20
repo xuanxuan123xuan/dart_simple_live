@@ -6218,6 +6218,7 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> _pauseForInlineMultiRoom() async {
+    if (iosPipActive.value) await stopIosPip();
     await suspendLiveLatencyChase(MpvLiveLatencyProtectionReason.sourceChanged);
     await beforePlayerMutationForRecording();
     await player.pause();
@@ -6586,6 +6587,7 @@ ${errorStackTrace ?? ""}''');
       return;
     }
     var currentPosition = _lastKnownPlayerPosition;
+    if (pausedByIosPip) return;
     var stalled = currentPosition <= previousPosition ||
         player.state.buffering ||
         player.state.completed ||

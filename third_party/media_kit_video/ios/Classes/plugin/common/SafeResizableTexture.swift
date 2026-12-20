@@ -11,7 +11,7 @@ public class SafeResizableTexture:
   ResizableTextureProtocol
 {
   private let lock = NSRecursiveLock()
-  private let child: ResizableTextureProtocol
+  private var child: ResizableTextureProtocol
 
   init(_ child: ResizableTextureProtocol) {
     self.child = child
@@ -30,7 +30,16 @@ public class SafeResizableTexture:
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    return child.copyPixelBuffer()
+    return locked { child.copyPixelBuffer() }
+  }
+
+  // Keep the registered Flutter texture ID stable across a renderer change.
+  func replaceHardwareOutput(make: () -> ResizableTextureProtocol) {
+    locked {
+      guard let hardware = child as? TextureHW else { return }
+      hardware.releaseRenderContext()
+      child = make()
+    }
   }
 
   private func locked<T>(do block: () -> T) -> T {

@@ -34,6 +34,7 @@ import 'package:simple_live_app/services/live_link_health_tracker.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_service.dart';
 import 'package:simple_live_app/services/mpv_live_latency_chase_sampling_loop.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
+import 'package:simple_live_app/services/ios_pip_session.dart';
 import 'package:simple_live_app/services/ios_video_output_size.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/services/playback_display_coordinator.dart';
@@ -151,7 +152,89 @@ mixin PlayerMixin {
   bool get videoPresentationEnabled =>
       !listeningMode.value && !listeningModeChanging.value;
 
-  bool get backgroundPlaybackAllowed => shouldContinueLivePlaybackInBackground(
+  final iosPipActive = false.obs;
+  bool pausedByIosPip = false;
+  late final _iosPip = IosPipSession(
+    onControl: (control) async {
+      if (_listeningClosed || lifecycleClosing) return;
+      pausedByIosPip = control == 'pause';
+      await _handleAndroidBackgroundControl(control);
+    },
+    onStopped: _finishIosPip,
+  );
+
+  Future<void> _finishIosPip(bool restoring) async {
+    iosPipActive.value = false;
+    if (_listeningClosed || lifecycleClosing) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (!restoring &&
+        !backgroundPlaybackAllowed &&
+        (lifecycle == AppLifecycleState.paused ||
+            lifecycle == AppLifecycleState.hidden) &&
+        player.state.playing) {
+      pausedByIosPip = true;
+      await _handleAndroidBackgroundControl('pause');
+    }
+    // Deactivating AVAudioSession while returning to a playing room can
+    // interrupt libmpv. Normal pause/close handling will release it.
+    if (!player.state.playing || backgroundPlaybackAllowed) {
+      await syncBackgroundPlaybackForCurrentState();
+    }
+  }
+
+  Future<void> stopIosPip() async {
+    if (!iosPipActive.value) return;
+    try {
+      await _iosPip.stop();
+    } catch (error) {
+      Log.d('停止画中画失败: $error');
+    } finally {
+      await _finishIosPip(true);
+    }
+  }
+
+  Future<void> _startIosPip() async {
+    if (_listeningClosed || lifecycleClosing || iosPipActive.value) return;
+    if (!playerViewReady.value || !player.state.playing) {
+      SmartDialog.showToast('请先播放直播');
+      return;
+    }
+    if (listeningRecordingBusy) {
+      SmartDialog.showToast('请先停止录制');
+      return;
+    }
+    iosPipActive.value = true;
+    bool canStart() =>
+        iosPipActive.value &&
+        !lifecycleClosing &&
+        !_listeningClosed &&
+        videoPresentationEnabled &&
+        player.state.playing;
+    try {
+      await _listening.withSource(() async {
+        if (!canStart()) throw StateError('播放器状态已变化');
+        await _iosPip.start(
+          handle: await player.handle,
+          setVideoEnabled: setListeningVideoEnabled,
+          activateAudio: syncBackgroundPlaybackForCurrentState,
+          canStart: canStart,
+        );
+      });
+    } catch (error) {
+      Log.d('启动 iOS 画中画失败: $error');
+      if (!iosPipActive.value) return;
+      await _finishIosPip(false);
+      if (!_listeningClosed && !lifecycleClosing) {
+        SmartDialog.showToast(
+          error is UnsupportedError ? '设备不支持小窗播放' : '开启小窗失败，请稍后重试',
+        );
+      }
+    }
+  }
+
+  bool get backgroundPlaybackAllowed =>
+      iosPipActive.value ||
+      shouldContinueLivePlaybackInBackground(
         allowBackgroundPlayback:
             AppSettingsController.instance.allowBackgroundPlayback.value,
         listeningMode: listeningMode.value,
@@ -238,6 +321,10 @@ mixin PlayerMixin {
 
   Future<void> toggleListeningMode() async {
     if (!canToggleListeningMode) return;
+    if (iosPipActive.value) {
+      SmartDialog.showToast('请先退出画中画');
+      return;
+    }
     if (!listeningMode.value && listeningRecordingBusy) {
       SmartDialog.showToast('请先停止录制');
       return;
@@ -290,6 +377,7 @@ mixin PlayerMixin {
   /// Safe to call before a session has been created and from multiple closers.
   Future<void> closeListeningSession() async {
     _listeningClosed = true;
+    if (iosPipActive.value) await stopIosPip();
     await _listeningSession?.close();
   }
 
@@ -2386,6 +2474,10 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       SmartDialog.showToast('请先返回视频');
       return;
     }
+    if (Platform.isIOS) {
+      await _startIosPip();
+      return;
+    }
     if (!Platform.isAndroid) {
       SmartDialog.showToast("当前平台暂不支持小窗播放");
       return;
@@ -3175,6 +3267,7 @@ class PlayerController extends BaseController
 
     _playingSubscription = player.stream.playing.listen((event) {
       _setKeepScreenAwake(!isPlayerClosing && event);
+      if (event) pausedByIosPip = false;
       unawaited(_syncBackgroundPlaybackService(event));
       if (recordingNativeMutationQuiet) return;
       if (event) {
@@ -3900,10 +3993,17 @@ class PlayerController extends BaseController
     if (!Platform.isAndroid && !Platform.isIOS) {
       return;
     }
-    if (playing && backgroundPlaybackAllowed) {
+    if (iosPipActive.value || (playing && backgroundPlaybackAllowed)) {
       await BackgroundPlaybackService.instance.start();
       await BackgroundPlaybackService.instance
-          .updatePlaybackState(playing: true);
+          .updatePlaybackState(playing: playing);
+      if (iosPipActive.value) {
+        try {
+          await _iosPip.updatePlaying(playing);
+        } catch (error) {
+          Log.d('同步画中画状态失败: $error');
+        }
+      }
     } else {
       await BackgroundPlaybackService.instance.stop();
     }

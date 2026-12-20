@@ -8,6 +8,34 @@ public class VideoOutputManager: NSObject {
   private let registry: FlutterTextureRegistry
   private var videoOutputs = [Int64: VideoOutput]()
 
+  func registerPictureInPicture(messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "simple_live/ios_pip", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let args = call.arguments as? [String: Any],
+            let handle = args["handle"] as? Int64,
+            let output = self?.videoOutputs[handle] else {
+        result(FlutterError(code: "no_output", message: nil, details: nil))
+        return
+      }
+      switch call.method {
+      case "check":
+        result(LivePictureInPicture.isSupported ? output.needsSoftwareOutput : nil)
+      case "prepare":
+        output.prepareSoftwareOutput { ready in result(ready) }
+      case "start":
+        output.startPictureInPicture(handle: handle, channel: channel, result: result)
+      case "playing":
+        output.pictureInPicture?.playing = args["playing"] as? Bool ?? false
+        result(nil)
+      case "stop":
+        output.pictureInPicture?.stop()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
   init(registry: FlutterTextureRegistry) {
     self.registry = registry
   }
@@ -51,6 +79,7 @@ public class VideoOutputManager: NSObject {
       return
     }
 
+    videoOutput?.pictureInPicture?.stop()
     self.videoOutputs[handle] = nil
   }
 }
