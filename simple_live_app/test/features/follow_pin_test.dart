@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -49,6 +50,19 @@ FollowUser _user(String id, int day, {bool special = false, int status = 2}) =>
       'isSpecialFollow': special,
     })
       ..liveStatus.value = status;
+
+Future<void> _dragPin(WidgetTester tester, String from, String to) async {
+  final start = tester.getCenter(find.text(from));
+  final end = tester.getCenter(find.text(to));
+  final drag = await tester.startGesture(start);
+  await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+  for (var step = 1; step <= 10; step++) {
+    await drag.moveTo(Offset.lerp(start, end, step / 10)!);
+    await tester.pump(const Duration(milliseconds: 32));
+  }
+  await drag.up();
+  await tester.pumpAndSettle();
+}
 
 void main() {
   late FollowService follows;
@@ -124,8 +138,9 @@ void main() {
     tester.view.physicalSize = const Size(320, 600);
     addTearDown(tester.view.reset);
     final special = _user('特别主播', 1, special: true, status: 1);
-    final manual = _user('普通主播', 2);
-    follows.followList.assignAll([special, manual]);
+    final middle = _user('中间主播', 2, special: true)..specialFollowOrder = 1;
+    final manual = _user('普通主播', 3);
+    follows.followList.assignAll([special, middle, manual]);
     Get.put<AppSettingsController>(_Settings());
     Get.put<FollowUserController>(_Controller());
     await tester.pumpWidget(GetMaterialApp(
@@ -141,14 +156,17 @@ void main() {
     await tester.tap(find.text('普通主播'));
     await tester.pumpAndSettle();
     expect(manual.isSpecialFollow, isFalse);
-    expect(follows.pinnedFollowList, [special, manual]);
-    await tester.tap(find.byTooltip('上移').last);
-    await tester.pumpAndSettle();
-    expect(follows.pinnedFollowList, [manual, special]);
-    await tester.tap(find.byTooltip('移除').last);
+    expect(follows.pinnedFollowList, [special, middle, manual]);
+    await _dragPin(tester, '普通主播', '特别主播');
+    expect(follows.pinnedFollowList, [manual, special, middle]);
+    expect(follows.liveList, [manual, middle]);
+    await _dragPin(tester, '普通主播', '中间主播');
+    expect(follows.pinnedFollowList, [special, middle, manual]);
+    expect(follows.liveList, [middle, manual]);
+    await tester.tap(find.byTooltip('移除').first);
     await tester.pumpAndSettle();
     expect(special.isSpecialFollow, isTrue);
-    expect(follows.pinnedFollowList, [manual]);
+    expect(follows.pinnedFollowList, [middle, manual]);
     expect(find.text('特别主播'), findsNothing);
   });
 }

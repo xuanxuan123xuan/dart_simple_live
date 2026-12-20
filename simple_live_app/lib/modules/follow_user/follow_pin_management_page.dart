@@ -27,7 +27,7 @@ class FollowPinManagementPage extends StatelessWidget {
           children: [
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Text('仅开播时按序置顶，移出序列不影响特别关注。'),
+              child: Text('长按主播卡片拖动排序。仅开播时置顶，移出序列不影响特别关注。'),
             ),
             Expanded(
               child: Obx(() {
@@ -35,12 +35,19 @@ class FollowPinManagementPage extends StatelessWidget {
                 if (items.isEmpty) {
                   return const Center(child: Text('还没有置顶主播'));
                 }
-                return ListView.separated(
+                return ReorderableListView.builder(
                   padding: const EdgeInsets.all(8),
+                  buildDefaultDragHandles: false,
                   itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  onReorderItem: (from, to) =>
+                      service.movePinnedFollow(items[from], to - from),
                   itemBuilder: (_, index) =>
-                      _buildItem(items[index], index, items.length),
+                      ReorderableDelayedDragStartListener(
+                    key: ValueKey(items[index].id),
+                    index: index,
+                    enabled: items.length > 1,
+                    child: _buildItem(items[index], index),
+                  ),
                 );
               }),
             ),
@@ -50,8 +57,9 @@ class FollowPinManagementPage extends StatelessWidget {
     );
   }
 
-  Widget _buildItem(FollowUser item, int index, int count) {
+  Widget _buildItem(FollowUser item, int index) {
     return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         horizontalTitleGap: 8,
@@ -63,22 +71,10 @@ class FollowPinManagementPage extends StatelessWidget {
           '${item.isSpecialFollow ? "特别关注" : "普通关注"} · '
           '${Sites.allSites[item.siteId]?.name ?? item.siteId}',
         ),
-        trailing: Wrap(
-          spacing: 2,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: '上移',
-              icon: const Icon(Icons.arrow_upward),
-              onPressed:
-                  index == 0 ? null : () => service.movePinnedFollow(item, -1),
-            ),
-            IconButton(
-              tooltip: '下移',
-              icon: const Icon(Icons.arrow_downward),
-              onPressed: index == count - 1
-                  ? null
-                  : () => service.movePinnedFollow(item, 1),
-            ),
+            const Icon(Icons.drag_handle),
             IconButton(
               tooltip: '移除',
               icon: const Icon(Icons.remove_circle_outline),
