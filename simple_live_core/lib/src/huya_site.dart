@@ -56,12 +56,12 @@ class HuyaSite implements LiveSite {
   };
 
   final BaseTarsHttp tupClient = BaseTarsHttp(
-    "http://wup.huya.com",
+    "https://wup.huya.com",
     "liveui",
     headers: requestHeaders,
   );
   final BaseTarsHttp messageBoardClient = BaseTarsHttp(
-    "http://wup.huya.com",
+    "https://wup.huya.com",
     "wupui",
     headers: requestHeaders,
   );
@@ -69,13 +69,23 @@ class HuyaSite implements LiveSite {
   late final _extraRankClient = _createRankClient("wupui");
 
   BaseTarsHttp _createRankClient(String service) => BaseTarsHttp(
-    "https://wup.huya.com",
-    service,
-    headers: requestHeaders,
-    timeOut: 10,
-  )..dio.options.receiveTimeout = const Duration(seconds: 10);
+        "https://wup.huya.com",
+        service,
+        headers: requestHeaders,
+        timeOut: 10,
+      )..dio.options.receiveTimeout = const Duration(seconds: 10);
 
   String? playUserAgent;
+  String _cookie = '';
+  DateTime? _expiresAt;
+  String get customCookie =>
+      _expiresAt?.isAfter(DateTime.now()) == false ? '' : _cookie;
+
+  void setCustomCookie(String cookie, {DateTime? expiresAt}) {
+    _cookie = cookie.trim();
+    _expiresAt = expiresAt;
+  }
+
   DateTime? _lastHeadlineEmptyLogAt;
 
   @override
@@ -290,7 +300,11 @@ class HuyaSite implements LiveSite {
 
       qualities.add(
         LivePlayQuality(
-          data: {"urls": urlData.lines, "bitRate": item.bitRate},
+          data: {
+            "urls": urlData.lines,
+            "bitRate": item.bitRate,
+            "codec": resolveCodecForQuality(item.name)
+          },
           quality: item.name,
         ),
       );
@@ -322,20 +336,32 @@ class HuyaSite implements LiveSite {
     required LivePlayQuality quality,
   }) async {
     var ls = <String>[];
+    final fallback = <String>[];
+    final codec = customCookie.isEmpty ? 264 : quality.data["codec"] ?? 264;
     for (var element in quality.data["urls"]) {
       var line = element as HuyaLineModel;
-      var url = await getPlayUrl(line, quality.data["bitRate"]);
+      var url = await getPlayUrl(line, quality.data["bitRate"], codec: codec);
       ls.add(url);
+      if (codec == 265) {
+        fallback.add(url.replaceFirst('&codec=265', '&codec=264'));
+      }
     }
     // 最新UA需要额外验证，此方法暂时弃用
     // var ua = await getHuYaUA();
-    return LivePlayUrl(urls: ls, headers: {"user-agent": HYSDK_UA});
+    return LivePlayUrl(
+        urls: [...ls, ...fallback], headers: {"user-agent": HYSDK_UA});
   }
 
-  Future<String> getPlayUrl(HuyaLineModel line, int bitRate) async {
+  int resolveCodecForQuality(String name) =>
+      customCookie.isNotEmpty && ['HDR', '蓝光', '原画'].any(name.contains)
+          ? 265
+          : 264;
+
+  Future<String> getPlayUrl(HuyaLineModel line, int bitRate,
+      {int codec = 264}) async {
     var antiCode = await getCndTokenInfoEx(line.streamName);
     antiCode = buildAntiCode(line.streamName, line.presenterUid, antiCode);
-    var url = '${line.line}/${line.streamName}.flv?${antiCode}&codec=264';
+    var url = '${line.line}/${line.streamName}.flv?${antiCode}&codec=$codec';
     if (bitRate > 0) {
       url += "&ratio=$bitRate";
     }
@@ -409,6 +435,22 @@ class HuyaSite implements LiveSite {
     var tReq = GetCdnTokenExReq();
     tReq.tId = tid;
     tReq.sStreamName = stream;
+    final cookie = customCookie;
+    if (cookie.isNotEmpty) {
+      final client = BaseTarsHttp('https://wup.huya.com', 'liveui',
+          headers: {...requestHeaders, 'Cookie': cookie}, timeOut: 10);
+      try {
+        final response =
+            await client.tupRequest(func, tReq, GetCdnTokenExResp());
+        if (response.sFlvToken.isNotEmpty) return response.sFlvToken;
+      } on CoreCancelledError {
+        rethrow;
+      } catch (_) {
+        // 登录失效时继续使用游客接口。
+      } finally {
+        client.dio.close();
+      }
+    }
     var resp = await tupClient.tupRequest(func, tReq, GetCdnTokenExResp());
     return resp.sFlvToken;
   }
@@ -451,6 +493,18 @@ class HuyaSite implements LiveSite {
 
   @override
   Future<LiveRoomDetail> getRoomDetail({required String roomId}) async {
+    if (customCookie.isEmpty) return _loadDetail(roomId);
+    try {
+      return await _loadDetail(roomId);
+    } on CoreCancelledError {
+      rethrow;
+    } catch (_) {
+      // 只为本次请求回退，避免修改其他并发直播间使用的账号。
+      return HuyaSite()._loadDetail(roomId);
+    }
+  }
+
+  Future<LiveRoomDetail> _loadDetail(String roomId) async {
     var roomInfo = await _getRoomInfo(roomId);
     var tLiveInfo = roomInfo["roomInfo"]["tLiveInfo"];
     var tProfileInfo = roomInfo["roomInfo"]["tProfileInfo"];
@@ -485,7 +539,7 @@ class HuyaSite implements LiveSite {
     var biterates = tLiveInfo["tLiveStreamInfo"]["vBitRateInfo"]["value"];
     for (var item in biterates) {
       var name = item["sDisplayName"].toString();
-      if (name.contains("HDR")) {
+      if (name.contains("HDR") && customCookie.isEmpty) {
         continue;
       }
       huyaBiterates.add(
@@ -534,7 +588,10 @@ class HuyaSite implements LiveSite {
     var resultText = await HttpClient.instance.getText(
       "https://m.huya.com/$roomId",
       queryParameters: {},
-      header: {"user-agent": kUserAgent},
+      header: {
+        "user-agent": kUserAgent,
+        if (customCookie.isNotEmpty) "cookie": customCookie
+      },
     );
     var text = RegExp(
       r"window\.HNF_GLOBAL_INIT.=.\{[\s\S]*?\}[\s\S]*?</script>",
@@ -1036,9 +1093,10 @@ class HuyaSite implements LiveSite {
     }
     if (pid <= 0) throw CoreError("未获取到虎牙主播 ID，请刷新直播间");
 
-    final client = type == HuyaRankType.superFans || type == HuyaRankType.guardian
-        ? _extraRankClient
-        : _rankClient;
+    final client =
+        type == HuyaRankType.superFans || type == HuyaRankType.guardian
+            ? _extraRankClient
+            : _rankClient;
     final response = await client.tupRequest(
       type.method,
       HuyaRankRequest(pid, type),

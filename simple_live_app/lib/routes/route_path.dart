@@ -97,6 +97,8 @@ class RoutePath {
   /// 快手 Web登录
   static const kKuaishouWebLogin = "/settings/account/kuaishou/web_login";
   static const kKuaishouQRLogin = "/settings/account/kuaishou/qr_login";
+  static const kHuyaQRLogin = "/settings/account/huya/qr_login";
+  static const kHuyaWebLogin = "/settings/account/huya/web_login";
 
   /// 快手账号管理
   static const kKuaishouAccount = "/settings/account/kuaishou";

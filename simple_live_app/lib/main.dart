@@ -40,6 +40,7 @@ import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/guide_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';
 import 'package:simple_live_app/widgets/xiaohongshu_web_session_host.dart';
@@ -626,6 +627,7 @@ Future initServices() async {
   Get.put(DouyuAccountService());
 
   Get.put(KuaishouAccountService());
+  Get.put(HuyaAccountService());
   Get.put(XiaohongshuAccountService());
   Get.put(XiaohongshuWebSessionService());
 

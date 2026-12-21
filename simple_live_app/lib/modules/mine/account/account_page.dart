@@ -26,6 +26,16 @@ class AccountPage extends GetView<AccountController> {
           ),
           Obx(
             () => ListTile(
+              leading:
+                  Image.asset('assets/images/huya.png', width: 36, height: 36),
+              title: const Text('虎牙直播'),
+              subtitle: Text(controller.getHuyaCookieSummaryText()),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: controller.huyaTap,
+            ),
+          ),
+          Obx(
+            () => ListTile(
               leading: Image.asset(
                 'assets/images/bilibili_2.png',
                 width: 36,

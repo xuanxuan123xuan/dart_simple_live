@@ -32,6 +32,7 @@ import 'package:simple_live_tv_app/services/db_service.dart';
 import 'package:simple_live_tv_app/services/douyu_account_service.dart';
 import 'package:simple_live_tv_app/services/douyin_account_service.dart';
 import 'package:simple_live_tv_app/services/kuaishou_account_service.dart';
+import 'package:simple_live_tv_app/services/huya_account_service.dart';
 import 'package:simple_live_tv_app/services/follow_user_service.dart';
 import 'package:simple_live_tv_app/services/auto_switch_list_service.dart';
 import 'package:simple_live_tv_app/models/auto_switch_item.dart';
@@ -259,6 +260,7 @@ Future initServices() async {
   Get.put(DouyinAccountService());
   Get.put(DouyuAccountService());
   Get.put(KuaishouAccountService());
+  Get.put(HuyaAccountService());
   Get.put(XiaohongshuAccountService());
   if (Platform.isAndroid) {
     Get.put(XiaohongshuWebSessionService());

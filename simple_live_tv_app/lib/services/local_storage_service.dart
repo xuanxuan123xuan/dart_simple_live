@@ -21,8 +21,7 @@ class LocalStorageService extends GetxService {
   static const String kMultiRoomGap = "MultiRoomGap";
 
   /// 进入多开时默认让所有房间有声
-  static const String kMultiRoomAllAudioOnEntry =
-      "TvMultiRoomAllAudioOnEntry";
+  static const String kMultiRoomAllAudioOnEntry = "TvMultiRoomAllAudioOnEntry";
 
   /// 显示模式
   /// * [0] 跟随系统
@@ -165,6 +164,8 @@ class LocalStorageService extends GetxService {
 
   /// 快手双账号池
   static const String kKuaishouCookie = "KuaishouCookie";
+  static const String kHuyaCookie = "HuyaCookie";
+  static const String kHuyaCookieExpiresAt = "HuyaCookieExpiresAt";
   static const String kKuaishouKww = "KuaishouKww";
   static const String kKuaishouCookieExpiresAt = "KuaishouCookieExpiresAt";
   static const String kKuaishouSecondaryCookie = "KuaishouSecondaryCookie";

@@ -23,6 +23,7 @@ class KuaishouQRLoginController extends GetxController {
   final KuaishouPassport _passport = KuaishouPassport();
   final CancelToken _cancelToken = CancelToken();
   bool _disposed = false;
+  late final KuaishouAccountSlot slot;
 
   var qrImageData = "".obs;
   Rx<KuaishouQRStatus> qrStatus = KuaishouQRStatus.loading.obs;
@@ -32,6 +33,9 @@ class KuaishouQRLoginController extends GetxController {
 
   @override
   void onInit() {
+    slot = Get.arguments is KuaishouAccountSlot
+        ? Get.arguments as KuaishouAccountSlot
+        : KuaishouAccountSlot.primary;
     loadQrCode();
     super.onInit();
   }
@@ -99,6 +103,7 @@ class KuaishouQRLoginController extends GetxController {
           return;
         case KuaishouQrStatus.success:
           final cookie = await _passport.exchangeCallback(poll.qrToken);
+          if (_disposed) return;
           await _applyCookie(cookie);
           return;
         case KuaishouQrStatus.waiting:
@@ -116,9 +121,7 @@ class KuaishouQRLoginController extends GetxController {
       if (cookie.isEmpty) {
         throw Exception("快手登录回调未返回 Cookie");
       }
-      final slot = Get.arguments is KuaishouAccountSlot
-          ? Get.arguments as KuaishouAccountSlot
-          : KuaishouAccountSlot.primary;
+      if (_disposed) return;
       if (!KuaishouAccountService.instance.setCookieForSlot(slot, cookie)) {
         throw Exception("该账号已配置在另一个账号位置");
       }

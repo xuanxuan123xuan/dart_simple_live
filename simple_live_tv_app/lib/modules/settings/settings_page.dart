@@ -201,7 +201,8 @@ class SettingsPage extends GetView<SettingsController> {
                 ? 1
                 : 0,
             onChanged: (e) {
-              AppSettingsController.instance.setAutoSwitchPlaylistRandom(e == 1);
+              AppSettingsController.instance
+                  .setAutoSwitchPlaylistRandom(e == 1);
             },
           ),
         ),
@@ -977,9 +978,7 @@ class SettingsPage extends GetView<SettingsController> {
             width: 64.w,
             height: 64.w,
           ),
-          onTap: () {
-            SmartDialog.showToast("无需登录虎牙，您可以直接观看直播");
-          },
+          onTap: controller.huyaTap,
         ),
         AppStyle.vGap24,
         Obx(

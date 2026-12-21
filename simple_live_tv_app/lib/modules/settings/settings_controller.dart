@@ -12,6 +12,7 @@ import 'package:simple_live_tv_app/routes/route_path.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 import 'package:simple_live_tv_app/services/douyin_account_service.dart';
 import 'package:simple_live_tv_app/services/douyu_account_service.dart';
+import 'package:simple_live_tv_app/services/huya_account_service.dart';
 import 'package:simple_live_tv_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_tv_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_tv_app/services/signalr_service.dart';
@@ -400,6 +401,7 @@ class SettingsController extends BaseController
     final session = KuaishouAccountService.instance.sessionFor(slot);
     final action = await Utils.showOptionDialog<String>(
       [
+        "扫码登录",
         "编辑或导入 Cookie",
         if (session.isConfigured) "查看当前 Cookie",
         if (session.isConfigured) "导出到剪贴板",
@@ -409,6 +411,9 @@ class SettingsController extends BaseController
       title: "快手${_kuaishouSlotName(slot)}",
     );
     switch (action) {
+      case "扫码登录":
+        await Get.toNamed(RoutePath.kKuaishouQRLogin, arguments: slot);
+        break;
       case "编辑或导入 Cookie":
         await _editKuaishouCookie(slot);
         break;
@@ -424,6 +429,24 @@ class SettingsController extends BaseController
       default:
         break;
     }
+  }
+
+  Future<void> huyaTap() async {
+    final account = HuyaAccountService.instance;
+    final action = await Utils.showOptionDialog<String>(
+        ['扫码登录', '编辑 Cookie', if (account.hasCookie.value) '清除 Cookie'], '扫码登录',
+        title: '虎牙账号');
+    if (action == '扫码登录') {
+      await Get.toNamed(RoutePath.kHuyaQRLogin);
+    } else if (action == '编辑 Cookie') {
+      final cookie = await Utils.showEditTextDialog(account.cookie,
+          title: '虎牙 Cookie', hintText: '粘贴完整 Cookie');
+      if (cookie != null) account.setCookie(cookie);
+    } else if (action == '清除 Cookie' &&
+        await Utils.showAlertDialog('确定清除虎牙 Cookie 吗？', title: '清除配置')) {
+      account.clearCookie();
+    }
+    update();
   }
 
   Future<void> _editKuaishouCookie(KuaishouAccountSlot slot) async {

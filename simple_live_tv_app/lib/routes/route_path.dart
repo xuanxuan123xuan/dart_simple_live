@@ -1,5 +1,8 @@
 /// 路由路径
 class RoutePath {
+  static const kKuaishouQRLogin = '/kuaishou/qr_login';
+  static const kHuyaQRLogin = '/huya/qr_login';
+
   /// 用户协议
   static const kAgreement = "/agreement";
 
