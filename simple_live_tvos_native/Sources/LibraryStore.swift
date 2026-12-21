@@ -116,6 +116,12 @@ final class LibraryStore: ObservableObject {
         saveHistory()
     }
 
+    func removeVisits(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        historyEntries.removeAll { ids.contains($0.id) }
+        saveHistory()
+    }
+
     func clearRecent() {
         historyEntries.removeAll()
         saveHistory()

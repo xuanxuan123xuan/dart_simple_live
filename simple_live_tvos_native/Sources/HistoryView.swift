@@ -4,16 +4,43 @@ struct HistoryView: View {
     @EnvironmentObject private var library: LibraryStore
     @State private var removal: Removal?
     @State private var manage = false
+    @State private var query = ""
+    @State private var sort: HistorySort = .time
+    @State private var selected = Set<String>()
+
+    private enum HistorySort: String, CaseIterable, Identifiable {
+        case time = "观看时间", name = "名称", platform = "平台"
+        var id: Self { self }
+    }
+
+    private var filteredEntries: [HistoryEntry] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let entries = library.historyEntries.filter {
+            text.isEmpty || $0.room.userName.localizedCaseInsensitiveContains(text)
+                || $0.room.title.localizedCaseInsensitiveContains(text)
+                || $0.room.provider.localizedCaseInsensitiveContains(text)
+        }
+        switch sort {
+        case .time: return entries
+        case .name:
+            return entries.sorted { ($0.room.userName.isEmpty ? $0.room.title : $0.room.userName)
+                .localizedStandardCompare($1.room.userName.isEmpty ? $1.room.title : $1.room.userName) == .orderedAscending }
+        case .platform:
+            return entries.sorted { $0.room.provider.localizedStandardCompare($1.room.provider) == .orderedAscending }
+        }
+    }
     @FocusState private var focusedRoom: String?
     @State private var lastFocusedRoom: String?
 
     private enum Removal: Identifiable {
         case all
+        case selected(Set<String>)
         case entry(HistoryEntry)
 
         var id: String {
             switch self {
             case .all: "all"
+            case .selected: "selected"
             case let .entry(entry): "entry:\(entry.id)"
             }
         }
@@ -26,7 +53,7 @@ struct HistoryView: View {
                 Spacer()
                 NavigationLink("导入历史", value: HomeRoute.sync(.histories))
                     .accessibilityIdentifier("history-import")
-                Button(manage ? "完成管理" : "管理") { manage.toggle() }
+                Button(manage ? "完成管理" : "管理") { manage.toggle(); selected.removeAll() }
                     .disabled(library.historyEntries.isEmpty)
                 Button("清空记录", role: .destructive) { removal = .all }
                     .destructiveButtonStyle()
@@ -34,11 +61,26 @@ struct HistoryView: View {
                     .accessibilityIdentifier("history-clear")
             }
             .focusSection()
+            HStack {
+                TextField("搜索主播、标题或平台", text: $query)
+                Picker("排序", selection: $sort) {
+                    ForEach(HistorySort.allCases) { value in Text(value.rawValue).tag(value) }
+                }
+                if manage {
+                    Button("全选当前结果") { selected.formUnion(filteredEntries.map(\.id)) }
+                    Button("反选当前结果") {
+                        selected.formSymmetricDifference(Set(filteredEntries.map(\.id)))
+                    }
+                    Button("删除已选 (\(selected.count))", role: .destructive) { removal = .selected(selected) }
+                        .disabled(selected.isEmpty)
+                }
+            }
+            .focusSection()
             if library.historyEntries.isEmpty {
                 ContentUnavailableView("暂无观看历史", systemImage: "clock")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                historyGrid(library.historyEntries)
+                historyGrid(filteredEntries)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -49,6 +91,11 @@ struct HistoryView: View {
                                         confirmTitle: "清空") {
                     library.clearRecent()
                     manage = false
+                }
+            case let .selected(ids):
+                DestructiveConfirmation(title: "删除选中的记录？", message: "将删除所选的 \(ids.count) 条观看记录。", confirmTitle: "删除") {
+                    library.removeVisits(ids)
+                    selected.subtract(ids)
                 }
             case let .entry(entry):
                 DestructiveConfirmation(title: "删除此记录？", message: entry.room.title,
@@ -66,7 +113,14 @@ struct HistoryView: View {
                 ForEach(entries) { entry in
                     Group {
                         if manage {
-                            Button { removal = .entry(entry) } label: { card(entry) }
+                            Button {
+                                if selected.contains(entry.id) { selected.remove(entry.id) } else { selected.insert(entry.id) }
+                            } label: {
+                                card(entry).overlay(alignment: .topTrailing) {
+                                    Image(systemName: selected.contains(entry.id) ? "checkmark.circle.fill" : "circle")
+                                        .padding(12)
+                                }
+                            }
                         } else {
                             NavigationLink(value: HomeRoute.room(entry.room, queue: source)) { card(entry) }
                                 .contextMenu {
