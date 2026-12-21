@@ -37,14 +37,16 @@ class WebDavController extends BaseController {
             name == _profileJsonName || _legacyProfileJsonNames.contains(name),
       );
 
+  final overwriteFollows = false.obs;
   final isSyncFollows = true.obs;
   final isSyncHistories = true.obs;
   final isSyncBlockWord = true.obs;
-  final isSyncBilibiliAccount = true.obs;
-  final isSyncDouyinAccount = true.obs;
-  final isSyncKuaishouAccount = true.obs;
-  final isSyncDouyuAccount = true.obs;
-  final isSyncXiaohongshuAccount = true.obs;
+  final isSyncBilibiliAccount = false.obs;
+  final isSyncDouyinAccount = false.obs;
+  final isSyncKuaishouAccount = false.obs;
+  final isSyncDouyuAccount = false.obs;
+  final isSyncHuyaAccount = false.obs;
+  final isSyncXiaohongshuAccount = false.obs;
   final passwordVisible = true.obs;
   final user = "--".obs;
   final lastRecoverTime = "--".obs;
@@ -67,6 +69,7 @@ class WebDavController extends BaseController {
         if (isSyncDouyinAccount.value) Constant.kDouyin,
         if (isSyncKuaishouAccount.value) Constant.kKuaishou,
         if (isSyncDouyuAccount.value) Constant.kDouyu,
+        if (isSyncHuyaAccount.value) Constant.kHuya,
         if (isSyncXiaohongshuAccount.value) Constant.kXiaohongshu,
       };
 
@@ -175,6 +178,11 @@ class WebDavController extends BaseController {
   }
 
   Future<void> doWebDAVUpload() async {
+    if (!await Utils.showAlertDialog(
+        '上传会替换云端备份。请先恢复并合并其他设备的更新。本次包含 ${_selectedAccountSiteIds.length} 个平台的账号。是否继续？',
+        title: '确认上传')) {
+      return;
+    }
     SyncProgressDialog.show(const SyncProgress(stage: "正在打包备份"));
     try {
       final data = _backupData();
@@ -202,6 +210,13 @@ class WebDavController extends BaseController {
   List<int> _backupData() {
     final archive = Archive();
     final profileMap = ProfileBackupService.instance.exportProfileMap();
+    final accounts = profileMap['accounts'];
+    if (accounts is Map && accounts['items'] is List) {
+      accounts['items'] = (accounts['items'] as List)
+          .where((item) =>
+              item is Map && _selectedAccountSiteIds.contains(item['siteId']))
+          .toList();
+    }
     archive.addFile(
       ArchiveFile.string(
         _profileJsonName,
@@ -233,6 +248,15 @@ class WebDavController extends BaseController {
   }
 
   void doWebDAVRecovery() async {
+    if (!await Utils.showAlertDialog(
+        '恢复将替换选中的设置等数据。${!isSyncFollows.value ? '' : overwriteFollows.value ? '将覆盖本地关注和标签。' : '关注与标签将合并。'}是否继续？',
+        title: '确认恢复')) {
+      return;
+    }
+    if (_selectedAccountSiteIds.isNotEmpty &&
+        !await Utils.showAlertDialog('是否从备份恢复选中的账号登录信息？', title: '恢复账号')) {
+      return;
+    }
     SyncProgressDialog.show(const SyncProgress(stage: "正在下载备份"));
     final tempDir = await getTemporaryDirectory();
     final downloadPath = join(tempDir.path, "simple_live_tv_webdav_backup.zip");
@@ -264,6 +288,7 @@ class WebDavController extends BaseController {
             accounts: _selectedAccountSiteIds.isNotEmpty,
             accountSiteIds: _selectedAccountSiteIds,
             follows: isSyncFollows.value,
+            overwriteFollows: overwriteFollows.value,
             histories: isSyncHistories.value,
             shields: isSyncBlockWord.value,
           ),
@@ -314,7 +339,7 @@ class WebDavController extends BaseController {
     if (file.name == _userFollowJsonName && isSyncFollows.value) {
       final result = await BulkDataImportService.importFollowUsers(
         jsonData,
-        overwrite: true,
+        overwrite: overwriteFollows.value,
         onProgress: SyncProgressDialog.update,
       );
       EventBus.instance.emit(Constant.kUpdateFollow, 0);

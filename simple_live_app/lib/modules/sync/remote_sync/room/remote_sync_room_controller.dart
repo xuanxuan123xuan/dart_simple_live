@@ -16,12 +16,15 @@ import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
+import 'package:simple_live_app/widgets/sync_mode_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:uuid/uuid.dart';
 
 class RemoteSyncRoomController extends BaseController {
   final String roomId;
@@ -40,6 +43,7 @@ class RemoteSyncRoomController extends BaseController {
   StreamSubscription? _onDouyinAccountSubscription;
   StreamSubscription? _onKuaishouAccountSubscription;
   StreamSubscription? _onDouyuAccountSubscription;
+  StreamSubscription? _onHuyaAccountSubscription;
   StreamSubscription? _onXiaohongshuAccountSubscription;
   var currentRoomId = "--".obs;
   RxList<RoomUser> roomUsers = <RoomUser>[].obs;
@@ -74,6 +78,7 @@ class RemoteSyncRoomController extends BaseController {
     required String action,
     required Object? Function(T item) toJson,
   }) async {
+    final batchId = const Uuid().v4();
     final policy = BulkDataImportService.policyForCount(items.length);
     final chunkSize = policy.scale == BulkDataScale.normal
         ? items.length
@@ -93,7 +98,8 @@ class RemoteSyncRoomController extends BaseController {
         action: action,
         overlay: overlay,
         content: json.encode(const []),
-        extraPayload: const {
+        extraPayload: {
+          "batchId": batchId,
           "chunkIndex": 1,
           "chunkTotal": 1,
           "itemStart": 0,
@@ -120,6 +126,7 @@ class RemoteSyncRoomController extends BaseController {
         overlay: overlay && start == 0,
         content: content,
         extraPayload: {
+          "batchId": batchId,
           "chunkIndex": chunkIndex,
           "chunkTotal": chunkTotal,
           "itemStart": start,
@@ -241,23 +248,32 @@ class RemoteSyncRoomController extends BaseController {
     _onShieldWordSubscription = signalR.onShieldWordStream.listen((data) {
       onReceiveShieldWord(data);
     });
-    _onBiliAccountSubscription = signalR.onBiliAccountStream.listen((data) {
-      onReceiveBiliAccount(data);
-    });
-    _onDouyinAccountSubscription = signalR.onDouyinAccountStream.listen((data) {
-      onReceiveDouyinAccount(data);
-    });
-    _onKuaishouAccountSubscription =
-        signalR.onKuaishouAccountStream.listen((data) {
-      onReceiveKuaishouAccount(data);
-    });
-    _onDouyuAccountSubscription = signalR.onDouyuAccountStream.listen((data) {
-      onReceiveDouyuAccount(data);
-    });
-    _onXiaohongshuAccountSubscription =
-        signalR.onXiaohongshuAccountStream.listen((data) {
-      onReceiveXiaohongshuAccount(data);
-    });
+    _onBiliAccountSubscription =
+        signalR.onBiliAccountStream.listen(_queueAccount(onReceiveBiliAccount));
+    _onDouyinAccountSubscription = signalR.onDouyinAccountStream
+        .listen(_queueAccount(onReceiveDouyinAccount));
+    _onKuaishouAccountSubscription = signalR.onKuaishouAccountStream
+        .listen(_queueAccount(onReceiveKuaishouAccount));
+    _onDouyuAccountSubscription = signalR.onDouyuAccountStream
+        .listen(_queueAccount(onReceiveDouyuAccount));
+    _onHuyaAccountSubscription =
+        signalR.onHuyaAccountStream.listen(_queueAccount(onReceiveHuyaAccount));
+    _onXiaohongshuAccountSubscription = signalR.onXiaohongshuAccountStream
+        .listen(_queueAccount(onReceiveXiaohongshuAccount));
+  }
+
+  final _inbox = RoomSyncInbox(onTimeout: (kind) {
+    SmartDialog.showToast('$kind同步超时，未导入不完整的数据');
+  });
+
+  Future<void> _receive(String kind, RoomSyncPayload payload,
+      Future<void> Function(RoomSyncPayload) apply) async {
+    try {
+      await _inbox.receive(kind, payload, apply);
+    } catch (error) {
+      SmartDialog.showToast('$kind同步失败，请重新发送');
+      Log.logPrint(error);
+    }
   }
 
   SyncProgress _stageProgress(String stage, RoomSyncPayload payload) {
@@ -293,7 +309,10 @@ class RemoteSyncRoomController extends BaseController {
     };
   }
 
-  void onReceiveFavorite(RoomSyncPayload payload) async {
+  Future<void> onReceiveFavorite(RoomSyncPayload payload) =>
+      _receive('关注', payload, _importFavorite);
+
+  Future<void> _importFavorite(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收关注", payload));
       final stopwatch = Stopwatch()..start();
@@ -324,7 +343,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveHistory(RoomSyncPayload payload) async {
+  Future<void> onReceiveHistory(RoomSyncPayload payload) =>
+      _receive('历史', payload, _importHistory);
+
+  Future<void> _importHistory(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收历史", payload));
       final stopwatch = Stopwatch()..start();
@@ -355,7 +377,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveShieldWord(RoomSyncPayload payload) async {
+  Future<void> onReceiveShieldWord(RoomSyncPayload payload) =>
+      _receive('屏蔽词', payload, _importShieldWord);
+
+  Future<void> _importShieldWord(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收屏蔽词", payload));
       final stopwatch = Stopwatch()..start();
@@ -385,7 +410,27 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveBiliAccount(RoomSyncPayload payload) async {
+  // 一个房间可连续发来多个平台凭据，依次确认以免弹窗互相遮挡。
+  Future<void> _accountQueue = Future.value();
+  int _accountGeneration = 0;
+
+  void Function(RoomSyncPayload) _queueAccount(
+      Future<void> Function(RoomSyncPayload) receive) {
+    final generation = _accountGeneration;
+    return (payload) {
+      _accountQueue = _accountQueue.then((_) async {
+        if (isClosed || generation != _accountGeneration) return;
+        await receive(payload);
+      }).catchError((Object error) {
+        Log.w('账号接收失败：${error.runtimeType}');
+      });
+    };
+  }
+
+  Future<void> onReceiveBiliAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存哔哩哔哩账号登录信息？', title: '接收账号')) {
+      return;
+    }
     try {
       var jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -399,12 +444,13 @@ class RemoteSyncRoomController extends BaseController {
       BiliBiliAccountService.instance.loadUserInfo();
       SmartDialog.showToast('已同步哔哩哔哩账号');
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
+      SmartDialog.showToast("账号同步失败，请重试");
+      Log.w('接收账号失败：${e.runtimeType}');
     }
   }
 
-  void onReceiveDouyinAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveDouyinAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存抖音账号登录信息？', title: '接收账号')) return;
     try {
       var jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -417,12 +463,13 @@ class RemoteSyncRoomController extends BaseController {
       DouyinAccountService.instance.setCookie(cookie);
       SmartDialog.showToast('已同步抖音账号');
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
+      SmartDialog.showToast("账号同步失败，请重试");
+      Log.w('接收账号失败：${e.runtimeType}');
     }
   }
 
-  void onReceiveKuaishouAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveKuaishouAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存快手账号登录信息？', title: '接收账号')) return;
     try {
       var jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -431,12 +478,13 @@ class RemoteSyncRoomController extends BaseController {
       KuaishouAccountService.instance.importBackupMap(jsonBody);
       SmartDialog.showToast('已同步快手账号');
     } catch (e) {
-      SmartDialog.showToast("同步失败:$e");
-      Log.logPrint(e);
+      SmartDialog.showToast("账号同步失败，请重试");
+      Log.w('接收账号失败：${e.runtimeType}');
     }
   }
 
-  void onReceiveDouyuAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveDouyuAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存斗鱼账号登录信息？', title: '接收账号')) return;
     try {
       final raw = json.decode(payload.content);
       final cookie = SyncAccountType.readCredentialCookie(
@@ -454,7 +502,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveXiaohongshuAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveXiaohongshuAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存小红书账号登录信息？', title: '接收账号')) {
+      return;
+    }
     try {
       final raw = json.decode(payload.content);
       final cookie = SyncAccountType.readCredentialCookie(
@@ -472,14 +523,18 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  Future<bool> showOverlayDialog() async {
-    var overlay = await Utils.showAlertDialog(
-      "是否覆盖远端数据？",
-      title: "数据覆盖",
-      confirm: "覆盖",
-      cancel: "不覆盖",
-    );
-    return overlay;
+  Future<void> onReceiveHuyaAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存虎牙账号登录信息？', title: '接收账号')) return;
+    try {
+      final cookie = SyncAccountType.readCredentialCookie(
+          json.decode(payload.content),
+          accountType: SyncAccountType.huya);
+      if (cookie == null) throw const FormatException('虎牙账号凭据无效');
+      HuyaAccountService.instance.setCookie(cookie);
+      SmartDialog.showToast('已同步虎牙账号');
+    } catch (_) {
+      SmartDialog.showToast('同步虎牙账号失败');
+    }
   }
 
   void syncFollow() async {
@@ -489,7 +544,8 @@ class RemoteSyncRoomController extends BaseController {
         return;
       }
 
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('关注和标签');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送关注"));
       var users = DBService.instance.getFollowList();
       var resp = await _sendJsonChunks(
@@ -518,7 +574,8 @@ class RemoteSyncRoomController extends BaseController {
         SmartDialog.showToast("无设备连接");
         return;
       }
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('观看记录');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送历史"));
       var histores = DBService.instance.getHistores();
       var resp = await _sendJsonChunks(
@@ -547,7 +604,8 @@ class RemoteSyncRoomController extends BaseController {
         SmartDialog.showToast("无设备连接");
         return;
       }
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('屏蔽词');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送屏蔽词"));
       var shieldList = AppSettingsController.instance.allShieldValues.toList();
       var resp = await _sendJsonChunks(
@@ -610,6 +668,13 @@ class RemoteSyncRoomController extends BaseController {
             cookie: DouyuAccountService.instance.cookie,
           ),
         ),
+      if (HuyaAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+            label: '虎牙',
+            action: 'SendHuyaAccount',
+            content: SyncAccountType.credentialsEnvelope(
+                accountType: SyncAccountType.huya,
+                cookie: HuyaAccountService.instance.cookie)),
       if (XiaohongshuAccountService.instance.hasCookie.value)
         _AccountSyncItem(
           label: "小红书",
@@ -622,6 +687,12 @@ class RemoteSyncRoomController extends BaseController {
     ];
     if (items.isEmpty) {
       SmartDialog.showToast("本机没有已配置的登录信息");
+      return;
+    }
+
+    if (!await Utils.showAlertDialog(
+        '将向房间内设备发送${items.map((item) => item.label).join('、')}的登录凭据，是否继续？',
+        title: '发送账号')) {
       return;
     }
 
@@ -709,6 +780,8 @@ class RemoteSyncRoomController extends BaseController {
 
   @override
   void onClose() {
+    _accountGeneration++;
+    _inbox.clear();
     _timer?.cancel();
     _roomDestroyedSubscription?.cancel();
     _roomUserUpdatedSubscription?.cancel();
@@ -719,6 +792,7 @@ class RemoteSyncRoomController extends BaseController {
     _onDouyinAccountSubscription?.cancel();
     _onKuaishouAccountSubscription?.cancel();
     _onDouyuAccountSubscription?.cancel();
+    _onHuyaAccountSubscription?.cancel();
     _onXiaohongshuAccountSubscription?.cancel();
     signalR.dispose();
     super.onClose();

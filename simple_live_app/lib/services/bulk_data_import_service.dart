@@ -153,6 +153,15 @@ class BulkDataImportService {
         if (user.id.isEmpty || user.roomId.isEmpty || user.siteId.isEmpty) {
           skipped++;
         } else {
+          final local =
+              overwrite ? null : DBService.instance.followBox.get(user.id);
+          if (local != null) {
+            user.tags = user.tags..merge(local.tags);
+            if (!item.containsKey('specialFollowOrder')) {
+              user.specialFollowOrder = local.specialFollowOrder;
+              user.pinOverride = local.pinOverride;
+            }
+          }
           users.add(user);
         }
       } catch (e) {
@@ -168,17 +177,14 @@ class BulkDataImportService {
         verb: "解析",
       );
     }
+    if (overwrite && skipped != 0) {
+      throw const FormatException('关注数据不完整，已取消覆盖');
+    }
     if (overwrite) {
       await DBService.instance.followBox.clear();
     }
     await _putFollows(users, policy, onProgress: onProgress);
-    if (syncTagsFromUserField) {
-      await syncTagsFromFollowUsers(
-        users,
-        policy,
-        onProgress: onProgress,
-      );
-    }
+    await DBService.instance.rebuildFollowTagMemberships();
     final result = BulkImportResult(
       total: rawUsers.length,
       imported: users.length,
@@ -187,43 +193,6 @@ class BulkDataImportService {
     );
     Log.i("批量导入关注完成：${result.logSummary}");
     return result;
-  }
-
-  static Future<int> syncTagsFromFollowUsers(
-      Iterable<FollowUser> users, BulkDataPolicy policy,
-      {SyncProgressCallback? onProgress}) async {
-    final tagMap = {
-      for (final tag in DBService.instance.getFollowTagList()) tag.tag: tag,
-    };
-    final total = users.length;
-    var processed = 0;
-    for (final follow in users) {
-      processed++;
-      final tagName = follow.tag.trim().isEmpty ? "全部" : follow.tag.trim();
-      if (tagName == "全部") {
-        await yieldIfNeeded(policy, processed);
-        continue;
-      }
-      var tag = tagMap[tagName];
-      if (tag == null) {
-        tag = await DBService.instance.addFollowTag(tagName);
-        tagMap[tagName] = tag;
-      }
-      if (!tag.userId.contains(follow.id)) {
-        tag.userId.add(follow.id);
-      }
-      await yieldIfNeeded(policy, processed);
-      _notifyProgress(
-        onProgress,
-        stage: "同步标签",
-        current: processed,
-        total: total,
-        verb: "整理",
-      );
-    }
-    final values = tagMap.values.where((tag) => tag.tag != "全部").toList();
-    await _putTags(values, policy, onProgress: onProgress);
-    return values.length;
   }
 
   static Future<BulkImportResult> importFollowTags(
@@ -280,7 +249,26 @@ class BulkDataImportService {
     if (overwrite) {
       await DBService.instance.tagBox.clear();
     }
-    await _putTags(tags, policy, onProgress: onProgress);
+    final db = DBService.instance;
+    // 同名标签在不同设备有不同 ID，保留接收端已有顺序。
+    final catalog = {for (final t in db.getFollowTagList()) t.tag: t};
+    final changed = <FollowUser>{};
+    for (final tag in tags) {
+      if (tag.tag == '全部') continue;
+      if (!catalog.containsKey(tag.tag)) {
+        final collision = db.tagBox.containsKey(tag.id);
+        catalog[tag.tag] = collision ? tag.copyWith(id: db.uuid.v4()) : tag;
+      }
+      // v1.13.5 只在独立的标签表内保存次要标签。
+      for (final id in tag.userId) {
+        final user = db.followBox.get(id);
+        if (user != null && user.includeLegacyTag(tag.tag)) changed.add(user);
+      }
+    }
+    if (changed.isNotEmpty) await db.addFollows(changed);
+    await _putTags(catalog.values, policy, onProgress: onProgress);
+    // 允许先单独导入标签表，再导入关注列表。
+    if (db.followBox.isNotEmpty) await db.rebuildFollowTagMemberships();
     final result = BulkImportResult(
       total: rawTags.length,
       imported: tags.length,

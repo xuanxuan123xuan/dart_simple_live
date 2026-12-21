@@ -199,7 +199,7 @@ class RemoteSyncRoomPage extends GetView<RemoteSyncRoomController> {
                     title: const Text("同步所有平台登录信息"),
                     subtitle: Text(
                       controller.canSendAccountCredentials
-                          ? "一键同步已配置的哔哩哔哩、抖音、快手、斗鱼和小红书 Cookie"
+                          ? "确认后发送已配置的哔哩哔哩、抖音、快手、斗鱼、虎牙和小红书登录信息"
                           : "请先连接其他设备",
                     ),
                     trailing: const Icon(Icons.chevron_right),

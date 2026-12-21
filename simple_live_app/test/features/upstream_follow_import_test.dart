@@ -258,4 +258,44 @@ void main() {
     expect(db.followBox.get('xiaohongshu_123')?.xiaohongshuHostId, hostId);
     expect(db.historyBox.get('xiaohongshu_123')?.xiaohongshuHostId, hostId);
   });
+
+  test('手动同步合并标签增删，重放旧数据不复活已删除标签，覆盖可还原', () async {
+    final base = <String, dynamic>{
+      'siteId': 'huya',
+      'roomId': '1',
+      'tag': '游戏'
+    };
+    final a = FollowUser.fromJson(base);
+    final b = FollowUser.fromJson(base);
+    a.tags = a.tags..edit(token: () => 'a', remove: ['游戏'], add: ['音乐']);
+    b.tags = b.tags..edit(token: () => 'b', add: ['体育']);
+    await db.addFollow(a);
+    await BulkDataImportService.importFollowUsers([b.toJson()]);
+    await BulkDataImportService.importFollowUsers([base]);
+    await BulkDataImportService.importFollowTags([
+      {
+        'id': 'old',
+        'tag': '游戏',
+        'userId': [a.id]
+      },
+      {
+        'id': 'extra',
+        'tag': '直播',
+        'userId': [a.id]
+      },
+    ]);
+    final boxName = db.followBox.name;
+    await db.followBox.close();
+    db.followBox = await Hive.openBox<FollowUser>(boxName);
+    final merged = db.followBox.get(a.id)!;
+    expect(merged.tagNames, unorderedEquals(['音乐', '体育', '直播']));
+    expect(db.getFollowTag('游戏')!.userId, isEmpty);
+    expect(db.getFollowTag('音乐')!.userId, [a.id]);
+    merged.tags = merged.tags..edit(token: () => 'new', add: ['游戏']);
+    await db.addFollow(merged);
+    await BulkDataImportService.importFollowUsers([a.toJson()]);
+    expect(db.followBox.get(a.id)!.tagNames, contains('游戏'));
+    await BulkDataImportService.importFollowUsers([base], overwrite: true);
+    expect(db.followBox.get(a.id)!.tagNames, ['游戏']);
+  });
 }

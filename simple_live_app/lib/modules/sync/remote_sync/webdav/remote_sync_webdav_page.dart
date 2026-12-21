@@ -48,13 +48,11 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                         ListTile(
                           title: const Text("上传完整备份"),
                           subtitle: Text(
-                            "上传所有可备份的数据\n上次上传：${controller.lastUploadTime.value}",
+                            "上传设置和个人数据，账号需另选\n上次上传：${controller.lastUploadTime.value}",
                           ),
                           leading: const Icon(Icons.cloud_upload_outlined),
                           trailing: const Icon(Icons.chevron_right),
-                          onTap: () {
-                            controller.doWebDAVUpload();
-                          },
+                          onTap: _showUploadOptions,
                         ),
                         AppStyle.divider,
                         ListTile(
@@ -74,6 +72,43 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
         ],
       ),
     );
+  }
+
+  Future<void> _showUploadOptions() async {
+    final sites = <String>{}.obs;
+    final proceed = await Utils.showBottomSheet<bool>(
+      title: '选择要备份的账号',
+      child: Builder(
+          builder: (context) => Obx(() => Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('默认仅备份设置、关注、历史和屏蔽数据。'),
+                  Flexible(
+                      child: ListView(shrinkWrap: true, children: [
+                    for (final item in WebDAVRestoreItem.values
+                        .where((e) => e.siteId != null))
+                      CheckboxListTile(
+                          title: Text(item.label),
+                          value: sites.contains(item.siteId),
+                          onChanged: (value) {
+                            if (value == true) {
+                              sites.add(item.siteId!);
+                            } else {
+                              sites.remove(item.siteId);
+                            }
+                          }),
+                  ])),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(sites.isEmpty
+                          ? '不含账号，继续上传'
+                          : '继续上传（含${sites.length}个账号平台）')),
+                ],
+              ))),
+    );
+    if (proceed == true && !controller.isClosed) {
+      await controller.doWebDAVUpload(accountSites: sites.toSet());
+    }
   }
 
   Future<void> _showRestoreOptions() async {
@@ -105,6 +140,14 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                       },
                     ),
                     AppStyle.divider,
+                    if (selection.contains(WebDAVRestoreItem.follows))
+                      SwitchListTile(
+                        title: const Text('覆盖本地关注和标签'),
+                        subtitle: const Text('默认合并标签增删，保留本地新增关注。开启后用备份替换。'),
+                        value: webDAVController.overwriteFollows.value,
+                        onChanged: (value) =>
+                            webDAVController.overwriteFollows.value = value,
+                      ),
                     for (final item in WebDAVRestoreItem.values)
                       CheckboxListTile(
                         title: Text(item.label),

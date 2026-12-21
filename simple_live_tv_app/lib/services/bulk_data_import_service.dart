@@ -146,6 +146,15 @@ class BulkDataImportService {
         if (user.id.isEmpty || user.roomId.isEmpty || user.siteId.isEmpty) {
           skipped++;
         } else {
+          final local =
+              overwrite ? null : DBService.instance.followBox.get(user.id);
+          if (local != null) {
+            user.tags = user.tags..merge(local.tags);
+            if (!item.containsKey('specialFollowOrder')) {
+              user.specialFollowOrder = local.specialFollowOrder;
+              user.pinOverride = local.pinOverride;
+            }
+          }
           users.add(user);
         }
       } catch (e) {
@@ -161,6 +170,9 @@ class BulkDataImportService {
         verb: "解析",
       );
     }
+    if (overwrite && skipped != 0) {
+      throw const FormatException('关注数据不完整，已取消覆盖');
+    }
     if (overwrite) {
       await DBService.instance.followBox.clear();
     }
@@ -173,6 +185,22 @@ class BulkDataImportService {
     );
     Log.i("批量导入关注完成：${result.logSummary}");
     return result;
+  }
+
+  static Future<void> importFollowTags(dynamic rawTags) async {
+    if (rawTags is! List) return;
+    final db = DBService.instance;
+    final changed = <FollowUser>{};
+    for (final tag in rawTags.whereType<Map>()) {
+      final ids = tag['userId'];
+      final name = tag['tag'];
+      if (ids is! List || name is! String) continue;
+      for (final id in ids.whereType<String>()) {
+        final user = db.followBox.get(id);
+        if (user != null && user.includeLegacyTag(name)) changed.add(user);
+      }
+    }
+    if (changed.isNotEmpty) await db.addFollows(changed);
   }
 
   static Future<BulkImportResult> importHistories(

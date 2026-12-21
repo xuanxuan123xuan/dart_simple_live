@@ -16,6 +16,7 @@ import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 import 'package:simple_live_tv_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_tv_app/services/douyu_account_service.dart';
+import 'package:simple_live_tv_app/services/huya_account_service.dart';
 import 'package:simple_live_tv_app/services/douyin_account_service.dart';
 import 'package:simple_live_tv_app/services/profile_backup_service.dart';
 import 'package:simple_live_tv_app/services/xiaohongshu_account_service.dart';
@@ -172,6 +173,7 @@ class SyncService extends GetxService {
         ..post('/sync/account/bilibili', _syncBiliAccountRequest)
         ..post('/sync/account/douyin', _syncDouyinAccountRequest)
         ..post('/sync/account/douyu', _syncDouyuAccountRequest)
+        ..post('/sync/account/huya', _syncHuyaAccountRequest)
         ..post('/sync/account/xiaohongshu', _syncXiaohongshuAccountRequest);
 
       server = await shelf_io.serve(
@@ -237,6 +239,7 @@ class SyncService extends GetxService {
         'douyin',
         'kuaishou',
         'douyu',
+        'huya',
         'xiaohongshu',
       ],
     });
@@ -304,14 +307,8 @@ class SyncService extends GetxService {
         throw const FormatException("标签列表格式不是数组");
       }
 
-      SyncProgressDialog.update(
-        SyncProgress(
-          stage: "接收标签",
-          current: chunk.itemEnd,
-          total: chunk.itemTotal,
-          message: "TV 端暂不使用关注标签",
-        ),
-      );
+      await BulkDataImportService.importFollowTags(jsonBody);
+      EventBus.instance.emit(Constant.kUpdateFollow, 0);
 
       if (chunk.isLastChunk) {
         SyncProgressDialog.dismiss();
@@ -431,11 +428,27 @@ class SyncService extends GetxService {
           int.parse(request.requestedUri.queryParameters['overlay'] ?? '0');
       final body = await request.readAsString();
 
+      final package = jsonDecode(body);
+      if (package is! Map) throw const FormatException('配置包格式无效');
+      final accounts = package['accounts'];
+      final legacy = package['settings'] ?? package['config'];
+      final containsAccounts = (accounts is Map &&
+              accounts['items'] is List &&
+              (accounts['items'] as List).isNotEmpty) ||
+          (legacy is Map &&
+              legacy.keys.any(
+                  (key) => key.toString().toLowerCase().contains('cookie')));
+      if (containsAccounts &&
+          !await Utils.showAlertDialog('配置包包含账号登录信息。是否接收并保存？取消将停止整个导入。',
+              title: '接收账号')) {
+        return toJsonResponse({'status': false, 'message': '已取消导入'});
+      }
       SyncProgressDialog.show(const SyncProgress(stage: "接收配置包"));
       Log.d('_syncProfileRequest: ${body.length} bytes');
 
       final summary = await ProfileBackupService.instance.importProfileJson(
         body,
+        options: ProfileImportOptions(accounts: containsAccounts),
         overwrite: overlay == 1,
         onProgress: SyncProgressDialog.update,
       );
@@ -460,7 +473,25 @@ class SyncService extends GetxService {
     }
   }
 
+  Future<shelf.Response> _syncHuyaAccountRequest(shelf.Request request) async {
+    if (!await Utils.showAlertDialog('是否接收并保存虎牙账号登录信息？', title: '接收账号')) {
+      return toJsonResponse({'status': false, 'message': '用户取消'});
+    }
+    try {
+      final data = json.decode(await request.readAsString());
+      final cookie = data is Map ? data['cookie']?.toString() ?? '' : '';
+      if (cookie.trim().isEmpty) throw const FormatException('无效凭据');
+      HuyaAccountService.instance.setCookie(cookie);
+      return toJsonResponse({'status': true, 'message': 'success'});
+    } catch (_) {
+      return toJsonResponse({'status': false, 'message': '账号数据无效'});
+    }
+  }
+
   Future<shelf.Response> _syncBiliAccountRequest(shelf.Request request) async {
+    if (!await Utils.showAlertDialog('是否接收并保存哔哩哔哩账号登录信息？', title: '接收账号')) {
+      return toJsonResponse({'status': false, 'message': '用户取消'});
+    }
     try {
       final body = await request.readAsString();
       Log.d('_syncBiliAccountRequest');
@@ -492,6 +523,9 @@ class SyncService extends GetxService {
   Future<shelf.Response> _syncDouyinAccountRequest(
     shelf.Request request,
   ) async {
+    if (!await Utils.showAlertDialog('是否接收并保存抖音账号登录信息？', title: '接收账号')) {
+      return toJsonResponse({'status': false, 'message': '用户取消'});
+    }
     try {
       final body = await request.readAsString();
       Log.d('_syncDouyinAccountRequest');
@@ -522,6 +556,9 @@ class SyncService extends GetxService {
   Future<shelf.Response> _syncDouyuAccountRequest(
     shelf.Request request,
   ) async {
+    if (!await Utils.showAlertDialog('是否接收并保存斗鱼账号登录信息？', title: '接收账号')) {
+      return toJsonResponse({'status': false, 'message': '用户取消'});
+    }
     try {
       final jsonBody = json.decode(await request.readAsString());
       if (jsonBody is! Map) {
@@ -547,6 +584,9 @@ class SyncService extends GetxService {
   Future<shelf.Response> _syncXiaohongshuAccountRequest(
     shelf.Request request,
   ) async {
+    if (!await Utils.showAlertDialog('是否接收并保存小红书账号登录信息？', title: '接收账号')) {
+      return toJsonResponse({'status': false, 'message': '用户取消'});
+    }
     try {
       final jsonBody = json.decode(await request.readAsString());
       if (jsonBody is! Map) {

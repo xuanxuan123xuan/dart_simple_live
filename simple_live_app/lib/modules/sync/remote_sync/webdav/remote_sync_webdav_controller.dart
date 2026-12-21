@@ -37,6 +37,7 @@ enum WebDAVRestoreItem {
   douyin('抖音账号', siteId: Constant.kDouyin),
   kuaishou('快手账号池', siteId: Constant.kKuaishou),
   douyu('斗鱼账号', siteId: Constant.kDouyu),
+  huya('虎牙账号', siteId: Constant.kHuya),
   xiaohongshu('小红书账号', siteId: Constant.kXiaohongshu);
 
   const WebDAVRestoreItem(this.label, {this.siteId});
@@ -60,7 +61,9 @@ class RemoteSyncWebDAVController extends BaseController {
 
   // ui
   var passwordVisible = true.obs;
-  final restoreItems = WebDAVRestoreItem.values.toSet().obs;
+  final overwriteFollows = false.obs;
+  final restoreItems =
+      WebDAVRestoreItem.values.where((item) => item.siteId == null).toSet().obs;
   bool _recovering = false;
 
   late DAVClient davClient;
@@ -178,10 +181,19 @@ class RemoteSyncWebDAVController extends BaseController {
   }
 
   // webDAV上传到云端
-  Future<void> doWebDAVUpload() async {
+  Future<void> doWebDAVUpload({Set<String> accountSites = const {}}) async {
+    final labels = WebDAVRestoreItem.values
+        .where((item) => accountSites.contains(item.siteId))
+        .map((item) => item.label)
+        .join('、');
+    final warning = labels.isEmpty ? '本次不包含账号。' : '将上传以下登录信息：$labels。';
+    if (!await Utils.showAlertDialog('上传会替换云端备份。请先恢复并合并其他设备的更新。$warning是否继续？',
+        title: '确认上传')) {
+      return;
+    }
     SyncProgressDialog.show(const SyncProgress(stage: "正在打包备份"));
     try {
-      final value = await _backupData();
+      final value = await _backupData(accountSites);
       if (value.isNotEmpty) {
         SyncProgressDialog.update(const SyncProgress(stage: "正在上传到云端"));
         var result = await davClient.backup(Uint8List.fromList(value));
@@ -208,11 +220,14 @@ class RemoteSyncWebDAVController extends BaseController {
   }
 
   // 备份所有数据
-  Future<List<int>> _backupData() async {
+  Future<List<int>> _backupData(Set<String> accountSites) async {
     final archive = Archive();
     List<int> zipBytes = [];
     try {
-      final profileMap = ProfileBackupService.instance.exportProfileMap();
+      final profileMap = ProfileBackupService.instance.exportProfileMap(
+        options: ProfileExportOptions(accounts: accountSites.isNotEmpty),
+        accountSiteIds: accountSites,
+      );
       final profileJson =
           const JsonEncoder.withIndent("  ").convert(profileMap);
       archive.addFile(
@@ -269,7 +284,8 @@ class RemoteSyncWebDAVController extends BaseController {
   }
 
   static ProfileImportOptions restoreProfileOptions(
-      Set<WebDAVRestoreItem> selection) {
+      Set<WebDAVRestoreItem> selection,
+      {bool overwriteFollows = false}) {
     final sites =
         selection.map((item) => item.siteId).whereType<String>().toSet();
     final shields = selection.contains(WebDAVRestoreItem.shields);
@@ -277,6 +293,7 @@ class RemoteSyncWebDAVController extends BaseController {
       settings: selection.contains(WebDAVRestoreItem.settings),
       accounts: sites.isNotEmpty,
       accountSiteIds: sites,
+      overwriteFollows: overwriteFollows,
       follows: selection.contains(WebDAVRestoreItem.follows),
       histories: selection.contains(WebDAVRestoreItem.histories),
       shields: shields,
@@ -337,7 +354,8 @@ class RemoteSyncWebDAVController extends BaseController {
           final summary = await ProfileBackupService.instance.importProfileJson(
             utf8.decode(profileFile.content),
             overwrite: true,
-            options: restoreProfileOptions(selection),
+            options: restoreProfileOptions(selection,
+                overwriteFollows: overwriteFollows.value),
             onProgress: SyncProgressDialog.update,
           );
           lastRecoverSummary.value = summary.message;
@@ -407,7 +425,7 @@ class RemoteSyncWebDAVController extends BaseController {
         final result =
             await ProfileBackupService.instance.importLegacyDataFileMap(
           {'followUsers': jsonData},
-          overwrite: true,
+          overwrite: overwriteFollows.value,
           options: const ProfileImportOptions(
             settings: false,
             accounts: false,
@@ -487,7 +505,7 @@ class RemoteSyncWebDAVController extends BaseController {
       try {
         final result = await BulkDataImportService.importFollowTags(
           jsonData,
-          overwrite: true,
+          overwrite: overwriteFollows.value,
           onProgress: onProgress,
         );
         EventBus.instance.emit(Constant.kUpdateFollow, 0);

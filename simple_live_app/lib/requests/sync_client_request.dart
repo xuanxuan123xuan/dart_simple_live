@@ -167,6 +167,14 @@ class SyncClientRequest {
     throw data["message"];
   }
 
+  Future<bool> syncHuyaAccount(SyncClinet client, String cookie) async {
+    final data = await HttpClient.instance.postJson(
+        'http://${client.address}:${client.port}/sync/account/huya',
+        data: {'cookie': cookie});
+    if (data['status'] == true) return true;
+    throw data['message'];
+  }
+
   Future<bool> syncXiaohongshuAccount(
     SyncClinet client,
     String cookie,

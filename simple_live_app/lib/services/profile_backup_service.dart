@@ -11,6 +11,7 @@ import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
@@ -47,6 +48,8 @@ class ProfileBackupService extends GetxService {
     LocalStorageService.kBilibiliCookie,
     LocalStorageService.kDouyinCookie,
     LocalStorageService.kDouyuCookie,
+    LocalStorageService.kHuyaCookie,
+    LocalStorageService.kHuyaCookieExpiresAt,
     LocalStorageService.kXiaohongshuCookie,
     LocalStorageService.kKuaishouCookie,
     LocalStorageService.kKuaishouKww,
@@ -689,12 +692,13 @@ class ProfileBackupService extends GetxService {
         await _importFollowUsers(
           _readPayloadList(payload, ["followUsers", "follows", "favorites"]),
           summary,
-          overwrite,
+          options.overwriteFollows ?? overwrite,
           onProgress,
           // 没带独立标签列表时，按关注项内的 tag 字段重建分组。
           syncTagsFromUserField: rawTags is! List || rawTags.isEmpty,
         );
-        await _importFollowTags(rawTags, summary, overwrite, onProgress);
+        await _importFollowTags(rawTags, summary,
+            options.overwriteFollows ?? overwrite, onProgress);
       }
       if (options.histories) {
         await _importHistories(
@@ -770,13 +774,13 @@ class ProfileBackupService extends GetxService {
       await _importFollowUsers(
         _readPayloadList(payload, ["followUsers", "follows", "favorites"]),
         summary,
-        overwrite,
+        options.overwriteFollows ?? overwrite,
         onProgress,
       );
       await _importFollowTags(
         _readPayloadList(payload, ["followUserTags", "tags"]),
         summary,
-        overwrite,
+        options.overwriteFollows ?? overwrite,
         onProgress,
       );
     }
@@ -850,6 +854,13 @@ class ProfileBackupService extends GetxService {
       {
         "siteId": Constant.kDouyu,
         "cookie": DouyuAccountService.instance.cookie,
+      },
+      {
+        "siteId": Constant.kHuya,
+        "cookie": LocalStorageService.instance
+            .getValue(LocalStorageService.kHuyaCookie, ""),
+        "cookieExpiresAt": LocalStorageService.instance
+            .getValue(LocalStorageService.kHuyaCookieExpiresAt, 0)
       },
       if (includeXiaohongshuAccount)
         {
@@ -1130,6 +1141,17 @@ class ProfileBackupService extends GetxService {
           importedCount++;
           importedSites.add(siteId);
           break;
+        case Constant.kHuya:
+          if (cookie.isEmpty) break;
+          final expiresAt =
+              int.tryParse('${item["cookieExpiresAt"] ?? 0}') ?? 0;
+          HuyaAccountService.instance.setCookie(cookie,
+              expiresAt: expiresAt > 0
+                  ? DateTime.fromMillisecondsSinceEpoch(expiresAt)
+                  : null);
+          importedCount++;
+          importedSites.add(siteId);
+          break;
         case Constant.kXiaohongshu:
           if (cookie.isEmpty) {
             break;
@@ -1400,7 +1422,8 @@ class ProfileBackupService extends GetxService {
       }
       if (firstMap["userId"] is List) {
         if (options.follows) {
-          await _importFollowTags(rawList, summary, overwrite, onProgress);
+          await _importFollowTags(rawList, summary,
+              options.overwriteFollows ?? overwrite, onProgress);
         }
         return;
       }
@@ -1409,7 +1432,7 @@ class ProfileBackupService extends GetxService {
           await _importFollowUsers(
             rawList,
             summary,
-            overwrite,
+            options.overwriteFollows ?? overwrite,
             onProgress,
             // 上游把标签放在每个关注项的 tag 字段里，没有独立标签列表，
             // 需要据此重建标签，否则分组信息全丢。
@@ -1520,6 +1543,7 @@ class ProfileImportOptions {
   final bool shields;
   final bool shieldPresets;
   final bool follows;
+  final bool? overwriteFollows;
   final bool histories;
 
   const ProfileImportOptions({
@@ -1529,6 +1553,7 @@ class ProfileImportOptions {
     this.shields = true,
     this.shieldPresets = true,
     this.follows = true,
+    this.overwriteFollows,
     this.histories = true,
   });
 

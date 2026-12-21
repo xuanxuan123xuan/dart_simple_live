@@ -115,8 +115,9 @@ class RoomSyncInbox {
         p.chunkIndex > p.chunkTotal ||
         p.itemStart < 0 ||
         p.itemStart > p.itemEnd ||
-        p.itemEnd > p.itemTotal)
+        p.itemEnd > p.itemTotal) {
       throw invalid;
+    }
     final batch = previous ?? _Batch(p);
     batch.bytes += utf8.encode(p.content).length;
     if (batch.bytes > 64 * 1024 * 1024 ||
@@ -129,14 +130,16 @@ class RoomSyncInbox {
         p.chunkTotal != batch.first.chunkTotal ||
         p.itemTotal != batch.first.itemTotal ||
         p.itemStart != batch.rows.length ||
-        p.chunkIndex > 1 && p.overlay)
+        p.chunkIndex > 1 && p.overlay) {
       throw invalid;
+    }
     // 旧客户端的单包没有位置字段。
     if (p.chunkTotal == 1 && p.itemTotal == 0 && p.batchId.isEmpty) return p;
     if (p.itemEnd - p.itemStart != rows.length ||
         p.isLastChunk != (p.itemEnd == p.itemTotal) ||
-        p.chunkTotal > 1 && rows.isEmpty)
+        p.chunkTotal > 1 && rows.isEmpty) {
       throw invalid;
+    }
     if (p.chunkTotal == 1) return p;
     batch.rows.addAll(rows);
     if (p.isLastChunk) {

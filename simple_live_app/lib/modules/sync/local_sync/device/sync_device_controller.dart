@@ -6,11 +6,13 @@ import 'package:simple_live_app/models/sync_client_info_model.dart';
 import 'package:simple_live_app/requests/sync_client_request.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/services/sync_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
+import 'package:simple_live_app/widgets/sync_mode_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class SyncDeviceController extends BaseController {
@@ -36,6 +38,7 @@ class SyncDeviceController extends BaseController {
     required bool overlay,
     required String label,
     required ProfileExportOptions options,
+    Set<String>? sites,
   }) async {
     TemporaryProfilePackage? package;
     try {
@@ -43,7 +46,7 @@ class SyncDeviceController extends BaseController {
       package =
           await ProfileBackupService.instance.createTemporaryProfilePackage(
         options: options,
-        accountSiteIds: _accountSiteIdsForTarget,
+        accountSiteIds: sites ?? _accountSiteIdsForTarget,
       );
       final itemCount = _selectedProfileItemCount(package);
       final summary = _profileSummaryMessage(package);
@@ -148,7 +151,8 @@ class SyncDeviceController extends BaseController {
     required ProfileExportOptions options,
   }) async {
     try {
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode(label);
+      if (overlay == null) return;
       SyncProgressDialog.show(SyncProgress(stage: "准备同步$label"));
       final receipt = await _syncTemporaryProfile(
         overlay: overlay,
@@ -168,12 +172,13 @@ class SyncDeviceController extends BaseController {
 
   void _sendCompleteProfilePackage() async {
     try {
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('完整配置包');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "同步配置包"));
       final receipt = await _syncTemporaryProfile(
         overlay: overlay,
         label: "完整",
-        options: const ProfileExportOptions(),
+        options: const ProfileExportOptions(accounts: false),
       );
       if (receipt != null) {
         SmartDialog.showToast("已同步配置包：$receipt");
@@ -184,16 +189,6 @@ class SyncDeviceController extends BaseController {
     } finally {
       SyncProgressDialog.dismiss();
     }
-  }
-
-  Future<bool> showOverlayDialog() async {
-    var overlay = await Utils.showAlertDialog(
-      "是否覆盖对方设备上的同类数据？选择“不覆盖”会合并同步。",
-      title: "数据覆盖",
-      confirm: "覆盖",
-      cancel: "不覆盖",
-    );
-    return overlay;
   }
 
   void syncFollowAndTag() {
@@ -246,6 +241,9 @@ class SyncDeviceController extends BaseController {
   }
 
   void syncBiliAccount() async {
+    if (!await Utils.showAlertDialog('是否向此设备发送哔哩哔哩账号登录信息？', title: '发送账号')) {
+      return;
+    }
     try {
       if (!BiliBiliAccountService.instance.logined.value) {
         SmartDialog.showToast("未登录哔哩哔哩");
@@ -265,6 +263,9 @@ class SyncDeviceController extends BaseController {
   }
 
   void syncDouyinAccount() async {
+    if (!await Utils.showAlertDialog('是否向此设备发送抖音账号登录信息？', title: '发送账号')) {
+      return;
+    }
     try {
       if (!DouyinAccountService.instance.hasCookie.value) {
         SmartDialog.showToast("未配置抖音 Cookie");
@@ -292,6 +293,9 @@ class SyncDeviceController extends BaseController {
   }
 
   void syncDouyuAccount() async {
+    if (!await Utils.showAlertDialog('是否向此设备发送斗鱼账号登录信息？', title: '发送账号')) {
+      return;
+    }
     if (!_targetSupportsNewAccount(SyncAccountType.douyu, "斗鱼")) {
       return;
     }
@@ -312,7 +316,58 @@ class SyncDeviceController extends BaseController {
     }
   }
 
+  Future<void> syncKuaishouAccount() async {
+    if (!_targetSupportsNewAccount(SyncAccountType.kuaishou, '快手')) return;
+    if (!await Utils.showAlertDialog('是否向此设备发送快手主账号和备用账号登录信息？',
+        title: '发送账号')) {
+      return;
+    }
+    try {
+      SyncProgressDialog.show(const SyncProgress(stage: '同步快手账号'));
+      final receipt = await _syncTemporaryProfile(
+        overlay: false,
+        label: '快手账号',
+        sites: {SyncAccountType.kuaishou},
+        options: const ProfileExportOptions(
+            settings: false,
+            shields: false,
+            shieldPresets: false,
+            follows: false,
+            histories: false),
+      );
+      if (receipt != null) SmartDialog.showToast('已同步快手账号');
+    } catch (e) {
+      SmartDialog.showToast('同步失败：${exceptionToString(e)}');
+    } finally {
+      SyncProgressDialog.dismiss();
+    }
+  }
+
+  void syncHuyaAccount() async {
+    if (!_targetSupportsNewAccount(SyncAccountType.huya, '虎牙')) return;
+    final account = HuyaAccountService.instance;
+    if (!account.hasCookie.value) {
+      SmartDialog.showToast('未配置虎牙 Cookie');
+      return;
+    }
+    if (!await Utils.showAlertDialog('是否向此设备发送虎牙账号登录信息？', title: '发送账号')) {
+      return;
+    }
+    try {
+      SyncProgressDialog.show(const SyncProgress(stage: '同步虎牙账号'));
+      await request.syncHuyaAccount(client, account.cookie);
+      SmartDialog.showToast('已同步虎牙账号');
+    } catch (e) {
+      SmartDialog.showToast('同步失败：${exceptionToString(e)}');
+    } finally {
+      SyncProgressDialog.dismiss();
+    }
+  }
+
   void syncXiaohongshuAccount() async {
+    if (!await Utils.showAlertDialog('是否向此设备发送小红书账号登录信息？', title: '发送账号')) {
+      return;
+    }
     if (!_targetSupportsNewAccount(SyncAccountType.xiaohongshu, "小红书")) {
       return;
     }

@@ -14,6 +14,12 @@ void main() {
     const selection = {WebDAVRestoreItem.follows};
     final options = RemoteSyncWebDAVController.restoreProfileOptions(selection);
     expect(options.follows, isTrue);
+    expect(options.overwriteFollows, isFalse);
+    expect(
+        RemoteSyncWebDAVController.restoreProfileOptions(selection,
+                overwriteFollows: true)
+            .overwriteFollows,
+        isTrue);
     expect(options.settings, isFalse);
     expect(options.histories, isFalse);
     expect(options.shields, isFalse);
@@ -48,12 +54,17 @@ void main() {
       const GetMaterialApp(home: RemoteSyncWebDAVPage()),
     );
     expect(find.text('上传完整备份'), findsOneWidget);
-    expect(find.textContaining('上传所有可备份的数据'), findsOneWidget);
+    expect(find.textContaining('上传设置和个人数据，账号需另选'), findsOneWidget);
 
     await tester.tap(find.text('恢复到本地'));
     await tester.pumpAndSettle();
     expect(find.text('选择恢复范围'), findsOneWidget);
 
+    expect(
+        controller.restoreItems.where((item) => item.siteId != null), isEmpty);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(controller.restoreItems.length, WebDAVRestoreItem.values.length);
     await tester.tap(find.text('全选'));
     await tester.pumpAndSettle();
     expect(controller.restoreItems, isEmpty);

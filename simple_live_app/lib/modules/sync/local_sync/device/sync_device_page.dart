@@ -33,7 +33,7 @@ class SyncDevicePage extends GetView<SyncDeviceController> {
                 ListTile(
                   leading: const Icon(Remix.file_transfer_line),
                   title: const Text("同步完整配置包"),
-                  subtitle: const Text("设置、关注、历史和屏蔽数据一起同步"),
+                  subtitle: const Text("同步设置、关注、历史和屏蔽数据。账号请单独选择发送。"),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () {
                     controller.syncProfile();
@@ -98,6 +98,24 @@ class SyncDevicePage extends GetView<SyncDeviceController> {
                   trailing: const Icon(Icons.chevron_right),
                   onTap: controller.info.supportsAccountType('douyu')
                       ? controller.syncDouyuAccount
+                      : null,
+                ),
+                AppStyle.divider,
+                ListTile(
+                  enabled: controller.info.supportsAccountType('kuaishou'),
+                  leading: const Icon(Icons.person),
+                  title: const Text('同步快手账号池'),
+                  onTap: controller.info.supportsAccountType('kuaishou')
+                      ? controller.syncKuaishouAccount
+                      : null,
+                ),
+                AppStyle.divider,
+                ListTile(
+                  enabled: controller.info.supportsAccountType('huya'),
+                  leading: const Icon(Icons.live_tv),
+                  title: const Text('同步虎牙账号'),
+                  onTap: controller.info.supportsAccountType('huya')
+                      ? controller.syncHuyaAccount
                       : null,
                 ),
                 AppStyle.divider,

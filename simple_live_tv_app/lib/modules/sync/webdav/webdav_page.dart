@@ -70,7 +70,8 @@ class WebDavPage extends GetView<WebDavController> {
                           HighlightListTile(
                             focusNode: AppFocusNode(),
                             title: "上传完整备份",
-                            subtitle: "上次上传：${controller.lastUploadTime.value}",
+                            subtitle:
+                                "下方勾选的账号将一同上传。上次上传：${controller.lastUploadTime.value}",
                             leading: const Icon(Icons.cloud_upload_outlined),
                             onTap: controller.doWebDAVUpload,
                           ),
@@ -85,7 +86,7 @@ class WebDavPage extends GetView<WebDavController> {
                           ),
                           AppStyle.vGap32,
                           Text(
-                            "恢复项目",
+                            "恢复项目和账号备份范围",
                             style: AppStyle.titleStyleWhite
                                 .copyWith(fontSize: 28.w),
                           ),
@@ -95,6 +96,12 @@ class WebDavPage extends GetView<WebDavController> {
                             icon: Icons.favorite_border,
                             value: controller.isSyncFollows,
                             onTap: controller.changeIsSyncFollows,
+                          ),
+                          _SwitchTile(
+                            title: "覆盖关注和标签（默认合并）",
+                            icon: Icons.sync,
+                            value: controller.overwriteFollows,
+                            onTap: () => controller.overwriteFollows.toggle(),
                           ),
                           _SwitchTile(
                             title: "观看历史",
@@ -131,6 +138,12 @@ class WebDavPage extends GetView<WebDavController> {
                             icon: Icons.sports_esports_outlined,
                             value: controller.isSyncDouyuAccount,
                             onTap: controller.changeIsSyncDouyuAccount,
+                          ),
+                          _SwitchTile(
+                            title: "虎牙账号",
+                            icon: Icons.live_tv,
+                            value: controller.isSyncHuyaAccount,
+                            onTap: () => controller.isSyncHuyaAccount.toggle(),
                           ),
                           _SwitchTile(
                             title: "小红书账号",

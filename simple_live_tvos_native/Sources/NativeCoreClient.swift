@@ -11,10 +11,10 @@ final class NativeCoreClient: ObservableObject {
 
     let providers = [
         ProviderDescriptor(id: "bilibili", title: "哔哩哔哩", supportLabel: "扫码登录"),
-        ProviderDescriptor(id: "huya", title: "虎牙", supportLabel: "游客观看"),
+        ProviderDescriptor(id: "huya", title: "虎牙", supportLabel: "扫码或 Cookie 登录"),
         ProviderDescriptor(id: "douyu", title: "斗鱼", supportLabel: "扫码登录"),
         ProviderDescriptor(id: "douyin", title: "抖音", supportLabel: "Cookie 登录"),
-        ProviderDescriptor(id: "kuaishou", title: "快手", supportLabel: "Cookie 登录"),
+        ProviderDescriptor(id: "kuaishou", title: "快手", supportLabel: "主备账号扫码或 Cookie 登录"),
         ProviderDescriptor(id: "xiaohongshu", title: "小红书", supportLabel: "局域网列表 · 链接进房"),
     ]
 

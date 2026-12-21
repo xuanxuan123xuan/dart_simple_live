@@ -8,9 +8,11 @@ import 'package:simple_live_tv_app/app/constant.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/event_bus.dart';
 import 'package:simple_live_tv_app/app/log.dart';
+import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 import 'package:simple_live_tv_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_tv_app/services/douyu_account_service.dart';
+import 'package:simple_live_tv_app/services/huya_account_service.dart';
 import 'package:simple_live_tv_app/services/douyin_account_service.dart';
 import 'package:simple_live_tv_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_tv_app/services/signalr_service.dart';
@@ -29,6 +31,7 @@ class SyncController extends BaseController {
   StreamSubscription? _onDouyinAccountSubscription;
   StreamSubscription? _onKuaishouAccountSubscription;
   StreamSubscription? _onDouyuAccountSubscription;
+  StreamSubscription? _onHuyaAccountSubscription;
   StreamSubscription? _onXiaohongshuAccountSubscription;
   final currentRoomId = "--".obs;
   final RxList<RoomUser> roomUsers = <RoomUser>[].obs;
@@ -128,6 +131,7 @@ class SyncController extends BaseController {
     roomUsers.clear();
     connectionError.value = "$label：${_formatSyncError(error)}";
     state.value = SignalRConnectionState.disconnected;
+    _inbox.clear();
     await signalR.disconnect();
   }
 
@@ -179,18 +183,22 @@ class SyncController extends BaseController {
     _onShieldWordSubscription =
         signalR.onShieldWordStream.listen(onReceiveShieldWord);
     _onBiliAccountSubscription =
-        signalR.onBiliAccountStream.listen(onReceiveBiliAccount);
-    _onDouyinAccountSubscription =
-        signalR.onDouyinAccountStream.listen(onReceiveDouyinAccount);
-    _onKuaishouAccountSubscription =
-        signalR.onKuaishouAccountStream.listen(onReceiveKuaishouAccount);
-    _onDouyuAccountSubscription =
-        signalR.onDouyuAccountStream.listen(onReceiveDouyuAccount);
-    _onXiaohongshuAccountSubscription =
-        signalR.onXiaohongshuAccountStream.listen(onReceiveXiaohongshuAccount);
+        signalR.onBiliAccountStream.listen(_queueAccount(onReceiveBiliAccount));
+    _onDouyinAccountSubscription = signalR.onDouyinAccountStream
+        .listen(_queueAccount(onReceiveDouyinAccount));
+    _onKuaishouAccountSubscription = signalR.onKuaishouAccountStream
+        .listen(_queueAccount(onReceiveKuaishouAccount));
+    _onDouyuAccountSubscription = signalR.onDouyuAccountStream
+        .listen(_queueAccount(onReceiveDouyuAccount));
+    _onHuyaAccountSubscription =
+        signalR.onHuyaAccountStream.listen(_queueAccount(onReceiveHuyaAccount));
+    _onXiaohongshuAccountSubscription = signalR.onXiaohongshuAccountStream
+        .listen(_queueAccount(onReceiveXiaohongshuAccount));
   }
 
   Future<void> _cancelSubscriptions() async {
+    _accountGeneration++;
+    _inbox.clear();
     await _stateSubscription?.cancel();
     await _roomDestroyedSubscription?.cancel();
     await _roomUserUpdatedSubscription?.cancel();
@@ -201,6 +209,7 @@ class SyncController extends BaseController {
     await _onDouyinAccountSubscription?.cancel();
     await _onKuaishouAccountSubscription?.cancel();
     await _onDouyuAccountSubscription?.cancel();
+    await _onHuyaAccountSubscription?.cancel();
     await _onXiaohongshuAccountSubscription?.cancel();
     _stateSubscription = null;
     _roomDestroyedSubscription = null;
@@ -212,7 +221,22 @@ class SyncController extends BaseController {
     _onDouyinAccountSubscription = null;
     _onKuaishouAccountSubscription = null;
     _onDouyuAccountSubscription = null;
+    _onHuyaAccountSubscription = null;
     _onXiaohongshuAccountSubscription = null;
+  }
+
+  final _inbox = RoomSyncInbox(onTimeout: (kind) {
+    SmartDialog.showToast('$kind同步超时，未导入不完整的数据');
+  });
+
+  Future<void> _receive(String kind, RoomSyncPayload payload,
+      Future<void> Function(RoomSyncPayload) apply) async {
+    try {
+      await _inbox.receive(kind, payload, apply);
+    } catch (error) {
+      SmartDialog.showToast('$kind同步失败，请重新发送');
+      Log.logPrint(error);
+    }
   }
 
   SyncProgress _stageProgress(String stage, RoomSyncPayload payload) {
@@ -250,7 +274,10 @@ class SyncController extends BaseController {
     };
   }
 
-  void onReceiveFavorite(RoomSyncPayload payload) async {
+  Future<void> onReceiveFavorite(RoomSyncPayload payload) =>
+      _receive('关注', payload, _importFavorite);
+
+  Future<void> _importFavorite(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收关注", payload));
       final stopwatch = Stopwatch()..start();
@@ -281,7 +308,10 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveHistory(RoomSyncPayload payload) async {
+  Future<void> onReceiveHistory(RoomSyncPayload payload) =>
+      _receive('历史', payload, _importHistory);
+
+  Future<void> _importHistory(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收历史", payload));
       final stopwatch = Stopwatch()..start();
@@ -312,7 +342,10 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveShieldWord(RoomSyncPayload payload) async {
+  Future<void> onReceiveShieldWord(RoomSyncPayload payload) =>
+      _receive('屏蔽词', payload, _importShieldWord);
+
+  Future<void> _importShieldWord(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收屏蔽词", payload));
       final stopwatch = Stopwatch()..start();
@@ -342,7 +375,27 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveBiliAccount(RoomSyncPayload payload) async {
+  // 一个房间可连续发来多个平台凭据，依次确认以免弹窗互相遮挡。
+  Future<void> _accountQueue = Future.value();
+  int _accountGeneration = 0;
+
+  void Function(RoomSyncPayload) _queueAccount(
+      Future<void> Function(RoomSyncPayload) receive) {
+    final generation = _accountGeneration;
+    return (payload) {
+      _accountQueue = _accountQueue.then((_) async {
+        if (isClosed || generation != _accountGeneration) return;
+        await receive(payload);
+      }).catchError((Object error) {
+        Log.w('账号接收失败：${error.runtimeType}');
+      });
+    };
+  }
+
+  Future<void> onReceiveBiliAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存哔哩哔哩账号登录信息？', title: '接收账号')) {
+      return;
+    }
     try {
       final jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -361,7 +414,8 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveDouyinAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveDouyinAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存抖音账号登录信息？', title: '接收账号')) return;
     try {
       final jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -379,7 +433,8 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveKuaishouAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveKuaishouAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存快手账号登录信息？', title: '接收账号')) return;
     try {
       final jsonBody = json.decode(payload.content);
       if (jsonBody is! Map) {
@@ -393,7 +448,8 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveDouyuAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveDouyuAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存斗鱼账号登录信息？', title: '接收账号')) return;
     try {
       final raw = json.decode(payload.content);
       final cookie = SyncAccountType.readCredentialCookie(
@@ -411,7 +467,10 @@ class SyncController extends BaseController {
     }
   }
 
-  void onReceiveXiaohongshuAccount(RoomSyncPayload payload) async {
+  Future<void> onReceiveXiaohongshuAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存小红书账号登录信息？', title: '接收账号')) {
+      return;
+    }
     try {
       final raw = json.decode(payload.content);
       final cookie = SyncAccountType.readCredentialCookie(
@@ -429,8 +488,23 @@ class SyncController extends BaseController {
     }
   }
 
+  Future<void> onReceiveHuyaAccount(RoomSyncPayload payload) async {
+    if (!await Utils.showAlertDialog('是否接收并保存虎牙账号登录信息？', title: '接收账号')) return;
+    try {
+      final cookie = SyncAccountType.readCredentialCookie(
+          json.decode(payload.content),
+          accountType: SyncAccountType.huya);
+      if (cookie == null) throw const FormatException('虎牙账号凭据无效');
+      HuyaAccountService.instance.setCookie(cookie);
+      SmartDialog.showToast('已同步虎牙账号');
+    } catch (_) {
+      SmartDialog.showToast('同步虎牙账号失败');
+    }
+  }
+
   @override
   void onClose() {
+    _inbox.clear();
     _timer?.cancel();
     unawaited(_cancelSubscriptions());
     signalR.dispose();

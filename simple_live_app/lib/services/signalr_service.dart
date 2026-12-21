@@ -81,8 +81,10 @@ class SignalRService {
   Stream<RoomSyncPayload> get onDouyuAccountStream =>
       _onDouyuAccountStreamController.stream;
 
-  final _onHuyaAccountStreamController = StreamController<RoomSyncPayload>.broadcast();
-  Stream<RoomSyncPayload> get onHuyaAccountStream => _onHuyaAccountStreamController.stream;
+  final _onHuyaAccountStreamController =
+      StreamController<RoomSyncPayload>.broadcast();
+  Stream<RoomSyncPayload> get onHuyaAccountStream =>
+      _onHuyaAccountStreamController.stream;
 
   final _onXiaohongshuAccountStreamController =
       StreamController<RoomSyncPayload>.broadcast();
@@ -314,6 +316,7 @@ class SignalRService {
         if (action == "SendDouyinAccount") "accountType": "douyin",
         if (action == "SendKuaishouAccount") "accountType": "kuaishou",
         if (action == "SendDouyuAccount") "accountType": "douyu",
+        if (action == "SendHuyaAccount") "accountType": "huya",
         if (action == "SendXiaohongshuAccount") "accountType": "xiaohongshu",
         ...extraPayload,
       },
@@ -467,7 +470,8 @@ class SignalRService {
       return;
     }
     final from = message['from'];
-    final sender = message['senderId'] ?? message['connectionId'] ??
+    final sender = message['senderId'] ??
+        message['connectionId'] ??
         (from is Map ? from['connectionId'] : from);
     controller.add(RoomSyncPayload.fromMap({
       ...Map<String, dynamic>.from(payload),

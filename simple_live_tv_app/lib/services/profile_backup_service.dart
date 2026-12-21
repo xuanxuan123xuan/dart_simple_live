@@ -11,6 +11,7 @@ import 'package:simple_live_tv_app/services/bilibili_account_service.dart';
 import 'package:simple_live_tv_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_tv_app/services/db_service.dart';
 import 'package:simple_live_tv_app/services/douyu_account_service.dart';
+import 'package:simple_live_tv_app/services/huya_account_service.dart';
 import 'package:simple_live_tv_app/services/douyin_account_service.dart';
 import 'package:simple_live_tv_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_tv_app/services/local_storage_service.dart';
@@ -51,6 +52,8 @@ class ProfileBackupService extends GetxService {
     LocalStorageService.kBilibiliCookie,
     LocalStorageService.kDouyinCookie,
     "DouyuCookie",
+    LocalStorageService.kHuyaCookie,
+    LocalStorageService.kHuyaCookieExpiresAt,
     "XiaohongshuCookie",
     LocalStorageService.kKuaishouCookie,
     LocalStorageService.kKuaishouKww,
@@ -182,9 +185,11 @@ class ProfileBackupService extends GetxService {
           "favorites",
         ]),
         summary,
-        overwrite,
+        options.overwriteFollows ?? overwrite,
         onProgress,
       );
+      await BulkDataImportService.importFollowTags(
+          payload['followUserTags'] ?? payload['tags']);
     }
     if (options.histories) {
       await _importHistories(
@@ -263,9 +268,11 @@ class ProfileBackupService extends GetxService {
             "favorites",
           ]),
           summary,
-          overwrite,
+          options.overwriteFollows ?? overwrite,
           onProgress,
         );
+        await BulkDataImportService.importFollowTags(
+            payload['followUserTags'] ?? payload['tags']);
       }
       if (options.histories) {
         await _importHistories(
@@ -348,6 +355,13 @@ class ProfileBackupService extends GetxService {
         {
           "siteId": Constant.kDouyu,
           "cookie": DouyuAccountService.instance.cookie,
+        },
+        {
+          "siteId": Constant.kHuya,
+          "cookie": LocalStorageService.instance
+              .getValue(LocalStorageService.kHuyaCookie, ""),
+          "cookieExpiresAt": LocalStorageService.instance
+              .getValue(LocalStorageService.kHuyaCookieExpiresAt, 0)
         },
         {
           "siteId": "xiaohongshu",
@@ -527,6 +541,17 @@ class ProfileBackupService extends GetxService {
           if (!await DouyuAccountService.instance.setCookie(cookie)) {
             throw const FormatException("斗鱼 Cookie 格式无效");
           }
+          imported++;
+          importedSites.add(siteId);
+          break;
+        case Constant.kHuya:
+          if (cookie.isEmpty) break;
+          final expiresAt =
+              int.tryParse('${item["cookieExpiresAt"] ?? 0}') ?? 0;
+          HuyaAccountService.instance.setCookie(cookie,
+              expiresAt: expiresAt > 0
+                  ? DateTime.fromMillisecondsSinceEpoch(expiresAt)
+                  : null);
           imported++;
           importedSites.add(siteId);
           break;
@@ -779,7 +804,8 @@ class ProfileBackupService extends GetxService {
       }
       if (firstMap.containsKey("roomId") || firstMap.containsKey("siteId")) {
         if (options.follows) {
-          await _importFollowUsers(rawList, summary, overwrite, onProgress);
+          await _importFollowUsers(rawList, summary,
+              options.overwriteFollows ?? overwrite, onProgress);
         }
         return;
       }
@@ -826,6 +852,7 @@ class ProfileImportOptions {
   final bool accounts;
   final bool shields;
   final bool follows;
+  final bool? overwriteFollows;
   final bool histories;
   final Set<String>? accountSiteIds;
 
@@ -834,6 +861,7 @@ class ProfileImportOptions {
     this.accounts = true,
     this.shields = true,
     this.follows = true,
+    this.overwriteFollows,
     this.histories = true,
     this.accountSiteIds,
   });

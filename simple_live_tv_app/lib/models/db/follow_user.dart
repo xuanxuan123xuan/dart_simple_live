@@ -83,6 +83,16 @@ class FollowUser with FollowPin {
 
   List<String> get tagNames => tags.names;
 
+  bool includeLegacyTag(String name) {
+    name = name.trim();
+    final state = tags;
+    if (state.names.contains(name)) return false;
+    state.merge(FollowTagState.fromRow({'tag': name}));
+    if (!state.names.contains(name)) return false;
+    tags = state;
+    return true;
+  }
+
   /// 直播状态
   /// 0=未知(加载中) 1=未开播 2=直播中
   Rx<int> liveStatus = 0.obs;
