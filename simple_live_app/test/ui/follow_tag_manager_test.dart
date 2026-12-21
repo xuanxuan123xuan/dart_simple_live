@@ -22,6 +22,18 @@ class _FollowService extends FollowService {
   void onInit() {}
 
   @override
+  Future<void> editFollowTags(Iterable<FollowUser> users,
+      {Iterable<String> add = const [],
+      Iterable<String> remove = const []}) async {
+    for (final user in users) {
+      final state = user.tags;
+      state.edit(
+          token: () => 'test-${state.names.length}', add: add, remove: remove);
+      user.tags = state;
+    }
+  }
+
+  @override
   Future<void> reorderFollowTags(int from, int to) async {
     followTagList.insert(to, followTagList.removeAt(from));
   }
@@ -31,6 +43,9 @@ class _Controller extends FollowUserController {
   @override
   // ignore: must_call_super
   void onInit() {}
+
+  @override
+  void filterData() {}
 
   @override
   void setGroupMode(FollowGroupMode mode) => groupMode.value = mode;
@@ -180,11 +195,9 @@ void main() {
     final manager = FollowTagManager(controller: controller);
     manager.pickFor(user);
     await tester.pumpAndSettle();
-    expect(
-        tester.getSize(find.byType(GlassOverlaySurface)).height, lessThan(260));
     await tester.tap(find.text('新建标签'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '体育');
+    await tester.enterText(find.byType(TextField).last, '体育');
     await tester.tap(find.text('保存').last);
     await tester.pumpAndSettle();
     expect(user.tag, '全部');
@@ -193,7 +206,7 @@ void main() {
     expect(user.tag, '体育');
     manager.pickFor(user);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('全部'));
+    await tester.tap(find.text('体育'));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

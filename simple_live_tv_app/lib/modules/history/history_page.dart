@@ -53,7 +53,80 @@ class HistoryPage extends GetView<HistoryController> {
               AppStyle.hGap48,
             ],
           ),
-          AppStyle.vGap48,
+          AppStyle.vGap24,
+          Obx(() => Wrap(spacing: 12, children: [
+                HighlightButton(
+                    focusNode: AppFocusNode(),
+                    text: '搜索',
+                    iconData: Icons.search,
+                    onTap: () async {
+                      final field =
+                          TextEditingController(text: controller.search.value);
+                      final result = await showDialog<String>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                                title: const Text('搜索主播、房间号或平台'),
+                                content: TextField(
+                                    controller: field,
+                                    autofocus: true,
+                                    onSubmitted: (value) =>
+                                        Navigator.pop(context, value)),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () => Navigator.pop(context),
+                                      child: const Text('取消')),
+                                  TextButton(
+                                      onPressed: () =>
+                                          Navigator.pop(context, field.text),
+                                      child: const Text('搜索'))
+                                ],
+                              ));
+                      if (result != null) {
+                        controller.search.value = result;
+                        controller.applyFilters();
+                      }
+                    }),
+                HighlightButton(
+                    focusNode: AppFocusNode(),
+                    text: '排序：${switch (controller.sort.value) {
+                      HistorySort.time => '时间',
+                      HistorySort.name => '名称',
+                      HistorySort.platform => '平台'
+                    }}',
+                    iconData: Icons.sort,
+                    onTap: () {
+                      controller.sort.value = HistorySort.values[
+                          (controller.sort.value.index + 1) %
+                              HistorySort.values.length];
+                      controller.applyFilters();
+                    }),
+                HighlightButton(
+                    focusNode: AppFocusNode(),
+                    text: controller.selecting.value ? '退出多选' : '多选',
+                    iconData: Icons.checklist,
+                    onTap: () {
+                      controller.selecting.toggle();
+                      controller.selected.clear();
+                    }),
+                if (controller.selecting.value) ...[
+                  HighlightButton(
+                      focusNode: AppFocusNode(),
+                      text: '全选',
+                      iconData: Icons.select_all,
+                      onTap: controller.selectAll),
+                  HighlightButton(
+                      focusNode: AppFocusNode(),
+                      text: '反选',
+                      iconData: Icons.flip,
+                      onTap: controller.invert),
+                  HighlightButton(
+                      focusNode: AppFocusNode(),
+                      text: '删除 ${controller.selected.length}',
+                      iconData: Icons.delete,
+                      onTap: controller.deleteSelected),
+                ],
+              ])),
+          AppStyle.vGap24,
           Expanded(
             child: Obx(
               () => MasonryGridView.count(
@@ -63,7 +136,7 @@ class HistoryPage extends GetView<HistoryController> {
                 crossAxisSpacing: 48.w,
                 mainAxisSpacing: 40.w,
                 shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
+                physics: const AlwaysScrollableScrollPhysics(),
                 itemBuilder: (_, i) {
                   var item = controller.list[i];
                   final channels = controller.list
@@ -79,6 +152,10 @@ class HistoryPage extends GetView<HistoryController> {
                     liveStatus: 0,
                     roomId: item.roomId,
                     channels: channels,
+                    playing: controller.selected.contains(item.id),
+                    onTap: controller.selecting.value
+                        ? () => controller.toggle(item.id)
+                        : null,
                   );
                 },
               ),

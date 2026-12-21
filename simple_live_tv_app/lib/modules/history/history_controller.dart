@@ -1,9 +1,59 @@
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
+import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:get/get.dart';
 import 'package:simple_live_tv_app/models/db/history.dart';
 import 'package:simple_live_tv_app/services/db_service.dart';
 
+enum HistorySort { time, name, platform }
+
 class HistoryController extends BasePageController<History> {
+  final search = ''.obs;
+  final sort = HistorySort.time.obs;
+  final selecting = false.obs;
+  final selected = <String>{}.obs;
+  void applyFilters() {
+    final keyword = search.value.trim().toLowerCase();
+    final items = DBService.instance
+        .getHistores()
+        .where((item) => [
+              item.userName,
+              item.roomId,
+              item.siteId,
+              Sites.allSites[item.siteId]?.name ?? ''
+            ].any((s) => s.toLowerCase().contains(keyword)))
+        .toList();
+    items.sort((a, b) => switch (sort.value) {
+          HistorySort.time => b.updateTime.compareTo(a.updateTime),
+          HistorySort.name => a.userName.compareTo(b.userName),
+          HistorySort.platform => (Sites.allSites[a.siteId]?.name ?? a.siteId)
+              .compareTo(Sites.allSites[b.siteId]?.name ?? b.siteId),
+        });
+    list.assignAll(items);
+    pageEmpty.value = items.isEmpty;
+  }
+
+  void toggle(String id) {
+    if (!selected.remove(id)) selected.add(id);
+  }
+
+  void selectAll() => selected.addAll(list.map((item) => item.id));
+  void invert() {
+    for (final item in list) {
+      toggle(item.id);
+    }
+  }
+
+  Future<void> deleteSelected() async {
+    if (selected.isEmpty ||
+        !await Utils.showAlertDialog('确定删除选中的 ${selected.length} 条记录吗?',
+            title: '删除记录')) return;
+    await DBService.instance.historyBox.deleteAll(selected.toList());
+    selected.clear();
+    selecting.value = false;
+    applyFilters();
+  }
+
   @override
   void onInit() {
     refreshData();
@@ -15,7 +65,8 @@ class HistoryController extends BasePageController<History> {
     if (page > 1) {
       return Future.value([]);
     }
-    return Future.value(DBService.instance.getHistores());
+    applyFilters();
+    return Future.value(list.toList());
   }
 
   void clean() async {
@@ -24,7 +75,7 @@ class HistoryController extends BasePageController<History> {
       return;
     }
     await DBService.instance.historyBox.clear();
-    refreshData();
+    applyFilters();
   }
 
   void removeItem(History item) async {
@@ -33,6 +84,6 @@ class HistoryController extends BasePageController<History> {
       return;
     }
     await DBService.instance.historyBox.delete(item.id);
-    refreshData();
+    applyFilters();
   }
 }
