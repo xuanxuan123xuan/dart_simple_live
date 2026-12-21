@@ -32,6 +32,8 @@ struct FavoriteEntry: Codable, Equatable, Identifiable {
     var isPriority = false
     var tagState: FavoriteTagState? = nil
     var addedAt: Date? = nil
+    var pinOrder: Int? = nil
+    var pinOverride: Bool? = nil
     var tags: [String] { tagState?.active ?? [] }
     var id: String { room.key }
     var displayName: String { room.userName.isEmpty ? room.title : room.userName }
@@ -190,8 +192,19 @@ final class LibraryStore: ObservableObject {
     func applySync(_ plan: SyncImportPlan, overwrite: Bool,
                    beforeCommit: (() throws -> Void)?) throws {
         func replaces(_ category: SyncCategory) -> Bool { overwrite && !plan.mergeOnly.contains(category) }
-        let favorites = plan.favorites.map { entries in
+        var favorites = plan.favorites.map { entries in
             Self.mergeFavorites(replaces(.follows) ? entries : favoriteEntries + entries)
+        }
+        if let index = plan.legacyMemberships {
+            favorites = (favorites ?? favoriteEntries).map { original in
+                let id = "\(original.room.provider)_\(original.room.roomId)"
+                guard let names = index[id] else { return original }
+                var entry = original
+                var tags = entry.tagState ?? FavoriteTagState()
+                tags.merge(.legacy(names))
+                entry.tagState = tags
+                return entry
+            }
         }
         let history = plan.histories.map { entries in
             Self.sortedHistory(replaces(.histories) ? entries : historyEntries + entries)
@@ -232,6 +245,10 @@ final class LibraryStore: ObservableObject {
                 var state = result[index].tagState ?? FavoriteTagState()
                 state.merge(entry.tagState ?? FavoriteTagState())
                 result[index].tagState = state
+                if result[index].pinOrder == nil {
+                    result[index].pinOrder = entry.pinOrder
+                    result[index].pinOverride = entry.pinOverride
+                }
             } else {
                 positions[entry.id] = result.count
                 result.append(entry)

@@ -1,0 +1,21 @@
+{
+  "schema": "simple_live_profile",
+  "schemaVersion": 4,
+  "followUsers": [
+    {
+      "id": "huya_7",
+      "siteId": "huya",
+      "roomId": "7",
+      "userName": "主播",
+      "tag": "常看",
+      "tagNames": ["常看"],
+      "isPinnedFollow": true,
+      "specialFollowOrder": 3,
+      "tagState": {
+        "adds": {"游戏": ["legacy"], "常看": ["609fb5ca-4b89-4bcc-8196-da81366ba87a"]},
+        "removed": {"游戏": ["legacy"]}
+      }
+    }
+  ],
+  "followUserTags": [{"tag": "游戏", "id": "old", "userId": ["huya_7"]}]
+}

@@ -59,6 +59,7 @@ struct SyncSelection {
 
 struct SyncImportPlan {
     var favorites: [FavoriteEntry]?
+    var legacyMemberships: [String: [String]]?
     var histories: [HistoryEntry]?
     var shields: [String]?
     var settings: [String: Any]?
@@ -66,9 +67,10 @@ struct SyncImportPlan {
     var mergeOnly: Set<SyncCategory> = []
     var skipped = 0
 
-    var hasData: Bool { favorites != nil || histories != nil || shields != nil || settings != nil || accounts != nil }
+    var hasData: Bool { legacyMemberships != nil || favorites != nil || histories != nil || shields != nil || settings != nil || accounts != nil }
     var summary: String {
         var parts: [String] = []
+        if let legacyMemberships { parts.append("标签关系 \(legacyMemberships.values.reduce(0) { $0 + $1.count }) 条") }
         if let favorites { parts.append("关注 \(Set(favorites.map(\.id)).count) 条") }
         if let histories { parts.append("历史 \(Set(histories.map(\.id)).count) 条") }
         if let shields { parts.append("屏蔽词 \(Set(shields).count) 条") }
@@ -155,8 +157,12 @@ struct SyncProfile {
                     state = FavoriteTagState.legacy(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 }
                 return FavoriteEntry(room: room, isPriority: (row["isSpecialFollow"] as? NSNumber)?.doubleValue == 1,
-                                     tagState: state, addedAt: Self.parseDate(row["addTime"] as? String ?? ""))
+                                     tagState: state, addedAt: Self.parseDate(row["addTime"] as? String ?? ""),
+                                     pinOrder: row["specialFollowOrder"] as? Int, pinOverride: row["isPinnedFollow"] as? Bool)
             }
+        }
+        if selection.categories.contains(.follows), values[.follows] == nil, followUserTags != nil {
+            plan.legacyMemberships = try Self.legacyTagIndex(followUserTags)
         }
         if selection.categories.contains(.histories), let value = values[.histories] {
             let rows = try Self.rooms(value, category: .histories, plan: &plan)

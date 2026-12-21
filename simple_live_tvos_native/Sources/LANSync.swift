@@ -189,7 +189,7 @@ final class LANSync: ObservableObject {
                 profile = try SyncProfile(data: request.body)
             case "/sync/follow", "/sync/history", "/sync/blocked_word", "/sync/tag":
                 let categories: [String: SyncCategory] = ["/sync/follow": .follows, "/sync/history": .histories,
-                                                           "/sync/blocked_word": .shields]
+                                                           "/sync/blocked_word": .shields, "/sync/tag": .follows]
                 let key = peer + request.path
                 let chunk: SyncChunk
                 do { chunk = try SyncChunk(fields: request.query) } catch {
@@ -205,11 +205,14 @@ final class LANSync: ObservableObject {
                     progress = "已接收第 \(index)/\(total) 段"
                     return ["status": true, "message": "chunk received"]
                 case let .complete(rows, replace):
-                    guard let category = categories[request.path] else {
-                        return ["status": true, "message": "TV 端暂不使用关注标签"]
+                    if request.path == "/sync/tag" {
+                        // Old senders post the secondary tag index after the follows.
+                        profile.followUserTags = rows
+                        overwrite = false
+                    } else if let category = categories[request.path] {
+                        profile.values[category] = rows
+                        overwrite = replace
                     }
-                    profile.values[category] = rows
-                    overwrite = replace
                 }
             default:
                 let prefix = "/sync/account/"

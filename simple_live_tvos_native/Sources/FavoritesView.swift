@@ -109,6 +109,14 @@ struct FavoritesView: View {
         }
         .onChange(of: filter) { _, _ in page = 0 }
         .onChange(of: priorityOnly) { _, _ in page = 0 }
+        .onChange(of: tagFilter) { _, _ in page = 0 }
+        .onChange(of: query) { _, _ in page = 0 }
+        .onChange(of: library.favoriteEntries) { _, entries in
+            if tagFilter != "全部" && !entries.contains(where: { $0.tags.contains(tagFilter) }) {
+                tagFilter = "全部"
+            }
+            selected.formIntersection(Set(entries.map(\.id)))
+        }
         .onChange(of: pageSize) { _, _ in page = 0 }
         .task(id: refreshRequest) {
             guard let request = refreshRequest else { return }
@@ -190,8 +198,12 @@ struct FavoritesView: View {
             Text("\(library.favoriteEntries.count) 个").foregroundStyle(.secondary)
             Spacer()
             if let showAll { Button("查看全部", action: showAll).accessibilityIdentifier("favorites-open-all") }
-            Button(manage ? "完成管理" : "管理") { manage.toggle(); selected.removeAll() }.disabled(library.favoriteEntries.isEmpty)
             if !preview {
+                Button(manage ? "完成管理" : "管理") {
+                    manage.toggle()
+                    selected.removeAll()
+                    if !manage { focusedRoom = lastFocusedRoom ?? visible.first?.id }
+                }.disabled(library.favoriteEntries.isEmpty)
                 NavigationLink("多屏观看", value: HomeRoute.selectMultiRoom)
                     .accessibilityIdentifier("favorites-multi-room")
                 Button("刷新本页") { refreshRequest = RefreshRequest(rooms: visible.map(\.room)) }
@@ -203,6 +215,19 @@ struct FavoritesView: View {
             .disabled(library.favoriteEntries.isEmpty || status.isRefreshing)
         }
         .focusSection()
+    }
+
+    private var matchingTags: [String] {
+        let names = Set(library.favoriteEntries.flatMap(\.tags))
+        let search = tagInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if search.isEmpty || names.contains(search) { return names.sorted() }
+        return names.filter { $0.localizedCaseInsensitiveContains(search) }.sorted()
+    }
+
+    private func tagCaption(_ name: String) -> String {
+        let count = library.favoriteEntries.filter { selected.contains($0.id) && $0.tags.contains(name) }.count
+        if count == 0 { return name }
+        return count == selected.count ? "✓ " + name : "\(name)（部分 \(count)/\(selected.count)）"
     }
 
     private var filters: some View {
@@ -227,7 +252,13 @@ struct FavoritesView: View {
                     Button("取消关注 (\(selected.count))") { bulkUnfollow = true }.disabled(selected.isEmpty)
                 }
                 HStack {
-                    TextField("标签名称", text: $tagInput)
+                    TextField("搜索或新建标签", text: $tagInput)
+                    Picker("已有标签", selection: $tagInput) {
+                        Text("选择标签").tag("")
+                        ForEach(matchingTags, id: \.self) { name in
+                            Text(tagCaption(name)).tag(name)
+                        }
+                    }
                     Button("添加标签") { library.setTags(tagInput, adding: true, ids: selected) }.disabled(selected.isEmpty)
                     Button("移除标签") { library.setTags(tagInput, adding: false, ids: selected) }.disabled(selected.isEmpty)
                 }

@@ -41,6 +41,30 @@ final class SyncProfileTests: XCTestCase {
         XCTAssertEqual(try newer.prepare(SyncSelection(categories: [.follows])).favorites?.first?.tags, [])
     }
 
+    @MainActor
+    func testSharedTagFixtureAndStandaloneLegacyIndex() async throws {
+        let suite = "TagFixture.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = LibraryStore(defaults: defaults)
+        let selection = SyncSelection(categories: [.follows])
+        let importer = SyncImporter(library: library)
+        let profile = try SyncProfile(data: Self.fixture("tag-merge-v4.json"))
+        let plan = try profile.prepare(selection)
+        let room = try XCTUnwrap(plan.favorites?.first?.room)
+        var initial = SyncImportPlan()
+        initial.favorites = [FavoriteEntry(room: room, tagState: .legacy(["游戏", "赛事"]))]
+        try await importer.apply(initial, overwrite: false, confirmed: false)
+        try await importer.apply(plan, overwrite: false, confirmed: false)
+        var index = SyncProfile()
+        index.followUserTags = [["tag": "游戏", "userId": ["huya_7"]]]
+        try await importer.apply(index.prepare(selection), overwrite: false, confirmed: false)
+        let entry = try XCTUnwrap(library.favoriteEntries.first)
+        XCTAssertEqual(Set(entry.tags), Set(["常看", "赛事"]))
+        XCTAssertEqual(entry.pinOrder, 3)
+        XCTAssertEqual(entry.pinOverride, true)
+    }
+
     static func fixture(_ name: String) throws -> Data {
         #if SWIFT_PACKAGE
         let bundle = Bundle.module

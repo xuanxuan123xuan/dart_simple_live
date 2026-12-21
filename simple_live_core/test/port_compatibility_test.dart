@@ -1,7 +1,23 @@
+import 'dart:io';
+import 'dart:convert';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('Apple TV 与 Dart 共享标签同步样例', () {
+    final data = jsonDecode(
+        File('../simple_live_tvos_native/Tests/Fixtures/tag-merge-v4.json')
+            .readAsStringSync());
+    final state = FollowTagState.fromRow({
+      'tagNames': ['游戏', '赛事']
+    });
+    final incoming = FollowTagState.fromRow(data['followUsers'].single);
+    state.merge(incoming);
+    state.merge(incoming);
+    state.merge(FollowTagState.fromRow({'tag': '游戏'}));
+    expect(state.names, unorderedEquals(['常看', '赛事']));
+  });
+
   test('按拼音和英文名称排序，允许空名称与符号', () {
     final order = LiveTextOrder();
     expect(['张三', '阿明', 'Bob', ''].toList()..sort(order.compare),

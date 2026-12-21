@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var core: NativeCoreClient
     @State private var removal: Removal?
     @State private var manage = false
     @State private var query = ""
@@ -15,9 +16,12 @@ struct HistoryView: View {
 
     private var filteredEntries: [HistoryEntry] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let providers = Set(core.providers.filter { $0.title.localizedCaseInsensitiveContains(text) }.map(\.id))
         let entries = library.historyEntries.filter {
             text.isEmpty || $0.room.userName.localizedCaseInsensitiveContains(text)
+                || $0.room.roomId.localizedCaseInsensitiveContains(text)
                 || $0.room.title.localizedCaseInsensitiveContains(text)
+                || providers.contains($0.room.provider)
                 || $0.room.provider.localizedCaseInsensitiveContains(text)
         }
         switch sort {
@@ -53,7 +57,11 @@ struct HistoryView: View {
                 Spacer()
                 NavigationLink("导入历史", value: HomeRoute.sync(.histories))
                     .accessibilityIdentifier("history-import")
-                Button(manage ? "完成管理" : "管理") { manage.toggle(); selected.removeAll() }
+                Button(manage ? "完成管理" : "管理") {
+                    manage.toggle()
+                    selected.removeAll()
+                    if !manage { focusedRoom = lastFocusedRoom ?? filteredEntries.first?.id }
+                }
                     .disabled(library.historyEntries.isEmpty)
                 Button("清空记录", role: .destructive) { removal = .all }
                     .destructiveButtonStyle()
@@ -62,7 +70,7 @@ struct HistoryView: View {
             }
             .focusSection()
             HStack {
-                TextField("搜索主播、标题或平台", text: $query)
+                TextField("搜索主播、房间号或平台", text: $query)
                 Picker("排序", selection: $sort) {
                     ForEach(HistorySort.allCases) { value in Text(value.rawValue).tag(value) }
                 }
@@ -84,6 +92,9 @@ struct HistoryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: query) { _, _ in
+            selected.formIntersection(Set(filteredEntries.map(\.id)))
+        }
         .fullScreenCover(item: $removal) { removal in
             switch removal {
             case .all:

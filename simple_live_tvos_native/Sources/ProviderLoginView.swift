@@ -60,6 +60,7 @@ struct ProviderLoginView: View {
                 case .waiting: break
                 case .scanned: status = "已扫码，请在手机上确认"
                 case let .authorized(cookie):
+                    try Task.checkCancellation()
                     try await core.finishLogin(cookie: cookie, provider: provider.id)
                     dismiss()
                     return

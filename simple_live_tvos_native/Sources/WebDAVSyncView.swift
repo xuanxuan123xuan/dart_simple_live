@@ -51,7 +51,9 @@ struct WebDAVSyncView: View {
                 if category == nil {
                     Button("上传备份") { confirmUpload = true }
                 }
-                Toggle("覆盖本地数据", isOn: $overwriteRestore)
+                if selection.categories.contains(.follows) {
+                    Toggle("覆盖关注和标签（默认合并）", isOn: $overwriteRestore)
+                }
                 Button("下载并恢复") { job = Job(action: .download) }
                     .accessibilityIdentifier("webdav-sync-restore")
             }
@@ -66,7 +68,9 @@ struct WebDAVSyncView: View {
         .navigationTitle("WebDAV 备份与恢复")
         .modifier(SyncReviewModifier(receiver: receiver))
         .fullScreenCover(isPresented: $confirmUpload) {
-            DestructiveConfirmation(title: "上传并替换云端备份？", confirmTitle: "上传备份") {
+            DestructiveConfirmation(title: "上传并替换云端备份？",
+                                    message: "上传前请先合并其他设备的更新。若勾选了账号，备份将包含所选登录信息。",
+                                    confirmTitle: "上传备份") {
                 job = Job(action: .upload)
             }
         }
@@ -144,7 +148,10 @@ struct WebDAVSyncView: View {
                 progress = "校验备份"
                 let profile = try SyncArchive.decode(archive, selection: selection)
                 progress = "处理导入"
-                let summary = try await receiver.receive(profile, selection: selection, overwrite: overwriteRestore)
+                let mergeFollows = selection.categories.contains(.follows) && !overwriteRestore
+                let overwrite = !mergeFollows || !selection.categories.subtracting([.follows]).isEmpty
+                let summary = try await receiver.receive(profile, selection: selection, overwrite: overwrite,
+                                                         mergeFollows: mergeFollows)
                 lastRestore = Date().timeIntervalSince1970
                 result = "恢复完成 · \(summary)"
             }

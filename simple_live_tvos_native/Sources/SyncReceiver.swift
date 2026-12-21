@@ -21,14 +21,16 @@ final class SyncReceiver: ObservableObject {
     }
 
     func receive(_ profile: SyncProfile, selection: SyncSelection, overwrite: Bool,
-                 reviewTimeout: Duration = .seconds(60)) async throws -> String {
+                 mergeFollows: Bool = false, reviewTimeout: Duration = .seconds(60)) async throws -> String {
         guard !receiving else { throw SyncError.busy }
         receiving = true
         defer { receiving = false }
         do {
-            let plan = try profile.prepare(selection)
+            var plan = try profile.prepare(selection)
+            if mergeFollows { plan.mergeOnly.insert(.follows) }
             if overwrite || plan.accounts != nil {
-                let request = Review(overwrite: overwrite, summary: plan.summary)
+                let note = mergeFollows && plan.favorites != nil ? "（关注和标签将合并）" : ""
+                let request = Review(overwrite: overwrite, summary: plan.summary + note)
                 let approved = await waitForReview(request, timeout: reviewTimeout)
                 guard approved else { throw SyncError.reviewDeclined }
             }

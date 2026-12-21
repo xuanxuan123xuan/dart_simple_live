@@ -94,12 +94,20 @@ enum SyncArchive {
                                      "exportedAt": stamp]
         var legacy: [SyncCategory: Any] = [:]
         if let favorites = plan.favorites {
-            let rows = favorites.map { entry in
-                roomFields(entry.room).merging(["roomTitle": entry.room.title, "roomCover": entry.room.cover,
-                                                "addTime": entry.addedAt.map(timestamp) ?? stamp, "isSpecialFollow": entry.isPriority,
-                                                "tagNames": entry.tags, "tag": entry.tags.first ?? "全部",
-                                                "tagState": ["adds": (entry.tagState ?? FavoriteTagState()).adds.mapValues { Array($0).sorted() },
-                                                             "removed": (entry.tagState ?? FavoriteTagState()).removed.mapValues { Array($0).sorted() }]]) { _, value in value }
+            let rows = favorites.map { entry -> [String: Any] in
+                var row = roomFields(entry.room)
+                row["roomTitle"] = entry.room.title
+                row["roomCover"] = entry.room.cover
+                row["addTime"] = entry.addedAt.map(timestamp) ?? stamp
+                row["isSpecialFollow"] = entry.isPriority
+                row["specialFollowOrder"] = entry.pinOrder
+                row["isPinnedFollow"] = entry.pinOverride
+                row["tagNames"] = entry.tags
+                row["tag"] = entry.tags.first ?? "全部"
+                let state = entry.tagState ?? FavoriteTagState()
+                row["tagState"] = ["adds": state.adds.mapValues { $0.sorted() },
+                                   "removed": state.removed.mapValues { $0.sorted() }]
+                return row
             }
             profile["followUsers"] = rows
             var memberships: [String: [String]] = [:]
