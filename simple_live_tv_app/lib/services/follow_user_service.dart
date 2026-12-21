@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:uuid/uuid.dart';
 import 'package:simple_live_tv_app/app/constant.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
@@ -122,8 +123,7 @@ bool applyFollowPreviewDetail(
   final cover = detail.cover.trim();
   final userName = detail.userName.trim();
   final avatar = detail.userAvatar.trim();
-  final hasMetadata =
-      title.isNotEmpty ||
+  final hasMetadata = title.isNotEmpty ||
       cover.isNotEmpty ||
       userName.isNotEmpty ||
       avatar.isNotEmpty;
@@ -311,14 +311,12 @@ class FollowUserService extends BasePageController<FollowUser> {
     final lastCompletedAt = _lastRefreshCompletedAt;
     if (reuseRecentResult &&
         lastCompletedAt != null &&
-        DateTime.now().difference(lastCompletedAt) <
-            enterRefreshReuseWindow) {
+        DateTime.now().difference(lastCompletedAt) < enterRefreshReuseWindow) {
       Log.logPrint("关注页复用首页最近一次刷新结果");
       return;
     }
     final now = DateTime.now();
-    final shouldRefresh =
-        (!respectSetting ||
+    final shouldRefresh = (!respectSetting ||
             AppSettingsController.instance.followRefreshOnEnter.value) &&
         allList.isNotEmpty &&
         !updating.value &&
@@ -388,9 +386,8 @@ class FollowUserService extends BasePageController<FollowUser> {
     if (start >= displayList.length) {
       return [];
     }
-    final end = (start + effectivePageSize)
-        .clamp(0, displayList.length)
-        .toInt();
+    final end =
+        (start + effectivePageSize).clamp(0, displayList.length).toInt();
     return displayList.sublist(start, end);
   }
 
@@ -539,9 +536,8 @@ class FollowUserService extends BasePageController<FollowUser> {
     return _RefreshTargetPolicyResult(
       allowedTargets: orderedTargets,
       deferredTargets: const [],
-      toastMessage: hasFullDouyinCookie
-          ? ""
-          : "抖音未登录时将自动降速刷新；若出现 444，会暂停并保留剩余任务供后续继续。",
+      toastMessage:
+          hasFullDouyinCookie ? "" : "抖音未登录时将自动降速刷新；若出现 444，会暂停并保留剩余任务供后续继续。",
     );
   }
 
@@ -551,9 +547,8 @@ class FollowUserService extends BasePageController<FollowUser> {
     for (final item in items) {
       final siteId = item.siteId.trim();
       final roomId = item.roomId.trim();
-      final uniqueId = siteId.isEmpty || roomId.isEmpty
-          ? item.id.trim()
-          : "$siteId|$roomId";
+      final uniqueId =
+          siteId.isEmpty || roomId.isEmpty ? item.id.trim() : "$siteId|$roomId";
       if (seenIds.add(uniqueId)) {
         result.add(item);
       }
@@ -1001,15 +996,14 @@ class FollowUserService extends BasePageController<FollowUser> {
         for (final item in allowedTargets) _refreshTargetKey(item): item,
       };
       final persistedTask = _loadPersistedRefreshTask(resolvedScope.scopeKey);
-      final resumeTask =
-          resolvedScope.includeAllNormals &&
+      final resumeTask = resolvedScope.includeAllNormals &&
           persistedTask != null &&
           _sameStringList(persistedTask.orderedKeys, orderedAllowedKeys) &&
           persistedTask.pendingKeys.isNotEmpty;
       final pendingKeys = resumeTask
           ? persistedTask.pendingKeys
-                .where(targetByKey.containsKey)
-                .toList(growable: true)
+              .where(targetByKey.containsKey)
+              .toList(growable: true)
           : orderedAllowedKeys.toList(growable: true);
       final taskQueue = Queue<FollowUser>.from(
         pendingKeys.map((key) => targetByKey[key]).whereType<FollowUser>(),
@@ -1649,6 +1643,38 @@ class FollowUserService extends BasePageController<FollowUser> {
       sortList();
     }
     return true;
+  }
+
+  Future<void> editFollowTags(Iterable<FollowUser> items,
+      {Iterable<String> add = const [],
+      Iterable<String> remove = const []}) async {
+    final users = items.toList();
+    for (final user in users) {
+      user.tags = user.tags
+        ..edit(token: const Uuid().v4, add: add, remove: remove);
+    }
+    await DBService.instance.addFollows(users);
+
+    sortList();
+  }
+
+  Future<void> batchUnfollow(Iterable<FollowUser> items) async {
+    final ids = items.map((e) => e.id).toSet();
+    await DBService.instance.followBox.deleteAll(ids);
+    allList.removeWhere((user) => ids.contains(user.id));
+
+    sortList();
+  }
+
+  Future<void> batchSpecial(Iterable<FollowUser> items, bool enabled) async {
+    final users = items.where((e) => e.isSpecialFollow != enabled).toList();
+    if (users.isEmpty) return;
+
+    for (final user in users) {
+      user.setSpecialFollow(enabled, allList);
+    }
+    await DBService.instance.addFollows(users);
+    sortList();
   }
 
   Future<void> toggleSpecialFollow(FollowUser item) async {

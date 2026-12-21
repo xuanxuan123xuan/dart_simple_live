@@ -24,6 +24,7 @@ import 'package:simple_live_app/services/live_notification_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:uuid/uuid.dart';
 
 int? followStatusForLiveState(LiveStatusState state) {
   return switch (state) {
@@ -312,27 +313,71 @@ class FollowService extends GetxService {
     }
   }
 
-  // 主播实际所属的标签以 FollowUser.tag 为准，旧备份的 userId 可能过期。
+  Future<void> editFollowTags(Iterable<FollowUser> items,
+      {Iterable<String> add = const [],
+      Iterable<String> remove = const []}) async {
+    final users = items.toList();
+    for (final user in users) {
+      user.tags = user.tags
+        ..edit(token: const Uuid().v4, add: add, remove: remove);
+    }
+    await DBService.instance.addFollows(users);
+    await DBService.instance.rebuildFollowTagMemberships();
+    getAllTagList();
+    filterData();
+  }
+
+  Future<void> batchUnfollow(Iterable<FollowUser> items) async {
+    final ids = items.map((e) => e.id).toSet();
+    await DBService.instance.followBox.deleteAll(ids);
+    followList.removeWhere((user) => ids.contains(user.id));
+    _liveNotifyReadyIds.removeAll(ids);
+    _liveNotifySentIds.removeAll(ids);
+    await DBService.instance.rebuildFollowTagMemberships();
+    getAllTagList();
+    filterData();
+  }
+
+  Future<void> batchSpecial(Iterable<FollowUser> items, bool enabled) async {
+    final users = items.where((e) => e.isSpecialFollow != enabled).toList();
+    if (users.isEmpty) return;
+    if (enabled) await LiveNotificationService.requestPermissionIfNeeded();
+    for (final user in users) {
+      user.setSpecialFollow(enabled, followList);
+      if (enabled && user.liveStatus.value != 0)
+        _liveNotifyReadyIds.add(user.id);
+      if (enabled && user.liveStatus.value == 2) {
+        _liveNotifySentIds.add(user.id);
+      } else {
+        _liveNotifySentIds.remove(user.id);
+      }
+    }
+    await DBService.instance.addFollows(users);
+    filterData();
+  }
+
   Future<void> replaceFollowTag(FollowUserTag tag, {String? newName}) async {
     final db = DBService.instance;
-    final members =
-        db.getFollowList().where((user) => user.tag == tag.tag).toList();
+    final members = db
+        .getFollowList()
+        .where((user) => user.tagNames.contains(tag.tag))
+        .toList();
     for (final user in members) {
-      user.tag = newName ?? '全部';
+      user.tags = user.tags
+        ..edit(
+            token: const Uuid().v4,
+            add: [if (newName != null) newName],
+            remove: [tag.tag]);
     }
     if (members.isNotEmpty) await db.addFollows(members);
     if (newName == null) {
       await db.deleteFollowTag(tag.id);
     } else {
-      await db.updateFollowTag(tag.copyWith(
-        tag: newName,
-        userId: members.map((user) => user.id).toList(),
-      ));
+      await db.updateFollowTag(tag.copyWith(tag: newName));
     }
-    for (final user in followList) {
-      if (user.tag == tag.tag) user.tag = newName ?? '全部';
-    }
+    await db.rebuildFollowTagMemberships();
     getAllTagList();
+    filterData();
   }
 
   // 添加关注
@@ -955,6 +1000,7 @@ class FollowService extends GetxService {
       face: source.face,
       addTime: source.addTime,
       tag: source.tag,
+      tagState: source.tagState,
       isSpecialFollow: source.isSpecialFollow,
       specialFollowOrder: source.specialFollowOrder,
       pinOverride: source.pinOverride,
@@ -977,7 +1023,7 @@ class FollowService extends GetxService {
       ..userName = from.userName
       ..face = from.face
       ..addTime = from.addTime
-      ..tag = from.tag
+      ..tags = from.tags
       ..isSpecialFollow = from.isSpecialFollow
       ..specialFollowOrder = from.specialFollowOrder
       ..pinOverride = from.pinOverride
@@ -1092,11 +1138,10 @@ class FollowService extends GetxService {
     final pins = FollowPin.sequence(merged);
     final manuallyPinned =
         pins.any((candidate) => candidate.pinOverride == true);
-    final customTag =
-        merged.map((candidate) => candidate.tag.trim()).firstWhere(
-              (tag) => tag.isNotEmpty && tag != '全部',
-              orElse: () => '全部',
-            );
+    final combinedTags = FollowTagState();
+    for (final candidate in merged) {
+      combinedTags.merge(candidate.tags);
+    }
     final previousStatuses = merged
         .map((candidate) => candidate.liveStatus.value)
         .where((status) => status != 0)
@@ -1139,9 +1184,7 @@ class FollowService extends GetxService {
           ? true
           : (isSpecialFollow && pins.isEmpty ? false : null)
       ..specialFollowOrder = pins.isEmpty ? 0 : pins.first.specialFollowOrder
-      ..tag = updated.tag.trim().isNotEmpty && updated.tag != '全部'
-          ? updated.tag
-          : customTag;
+      ..tags = combinedTags;
     if (detail != null) {
       applyFollowPreviewDetail(updated, detail);
       if (syncStatus) _applyXiaohongshuFollowStatus(updated, detail);
@@ -2343,6 +2386,8 @@ class FollowService extends GetxService {
             "face": item.face,
             "addTime": item.addTime.toString(),
             "tag": item.tag,
+            "tagNames": item.tagNames,
+            "tagState": item.tags.toJson(),
             "isSpecialFollow": item.isSpecialFollow,
             "specialFollowOrder": item.specialFollowOrder,
             if (item.pinOverride != null) "isPinnedFollow": item.pinOverride,

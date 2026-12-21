@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
-import 'package:simple_live_core/simple_live_core.dart' show FollowPin;
+import 'package:simple_live_core/simple_live_core.dart'
+    show FollowPin, FollowTagState;
 
 part 'follow_user.g.dart';
 
@@ -18,6 +19,7 @@ class FollowUser with FollowPin {
     this.isSpecialFollow = false,
     this.specialFollowOrder = 0,
     this.pinOverride,
+    this.tagState,
     this.roomTitle = "",
     this.roomCover = "",
     this.previewUpdatedAt,
@@ -69,6 +71,18 @@ class FollowUser with FollowPin {
   @HiveField(9)
   DateTime? previewUpdatedAt;
 
+  @HiveField(12)
+  Map? tagState;
+
+  FollowTagState get tags => FollowTagState.fromRow({
+        'tagState': tagState,
+      });
+  set tags(FollowTagState value) {
+    tagState = value.toJson();
+  }
+
+  List<String> get tagNames => tags.names;
+
   /// 直播状态
   /// 0=未知(加载中) 1=未开播 2=直播中
   Rx<int> liveStatus = 0.obs;
@@ -99,7 +113,7 @@ class FollowUser with FollowPin {
       roomCover: json["roomCover"]?.toString() ?? "",
       previewUpdatedAt:
           DateTime.tryParse(json["previewUpdatedAt"]?.toString() ?? ""),
-    );
+    )..tags = FollowTagState.fromRow(json);
   }
 
   Map<String, dynamic> toJson() => {
@@ -109,6 +123,9 @@ class FollowUser with FollowPin {
         'userName': userName,
         'face': face,
         'addTime': addTime.toString(),
+        'tag': tagNames.firstOrNull ?? '全部',
+        'tagNames': tagNames,
+        'tagState': tags.toJson(),
         'isSpecialFollow': isSpecialFollow,
         'specialFollowOrder': specialFollowOrder,
         if (pinOverride != null) 'isPinnedFollow': pinOverride,

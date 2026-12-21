@@ -30,6 +30,7 @@ class FollowUserAdapter extends TypeAdapter<FollowUser> {
       previewUpdatedAt: fields[10] as DateTime?,
       xiaohongshuHostId: fields[11] as String?,
       specialFollowOrder: fields[12] as int? ?? 0,
+      tagState: fields[14] as Map?,
       pinOverride: fields[13] as bool?,
     );
   }
@@ -37,7 +38,7 @@ class FollowUserAdapter extends TypeAdapter<FollowUser> {
   @override
   void write(BinaryWriter writer, FollowUser obj) {
     writer
-      ..writeByte(14)
+      ..writeByte(15)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -65,7 +66,9 @@ class FollowUserAdapter extends TypeAdapter<FollowUser> {
       ..writeByte(12)
       ..write(obj.specialFollowOrder)
       ..writeByte(13)
-      ..write(obj.pinOverride);
+      ..write(obj.pinOverride)
+      ..writeByte(14)
+      ..write(obj.tagState);
   }
 
   @override

@@ -2034,7 +2034,11 @@ class LiveRoomController extends PlayerController
             isStillCurrent: () => _isCurrentLoad(refreshGeneration),
           ));
         }
-        online.value = committedDetail.online;
+        if (site.id != Constant.kKuaishou ||
+            committedDetail.online > 0 ||
+            online.value <= 0) {
+          online.value = committedDetail.online;
+        }
         _syncBackgroundPlaybackMetadata(committedDetail);
       } else if (site.id == Constant.kXiaohongshu &&
           incomingState == LiveStatusState.unknown &&
@@ -3257,7 +3261,9 @@ class LiveRoomController extends PlayerController
       // or a complete fresh detail/quality pair.
       detail.value = freshDetail;
       _syncCategoryRecommendationContext(hasDetail: true);
-      online.value = freshDetail.online;
+      if (freshDetail.online > 0 || online.value <= 0) {
+        online.value = freshDetail.online;
+      }
       qualites.value = freshQualities;
       currentQuality = nextQuality;
       _showRequestedQualityUntilResolved();
@@ -5969,7 +5975,7 @@ class LiveRoomController extends PlayerController
         final users = _followUsersByFilterMode(filterMode);
         final followUsers = tag == null
             ? users
-            : users.where((user) => user.tag == tag.tag).toList();
+            : users.where((user) => user.tagNames.contains(tag.tag)).toList();
         return LiveRoomScrollFade(
           child: RefreshIndicator(
             onRefresh: FollowService.instance.loadData,

@@ -21,6 +21,7 @@ class DBService extends GetxService {
     followBox = await Hive.openBox("FollowUser");
     tagBox = await Hive.openBox("FollowUserTag");
     await migrateFollowTagOrder();
+    await rebuildFollowTagMemberships();
   }
 
   // 旧版本用数字键保存顺序，改名等后续操作又写回了同一 ID 的新版记录。
@@ -66,6 +67,31 @@ class DBService extends GetxService {
       final order = (a.sortIndex ?? -1).compareTo(b.sortIndex ?? -1);
       return order != 0 ? order : a.id.compareTo(b.id);
     });
+  }
+
+  /// 兼容单标签旧库。索引只由关注记录重建，保留空标签和用户顺序。
+  Future<void> rebuildFollowTagMemberships() async {
+    final members = <String, List<String>>{};
+    for (final user in followBox.values) {
+      for (final name in user.tagNames) {
+        (members[name] ??= []).add(user.id);
+      }
+    }
+    final changes = <String, FollowUserTag>{};
+    var order =
+        (tagBox.values.map((t) => t.sortIndex ?? -1).maxOrNull ?? -1) + 1;
+    for (final tag in tagBox.values) {
+      final ids = members.remove(tag.tag) ?? <String>[];
+      if (!const ListEquality<String>().equals(ids, tag.userId)) {
+        changes[tag.id] = tag.copyWith(userId: ids);
+      }
+    }
+    for (final entry in members.entries) {
+      final id = uuid.v4();
+      changes[id] = FollowUserTag(
+          id: id, tag: entry.key, userId: entry.value, sortIndex: order++);
+    }
+    if (changes.isNotEmpty) await tagBox.putAll(changes);
   }
 
   // 修改标签
