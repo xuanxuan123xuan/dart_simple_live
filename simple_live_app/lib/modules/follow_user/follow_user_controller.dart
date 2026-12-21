@@ -436,10 +436,12 @@ class FollowUserController extends BasePageController<FollowUser> {
     final result =
         FollowService.instance.sortFollowUsers(_distinctFollowUsers(items));
     if (followSort.value == FollowSort.defaultOrder) return result;
-    final history = {
-      for (final entry in DBService.instance.getHistores())
-        entry.id: entry.updateTime
+    final history = <String, DateTime>{
+      if (followSort.value == FollowSort.watched)
+        for (final entry in DBService.instance.getHistores())
+          entry.id: entry.updateTime,
     };
+    final textOrder = LiveTextOrder();
     result.sort((a, b) {
       if (a.inPinnedSequence != b.inPinnedSequence)
         return a.inPinnedSequence ? -1 : 1;
@@ -450,9 +452,10 @@ class FollowUserController extends BasePageController<FollowUser> {
       final comparison = switch (followSort.value) {
         FollowSort.defaultOrder => 0,
         FollowSort.followed => b.addTime.compareTo(a.addTime),
-        FollowSort.name => a.userName.compareTo(b.userName),
-        FollowSort.platform => (Sites.allSites[a.siteId]?.name ?? a.siteId)
-            .compareTo(Sites.allSites[b.siteId]?.name ?? b.siteId),
+        FollowSort.name => textOrder.compare(a.userName, b.userName),
+        FollowSort.platform => textOrder.compare(
+            Sites.allSites[a.siteId]?.name ?? a.siteId,
+            Sites.allSites[b.siteId]?.name ?? b.siteId),
         FollowSort.live => b.liveStatus.value.compareTo(a.liveStatus.value),
         FollowSort.watched => (history[b.id] ?? DateTime(1970))
             .compareTo(history[a.id] ?? DateTime(1970)),

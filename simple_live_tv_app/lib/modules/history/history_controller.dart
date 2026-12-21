@@ -1,3 +1,4 @@
+import 'package:simple_live_core/simple_live_core.dart' show LiveTextOrder;
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
@@ -23,12 +24,16 @@ class HistoryController extends BasePageController<History> {
               Sites.allSites[item.siteId]?.name ?? ''
             ].any((s) => s.toLowerCase().contains(keyword)))
         .toList();
+    final textOrder = LiveTextOrder();
     items.sort((a, b) => switch (sort.value) {
           HistorySort.time => b.updateTime.compareTo(a.updateTime),
-          HistorySort.name => a.userName.compareTo(b.userName),
-          HistorySort.platform => (Sites.allSites[a.siteId]?.name ?? a.siteId)
-              .compareTo(Sites.allSites[b.siteId]?.name ?? b.siteId),
+          HistorySort.name => textOrder.compare(a.userName, b.userName),
+          HistorySort.platform => textOrder.compare(
+              Sites.allSites[a.siteId]?.name ?? a.siteId,
+              Sites.allSites[b.siteId]?.name ?? b.siteId),
         });
+    final visible = items.map((e) => e.id).toSet();
+    selected.removeWhere((id) => !visible.contains(id));
     list.assignAll(items);
     pageEmpty.value = items.isEmpty;
   }

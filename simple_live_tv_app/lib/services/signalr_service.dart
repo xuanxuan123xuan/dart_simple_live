@@ -8,6 +8,8 @@ import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/services/local_storage_service.dart';
 import 'package:web_socket_channel/io.dart';
 
+export 'package:simple_live_core/simple_live_core.dart' show RoomSyncPayload;
+
 enum SignalRConnectionState {
   connecting,
   connected,
@@ -78,6 +80,9 @@ class SignalRService {
       StreamController<RoomSyncPayload>.broadcast();
   Stream<RoomSyncPayload> get onDouyuAccountStream =>
       _onDouyuAccountStreamController.stream;
+
+  final _onHuyaAccountStreamController = StreamController<RoomSyncPayload>.broadcast();
+  Stream<RoomSyncPayload> get onHuyaAccountStream => _onHuyaAccountStreamController.stream;
 
   final _onXiaohongshuAccountStreamController =
       StreamController<RoomSyncPayload>.broadcast();
@@ -329,6 +334,7 @@ class SignalRService {
     _onDouyinAccountStreamController.close();
     _onKuaishouAccountStreamController.close();
     _onDouyuAccountStreamController.close();
+    _onHuyaAccountStreamController.close();
     _onXiaohongshuAccountStreamController.close();
     _onRoomDestroyedStreamController.close();
     _onRoomUserUpdatedStreamController.close();
@@ -458,7 +464,13 @@ class SignalRService {
     if (payload is! Map) {
       return;
     }
-    controller.add(RoomSyncPayload.fromMap(Map<String, dynamic>.from(payload)));
+    final from = message['from'];
+    final sender = message['senderId'] ?? message['connectionId'] ??
+        (from is Map ? from['connectionId'] : from);
+    controller.add(RoomSyncPayload.fromMap({
+      ...Map<String, dynamic>.from(payload),
+      'senderId': sender?.toString() ?? '',
+    }));
   }
 
   void _emitAccountPayload(Map<String, dynamic> message) {
@@ -485,6 +497,7 @@ class SignalRService {
       "douyin" => _onDouyinAccountStreamController,
       "kuaishou" => _onKuaishouAccountStreamController,
       "douyu" => _onDouyuAccountStreamController,
+      "huya" => _onHuyaAccountStreamController,
       "xiaohongshu" => _onXiaohongshuAccountStreamController,
       "bilibili" => _onBiliAccountStreamController,
       _ => null,
@@ -621,6 +634,9 @@ class SignalRService {
         return "sendBiliAccount";
       case "SendDouyinAccount":
       case "SendKuaishouAccount":
+      case "SendDouyuAccount":
+      case "SendHuyaAccount":
+      case "SendXiaohongshuAccount":
         return "sendBiliAccount";
       default:
         return action;
@@ -693,66 +709,6 @@ class Resp<T> {
   final String message;
   final T? data;
   Resp(this.isSuccess, this.message, this.data);
-}
-
-class RoomSyncPayload {
-  final bool overlay;
-  final String content;
-  final String accountType;
-  final int chunkIndex;
-  final int chunkTotal;
-  final int itemStart;
-  final int itemEnd;
-  final int itemTotal;
-
-  const RoomSyncPayload({
-    required this.overlay,
-    required this.content,
-    this.accountType = "",
-    this.chunkIndex = 1,
-    this.chunkTotal = 1,
-    this.itemStart = 0,
-    this.itemEnd = 0,
-    this.itemTotal = 0,
-  });
-
-  factory RoomSyncPayload.fromMap(Map<String, dynamic> payload) {
-    var accountType = payload["accountType"]?.toString().toLowerCase() ?? "";
-    if (accountType.isEmpty) {
-      final content = payload["content"];
-      if (content is String) {
-        try {
-          final decoded = jsonDecode(content);
-          if (decoded is Map) {
-            accountType =
-                decoded["accountType"]?.toString().toLowerCase() ?? "";
-          }
-        } catch (_) {}
-      }
-    }
-    return RoomSyncPayload(
-      overlay: payload["overlay"] == true,
-      content: payload["content"]?.toString() ?? "",
-      accountType: accountType,
-      chunkIndex: _readInt(payload["chunkIndex"], fallback: 1),
-      chunkTotal: _readInt(payload["chunkTotal"], fallback: 1),
-      itemStart: _readInt(payload["itemStart"], fallback: 0),
-      itemEnd: _readInt(payload["itemEnd"], fallback: 0),
-      itemTotal: _readInt(payload["itemTotal"], fallback: 0),
-    );
-  }
-
-  bool get isLastChunk => chunkIndex >= chunkTotal;
-
-  static int _readInt(dynamic value, {required int fallback}) {
-    if (value is int) {
-      return value;
-    }
-    if (value is num) {
-      return value.toInt();
-    }
-    return int.tryParse(value?.toString() ?? "") ?? fallback;
-  }
 }
 
 class RoomUser {
