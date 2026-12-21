@@ -1,7 +1,7 @@
 import Foundation
 
 enum AccountSlot: String, CaseIterable, Identifiable, Sendable {
-    case bilibili, douyu, douyin, kuaishou
+    case bilibili, douyu, douyin, kuaishou, huya
     case kuaishouSecondary = "kuaishou.secondary"
     case xiaohongshu
 

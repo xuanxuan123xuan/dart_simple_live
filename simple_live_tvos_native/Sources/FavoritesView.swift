@@ -44,6 +44,11 @@ private enum FavoriteFilter: Equatable {
     }
 }
 
+private enum FavoriteSort: String, CaseIterable, Identifiable {
+    case live = "开播状态", name = "名称", platform = "平台", added = "关注时间", watched = "最近观看"
+    var id: Self { self }
+}
+
 struct FavoritesView: View {
     @EnvironmentObject private var core: NativeCoreClient
     @EnvironmentObject private var library: LibraryStore
@@ -59,6 +64,12 @@ struct FavoritesView: View {
     @State private var priorityOnly = false
     @State private var page = 0
     @State private var manage = false
+    @State private var selected = Set<String>()
+    @State private var bulkUnfollow = false
+    @State private var query = ""
+    @State private var tagInput = ""
+    @State private var tagFilter = "全部"
+    @State private var sort: FavoriteSort = .live
     @State private var pendingUnfollow: FavoriteEntry?
     @State private var refreshRequest: RefreshRequest?
     @FocusState private var focusedRoom: String?
@@ -88,6 +99,12 @@ struct FavoritesView: View {
         .fullScreenCover(item: $pendingUnfollow) { entry in
             DestructiveConfirmation(title: "取消关注？", message: entry.displayName, confirmTitle: "取消关注") {
                 if library.isFavorite(entry.room) { library.toggleFavorite(entry.room) }
+            }
+        }
+        .fullScreenCover(isPresented: $bulkUnfollow) {
+            DestructiveConfirmation(title: "取消选中的关注？", message: "将取消所选的 \(selected.count) 个关注。", confirmTitle: "取消关注") {
+                library.removeFavorites(selected)
+                selected.removeAll()
             }
         }
         .onChange(of: filter) { _, _ in page = 0 }
@@ -138,6 +155,11 @@ struct FavoritesView: View {
         let filter = filter
         let entries = library.favoriteEntries.filter { entry in
             guard !priorityOnly || entry.isPriority else { return false }
+            guard tagFilter == "全部" || entry.tags.contains(tagFilter) else { return false }
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.isEmpty || entry.displayName.localizedCaseInsensitiveContains(text)
+                    || entry.room.title.localizedCaseInsensitiveContains(text)
+                    || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(text) }) else { return false }
             switch filter {
             case let .status(presence):
                 return presence == nil || status.presence(for: entry.room) == presence
@@ -145,7 +167,21 @@ struct FavoritesView: View {
                 return provider == nil || entry.room.provider == provider
             }
         }
-        return status.sortedEntries(entries)
+        let watched = Dictionary(uniqueKeysWithValues: library.historyEntries.map { ($0.id, $0.watchedAt ?? .distantPast) })
+        let liveSorted = status.sortedEntries(entries)
+        let rank = Dictionary(uniqueKeysWithValues: liveSorted.enumerated().map { ($0.element.id, $0.offset) })
+        return entries.sorted { a, b in
+            if a.isPriority != b.isPriority { return a.isPriority }
+            switch sort {
+            case .live: return rank[a.id, default: 0] < rank[b.id, default: 0]
+            case .name: return a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+            case .platform:
+                if a.room.provider != b.room.provider { return a.room.provider < b.room.provider }
+                return a.displayName.localizedStandardCompare(b.displayName) == .orderedAscending
+            case .added: return (a.addedAt ?? .distantPast) > (b.addedAt ?? .distantPast)
+            case .watched: return watched[a.id, default: .distantPast] > watched[b.id, default: .distantPast]
+            }
+        }
     }
 
     private func tools(visible: [FavoriteEntry]) -> some View {
@@ -154,7 +190,7 @@ struct FavoritesView: View {
             Text("\(library.favoriteEntries.count) 个").foregroundStyle(.secondary)
             Spacer()
             if let showAll { Button("查看全部", action: showAll).accessibilityIdentifier("favorites-open-all") }
-            Button(manage ? "完成管理" : "管理") { manage.toggle() }.disabled(library.favoriteEntries.isEmpty)
+            Button(manage ? "完成管理" : "管理") { manage.toggle(); selected.removeAll() }.disabled(library.favoriteEntries.isEmpty)
             if !preview {
                 NavigationLink("多屏观看", value: HomeRoute.selectMultiRoom)
                     .accessibilityIdentifier("favorites-multi-room")
@@ -172,6 +208,30 @@ struct FavoritesView: View {
     private var filters: some View {
         let filter = filter
         return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                TextField("搜索关注或标签", text: $query)
+                Picker("排序", selection: $sort) {
+                    ForEach(FavoriteSort.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Picker("标签", selection: $tagFilter) {
+                    Text("全部标签").tag("全部")
+                    ForEach(Array(Set(library.favoriteEntries.flatMap(\.tags))).sorted(), id: \.self) { Text($0).tag($0) }
+                }
+            }
+            if manage {
+                HStack {
+                    Button("全选结果") { selected.formUnion(filteredEntries.map(\.id)) }
+                    Button("反选结果") { selected.formSymmetricDifference(Set(filteredEntries.map(\.id))) }
+                    Button("设为特别关注") { library.setPriorities(true, ids: selected) }.disabled(selected.isEmpty)
+                    Button("取消特别关注") { library.setPriorities(false, ids: selected) }.disabled(selected.isEmpty)
+                    Button("取消关注 (\(selected.count))") { bulkUnfollow = true }.disabled(selected.isEmpty)
+                }
+                HStack {
+                    TextField("标签名称", text: $tagInput)
+                    Button("添加标签") { library.setTags(tagInput, adding: true, ids: selected) }.disabled(selected.isEmpty)
+                    Button("移除标签") { library.setTags(tagInput, adding: false, ids: selected) }.disabled(selected.isEmpty)
+                }
+            }
             HStack(spacing: 13) {
                 chip("按状态", selected: filter.filtersByStatus) {
                     if !filter.filtersByStatus { selectedFilter = .status(nil) }
@@ -216,7 +276,13 @@ struct FavoritesView: View {
                 ForEach(entries) { entry in
                     Group {
                         if manage {
-                            Menu { actions(entry) } label: { card(entry) }
+                            Button {
+                                if selected.contains(entry.id) { selected.remove(entry.id) } else { selected.insert(entry.id) }
+                            } label: {
+                                card(entry).overlay(alignment: .topTrailing) {
+                                    Image(systemName: selected.contains(entry.id) ? "checkmark.circle.fill" : "circle").padding(12)
+                                }
+                            }
                         } else {
                             NavigationLink(value: HomeRoute.room(entry.room, queue: queue)) { card(entry) }
                                 .contextMenu { actions(entry) }
@@ -243,7 +309,7 @@ struct FavoritesView: View {
         let presence = status.presence(for: entry.room)
         let platform = core.providers.first(where: { $0.id == entry.room.provider })?.title ?? entry.room.provider
         let title = entry.isPriority ? "★ \(entry.displayName)" : entry.displayName
-        return RoomTile(room: entry.room, heading: title, caption: "\(platform) · \(presence.title)",
+        return RoomTile(room: entry.room, heading: title, caption: "\(platform) · \(presence.title)" + (entry.tags.isEmpty ? "" : " · " + entry.tags.joined(separator: "、")),
                         showCover: showLiveCover && presence == .live,
                         coverOverride: presence == .live ? status.snapshots[entry.id]?.cover : nil)
     }

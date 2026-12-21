@@ -268,7 +268,7 @@ final class NativeCoreClient: ObservableObject {
         switch slot {
         case .douyin: return try ProviderAccountValidation.douyin(credential)
         case .kuaishou, .kuaishouSecondary: return try ProviderAccountValidation.kuaishou(credential)
-        case .xiaohongshu: return try ProviderAccountValidation.xiaohongshu(credential)
+        case .xiaohongshu, .huya: return try ProviderAccountValidation.xiaohongshu(credential)
         case .bilibili, .douyu:
             let cookie = try AccountCookie(credential.cookie)
             let normalized = AccountCredential(cookie: cookie.header)

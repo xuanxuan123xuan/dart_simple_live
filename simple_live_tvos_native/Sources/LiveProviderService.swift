@@ -39,6 +39,7 @@ struct RoomDescriptor: Identifiable, Hashable, Codable, Sendable {
     let cover: String
     let userName: String
     var isLive: Bool? = nil
+    var audience: String? = nil
 
     var id: String { key }
     var key: String { "\(provider):\(roomId)" }

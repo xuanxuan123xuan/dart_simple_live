@@ -270,8 +270,10 @@ actor KuaishouService: LiveProviderService, DanmakuService {
         } else {
             isLive = flags.contains(false) ? false : nil
         }
+        let audience = [item.text("watchingCount"), stream.text("watchingCount")]
+            .first { !$0.isEmpty }
         return RoomDescriptor(provider: "kuaishou", roomId: id, title: title, cover: normalizedImage(cover),
-                              userName: author.text("name"), isLive: isLive)
+                              userName: author.text("name"), isLive: isLive, audience: audience)
     }
 
     private func variants(_ id: String) async throws -> [MediaVariant] {

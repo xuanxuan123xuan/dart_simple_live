@@ -92,7 +92,10 @@ enum SyncArchive {
         if let favorites = plan.favorites {
             let rows = favorites.map { entry in
                 roomFields(entry.room).merging(["roomTitle": entry.room.title, "roomCover": entry.room.cover,
-                                                "addTime": stamp, "isSpecialFollow": entry.isPriority]) { _, value in value }
+                                                "addTime": entry.addedAt.map(timestamp) ?? stamp, "isSpecialFollow": entry.isPriority,
+                                                "tagNames": entry.tags, "tag": entry.tags.first ?? "全部",
+                                                "tagState": ["adds": (entry.tagState ?? FavoriteTagState()).adds.mapValues { Array($0).sorted() },
+                                                             "removed": (entry.tagState ?? FavoriteTagState()).removed.mapValues { Array($0).sorted() }]]) { _, value in value }
             }
             profile["followUsers"] = rows
             legacy[.follows] = rows

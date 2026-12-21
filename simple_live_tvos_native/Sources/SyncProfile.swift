@@ -82,7 +82,7 @@ struct SyncImportPlan {
 struct SyncProfile {
     static let maxBytes = 16 * 1024 * 1024
     static let sites: Set<String> = ["bilibili", "douyu", "huya", "douyin", "kuaishou", "xiaohongshu"]
-    static let accountSites = sites.subtracting(["huya"])
+    static let accountSites = sites
 
     var values: [SyncCategory: Any] = [:]
     var legacySettings: [String: Any] = [:]
@@ -134,8 +134,21 @@ struct SyncProfile {
         var plan = SyncImportPlan()
         if selection.categories.contains(.follows), let value = values[.follows] {
             let rows = try Self.rooms(value, category: .follows, plan: &plan)
-            plan.favorites = rows.map { room, row in
-                FavoriteEntry(room: room, isPriority: (row["isSpecialFollow"] as? NSNumber)?.doubleValue == 1)
+            plan.favorites = try rows.map { room, row in
+                let state: FavoriteTagState
+                if let raw = row["tagState"] {
+                    guard JSONSerialization.isValidJSONObject(raw),
+                          let data = try? JSONSerialization.data(withJSONObject: raw),
+                          let decoded = try? JSONDecoder().decode(FavoriteTagState.self, from: data) else {
+                        throw SyncError.invalidCategory(.follows)
+                    }
+                    state = decoded
+                } else {
+                    let names = (row["tagNames"] as? [String]) ?? (row["tag"] as? String).map { [$0] } ?? []
+                    state = FavoriteTagState.legacy(names)
+                }
+                return FavoriteEntry(room: room, isPriority: (row["isSpecialFollow"] as? NSNumber)?.doubleValue == 1,
+                                     tagState: state, addedAt: Self.parseDate(row["addTime"] as? String ?? ""))
             }
         }
         if selection.categories.contains(.histories), let value = values[.histories] {

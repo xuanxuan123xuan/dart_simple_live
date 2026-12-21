@@ -2,6 +2,32 @@ import XCTest
 @testable import SimpleLiveTVOS
 
 final class SyncProfileTests: XCTestCase {
+    @MainActor
+    func testConcurrentFavoriteTagMergeAndRoundTrip() async throws {
+        let suite = "TagMerge.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let room = RoomDescriptor(provider: "huya", roomId: "7", title: "房间", cover: "", userName: "主播")
+        let library = LibraryStore(defaults: defaults)
+        library.toggleFavorite(room)
+        library.setTags("游戏", adding: true, ids: [room.key])
+        let local = try XCTUnwrap(library.favoriteEntries.first?.tagState)
+        var remote = FavoriteTagState.legacy(["游戏"])
+        remote.remove("游戏")
+        let importer = SyncImporter(library: library)
+        var plan = SyncImportPlan()
+        plan.favorites = [FavoriteEntry(room: room, tagState: remote)]
+        try await importer.apply(plan, overwrite: false, confirmed: false)
+        XCTAssertEqual(library.favoriteEntries.first?.tags, ["游戏"])
+        XCTAssertTrue(library.favoriteEntries.first?.tagState?.adds["游戏"]?.isSuperset(of: local.adds["游戏"] ?? []) == true)
+        let archive = try SyncArchive.encode(library.syncBackup(selection: SyncSelection(categories: [.follows])))
+        let decoded = try SyncArchive.decode(archive, selection: SyncSelection(categories: [.follows]))
+        let roundTrip = try decoded.prepare(SyncSelection(categories: [.follows]))
+        XCTAssertEqual(roundTrip.favorites?.first?.tagState, library.favoriteEntries.first?.tagState)
+        library.setTags("游戏", adding: false, ids: [room.key])
+        XCTAssertEqual(library.favoriteEntries.first?.tags, [])
+    }
+
     static func fixture(_ name: String) throws -> Data {
         #if SWIFT_PACKAGE
         let bundle = Bundle.module

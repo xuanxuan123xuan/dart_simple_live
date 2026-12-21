@@ -20,6 +20,7 @@ struct WebDAVSyncView: View {
     @State private var progress: String?
     @State private var result: String?
     @State private var confirmUpload = false
+    @State private var overwriteRestore = false
     @AppStorage("simple_live_tvos.sync.webdav.lastUpload") private var lastUpload = 0.0
     @AppStorage("simple_live_tvos.sync.webdav.lastRestore") private var lastRestore = 0.0
 
@@ -50,6 +51,7 @@ struct WebDAVSyncView: View {
                 if category == nil {
                     Button("上传备份") { confirmUpload = true }
                 }
+                Toggle("覆盖本地数据", isOn: $overwriteRestore)
                 Button("下载并恢复") { job = Job(action: .download) }
                     .accessibilityIdentifier("webdav-sync-restore")
             }
@@ -142,7 +144,7 @@ struct WebDAVSyncView: View {
                 progress = "校验备份"
                 let profile = try SyncArchive.decode(archive, selection: selection)
                 progress = "处理导入"
-                let summary = try await receiver.receive(profile, selection: selection, overwrite: true)
+                let summary = try await receiver.receive(profile, selection: selection, overwrite: overwriteRestore)
                 lastRestore = Date().timeIntervalSince1970
                 result = "恢复完成 · \(summary)"
             }

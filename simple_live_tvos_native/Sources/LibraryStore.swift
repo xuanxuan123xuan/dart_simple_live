@@ -1,9 +1,38 @@
 import Foundation
 import Combine
 
+struct FavoriteTagState: Codable, Equatable {
+    var adds: [String: Set<String>] = [:]
+    var removed: [String: Set<String>] = [:]
+
+    var active: [String] {
+        adds.keys.filter { !(adds[$0, default: []].subtracting(removed[$0, default: []])).isEmpty }.sorted()
+    }
+    mutating func add(_ name: String) {
+        guard !active.contains(name) else { return }
+        adds[name, default: []].insert(UUID().uuidString.lowercased())
+    }
+    mutating func remove(_ name: String) {
+        removed[name, default: []].formUnion(adds[name, default: []])
+        removed[name, default: []].insert("legacy")
+    }
+    mutating func merge(_ other: Self) {
+        for (name, tokens) in other.adds { adds[name, default: []].formUnion(tokens) }
+        for (name, tokens) in other.removed { removed[name, default: []].formUnion(tokens) }
+    }
+    static func legacy(_ names: [String]) -> Self {
+        var state = Self()
+        for name in names where !name.isEmpty && name != "全部" { state.adds[name, default: []].insert("legacy") }
+        return state
+    }
+}
+
 struct FavoriteEntry: Codable, Equatable, Identifiable {
     let room: RoomDescriptor
     var isPriority = false
+    var tagState: FavoriteTagState? = nil
+    var addedAt: Date? = nil
+    var tags: [String] { tagState?.active ?? [] }
     var id: String { room.key }
     var displayName: String { room.userName.isEmpty ? room.title : room.userName }
 }
@@ -55,7 +84,7 @@ final class LibraryStore: ObservableObject {
         if let index = favoriteEntries.firstIndex(where: { $0.id == room.key }) {
             favoriteEntries.remove(at: index)
         } else {
-            favoriteEntries.insert(FavoriteEntry(room: room), at: 0)
+            favoriteEntries.insert(FavoriteEntry(room: room, addedAt: Date()), at: 0)
         }
         saveFavorites()
     }
@@ -64,6 +93,29 @@ final class LibraryStore: ObservableObject {
         guard let index = favoriteEntries.firstIndex(where: { $0.id == room.key }),
               favoriteEntries[index].isPriority != value else { return }
         favoriteEntries[index].isPriority = value
+        saveFavorites()
+    }
+
+    func setTags(_ name: String, adding: Bool, ids: Set<String>) {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !label.isEmpty, label != "全部" else { return }
+        for index in favoriteEntries.indices where ids.contains(favoriteEntries[index].id) {
+            var state = favoriteEntries[index].tagState ?? FavoriteTagState()
+            if adding { state.add(label) } else { state.remove(label) }
+            favoriteEntries[index].tagState = state
+        }
+        saveFavorites()
+    }
+
+    func setPriorities(_ value: Bool, ids: Set<String>) {
+        for index in favoriteEntries.indices where ids.contains(favoriteEntries[index].id) {
+            favoriteEntries[index].isPriority = value
+        }
+        saveFavorites()
+    }
+
+    func removeFavorites(_ ids: Set<String>) {
+        favoriteEntries.removeAll { ids.contains($0.id) }
         saveFavorites()
     }
 
@@ -139,7 +191,7 @@ final class LibraryStore: ObservableObject {
                    beforeCommit: (() throws -> Void)?) throws {
         func replaces(_ category: SyncCategory) -> Bool { overwrite && !plan.mergeOnly.contains(category) }
         let favorites = plan.favorites.map { entries in
-            Self.unique(replaces(.follows) ? entries : favoriteEntries + entries)
+            Self.mergeFavorites(replaces(.follows) ? entries : favoriteEntries + entries)
         }
         let history = plan.histories.map { entries in
             Self.sortedHistory(replaces(.histories) ? entries : historyEntries + entries)
@@ -170,6 +222,22 @@ final class LibraryStore: ObservableObject {
         if selection.categories.contains(.shields) { plan.shields = blockedWords }
         if selection.categories.contains(.settings) { plan.settings = SyncPreferences.read(defaults) }
         return plan
+    }
+
+    private static func mergeFavorites(_ entries: [FavoriteEntry]) -> [FavoriteEntry] {
+        var result: [FavoriteEntry] = []
+        var positions: [String: Int] = [:]
+        for entry in entries {
+            if let index = positions[entry.id] {
+                var state = result[index].tagState ?? FavoriteTagState()
+                state.merge(entry.tagState ?? FavoriteTagState())
+                result[index].tagState = state
+            } else {
+                positions[entry.id] = result.count
+                result.append(entry)
+            }
+        }
+        return result
     }
 
     private static func sortedHistory(_ entries: [HistoryEntry]) -> [HistoryEntry] {

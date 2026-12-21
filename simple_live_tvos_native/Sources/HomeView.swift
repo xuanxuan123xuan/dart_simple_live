@@ -626,6 +626,9 @@ struct RoomTile: View {
                     .lineLimit(1)
                 if let caption {
                     Text(caption).font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1)
+                } else if let audience = room.audience, !audience.isEmpty {
+                    Text("\(room.userName) · \(audience) 人观看")
+                        .font(.system(size: 20)).foregroundStyle(.secondary).lineLimit(1)
                 } else if showsLiveStatus, let isLive = room.isLive {
                     Label(isLive ? "直播中" : "未开播", systemImage: isLive ? "dot.radiowaves.left.and.right" : "moon")
                         .font(.system(size: 20))

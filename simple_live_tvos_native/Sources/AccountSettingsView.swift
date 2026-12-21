@@ -131,6 +131,7 @@ private extension AccountSlot {
         switch self {
         case .bilibili: "哔哩哔哩"
         case .douyu: "斗鱼"
+        case .huya: "虎牙"
         case .douyin: "抖音"
         case .kuaishou: "快手主账号"
         case .kuaishouSecondary: "快手备用账号"
