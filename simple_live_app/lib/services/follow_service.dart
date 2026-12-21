@@ -344,8 +344,9 @@ class FollowService extends GetxService {
     if (enabled) await LiveNotificationService.requestPermissionIfNeeded();
     for (final user in users) {
       user.setSpecialFollow(enabled, followList);
-      if (enabled && user.liveStatus.value != 0)
+      if (enabled && user.liveStatus.value != 0) {
         _liveNotifyReadyIds.add(user.id);
+      }
       if (enabled && user.liveStatus.value == 2) {
         _liveNotifySentIds.add(user.id);
       } else {

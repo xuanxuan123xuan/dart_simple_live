@@ -25,6 +25,7 @@ class AnchorCard extends StatelessWidget {
   final int liveStatus;
   final bool autofocus;
   final bool playing;
+  final String playingLabel;
   final bool showLiveCover;
   final Function()? onTap;
   final Function()? onLongPress;
@@ -46,6 +47,7 @@ class AnchorCard extends StatelessWidget {
     this.roomCover = "",
     this.autofocus = false,
     this.playing = false,
+    this.playingLabel = "正在观看",
     this.showLiveCover = false,
     this.focusNode,
     this.onTap,
@@ -187,7 +189,7 @@ class AnchorCard extends StatelessWidget {
                     ),
                     if (playing)
                       _buildBadge(
-                        text: "正在观看",
+                        text: playingLabel,
                         active: true,
                         focused: focused,
                       ),
@@ -264,7 +266,7 @@ class AnchorCard extends StatelessWidget {
                     if (playing) ...[
                       SizedBox(width: 10.w),
                       _buildBadge(
-                        text: "正在观看",
+                        text: playingLabel,
                         active: true,
                         focused: focused,
                       ),
@@ -409,7 +411,7 @@ class AnchorCard extends StatelessWidget {
               ),
               if (playing)
                 _buildBadge(
-                  text: "正在观看",
+                  text: playingLabel,
                   active: true,
                   focused: focused,
                 ),
@@ -486,7 +488,7 @@ class AnchorCard extends StatelessWidget {
               top: 10.w,
               right: 10.w,
               child: _buildBadge(
-                text: "正在观看",
+                text: playingLabel,
                 active: true,
                 focused: false,
               ),

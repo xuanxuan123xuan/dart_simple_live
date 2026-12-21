@@ -137,6 +137,8 @@ bool applyFollowPreviewDetail(
   return true;
 }
 
+enum TvFollowSort { defaultOrder, followed, name, platform, live, watched }
+
 class FollowUserService extends BasePageController<FollowUser> {
   static const Duration updateStatusCooldown = Duration(seconds: 10);
   static const Duration enterRefreshReuseWindow = Duration(minutes: 2);
@@ -156,6 +158,23 @@ class FollowUserService extends BasePageController<FollowUser> {
   RxList<FollowUser> livingList = RxList<FollowUser>();
   final Set<String> _previewRefreshingKeys = <String>{};
   var searchKeyword = "".obs;
+  final selectedTag = ''.obs;
+  final followSort = TvFollowSort.defaultOrder.obs;
+  List<String> get availableTags =>
+      (allList.expand((user) => user.tagNames).toSet().toList()..sort());
+  List<FollowUser> get filteredFollowUsers => _buildDisplaySource();
+  void setTagFilter(String tag) {
+    selectedTag.value = tag;
+    currentDisplayPage.value = 1;
+    sortList();
+  }
+
+  void setFollowSort(TvFollowSort value) {
+    followSort.value = value;
+    currentDisplayPage.value = 1;
+    sortList();
+  }
+
   var currentDisplayPage = 1.obs;
   var totalDisplayPages = 1.obs;
   var paginationEnabled = false.obs;
@@ -476,7 +495,41 @@ class FollowUserService extends BasePageController<FollowUser> {
         (item) => item.userName.toLowerCase().contains(keyword),
       );
     }
-    return _sortFollowUsers(items);
+    final tag = selectedTag.value;
+    if (tag.isNotEmpty) {
+      items = items.where((item) => item.tagNames.contains(tag));
+    }
+    final result = _sortFollowUsers(items);
+    if (followSort.value == TvFollowSort.defaultOrder) return result;
+    final history = followSort.value == TvFollowSort.watched
+        ? {
+            for (final item in DBService.instance.getHistores())
+              item.id: item.updateTime
+          }
+        : <String, DateTime>{};
+    final textOrder = LiveTextOrder();
+    result.sort((a, b) {
+      if (a.inPinnedSequence != b.inPinnedSequence) {
+        return a.inPinnedSequence ? -1 : 1;
+      }
+      if (a.inPinnedSequence) {
+        final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
+        if (order != 0) return order;
+      }
+      final order = switch (followSort.value) {
+        TvFollowSort.defaultOrder => 0,
+        TvFollowSort.followed => b.addTime.compareTo(a.addTime),
+        TvFollowSort.name => textOrder.compare(a.userName, b.userName),
+        TvFollowSort.platform => textOrder.compare(
+            Sites.allSites[a.siteId]?.name ?? a.siteId,
+            Sites.allSites[b.siteId]?.name ?? b.siteId),
+        TvFollowSort.live => b.liveStatus.value.compareTo(a.liveStatus.value),
+        TvFollowSort.watched => (history[b.id] ?? DateTime(1970))
+            .compareTo(history[a.id] ?? DateTime(1970)),
+      };
+      return order != 0 ? order : a.id.compareTo(b.id);
+    });
+    return result;
   }
 
   void setSearchKeyword(String value) {

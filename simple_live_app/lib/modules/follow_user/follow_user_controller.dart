@@ -95,7 +95,9 @@ class FollowUserController extends BasePageController<FollowUser> {
   Future<void> batchUnfollow() async {
     if (batchKeys.isEmpty ||
         !await Utils.showAlertDialog('确定取消关注选中的 ${batchKeys.length} 个主播吗?',
-            title: '批量取消关注')) return;
+            title: '批量取消关注')) {
+      return;
+    }
     await FollowService.instance.batchUnfollow(batchItems);
     batchKeys.clear();
     batchMode.value = false;
@@ -443,8 +445,9 @@ class FollowUserController extends BasePageController<FollowUser> {
     };
     final textOrder = LiveTextOrder();
     result.sort((a, b) {
-      if (a.inPinnedSequence != b.inPinnedSequence)
+      if (a.inPinnedSequence != b.inPinnedSequence) {
         return a.inPinnedSequence ? -1 : 1;
+      }
       if (a.inPinnedSequence) {
         final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
         if (order != 0) return order;

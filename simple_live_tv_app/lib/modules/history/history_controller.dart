@@ -1,3 +1,4 @@
+import 'package:simple_live_tv_app/app/app_focus_node.dart';
 import 'package:simple_live_core/simple_live_core.dart' show LiveTextOrder;
 import 'package:simple_live_tv_app/app/controller/base_controller.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
@@ -9,6 +10,18 @@ import 'package:simple_live_tv_app/services/db_service.dart';
 enum HistorySort { time, name, platform }
 
 class HistoryController extends BasePageController<History> {
+  final _focusNodes = <String, AppFocusNode>{};
+  AppFocusNode node(String key) =>
+      _focusNodes.putIfAbsent(key, AppFocusNode.new);
+
+  @override
+  void onClose() {
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    super.onClose();
+  }
+
   final search = ''.obs;
   final sort = HistorySort.time.obs;
   final selecting = false.obs;
@@ -52,7 +65,9 @@ class HistoryController extends BasePageController<History> {
   Future<void> deleteSelected() async {
     if (selected.isEmpty ||
         !await Utils.showAlertDialog('确定删除选中的 ${selected.length} 条记录吗?',
-            title: '删除记录')) return;
+            title: '删除记录')) {
+      return;
+    }
     await DBService.instance.historyBox.deleteAll(selected.toList());
     selected.clear();
     selecting.value = false;

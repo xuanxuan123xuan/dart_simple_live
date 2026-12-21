@@ -14,6 +14,7 @@ import 'package:simple_live_tv_app/app/tv_menu_key_gesture.dart';
 import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/models/db/follow_user.dart';
 import 'package:simple_live_tv_app/modules/follow_user/tv_follow_grid_layout.dart';
+import 'package:simple_live_tv_app/modules/follow_user/follow_management_page.dart';
 import 'package:simple_live_tv_app/modules/live_room/live_room_channel.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_tv_app/routes/app_navigation.dart';
@@ -38,7 +39,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
   final Map<String, AppFocusNode> _focusNodes = <String, AppFocusNode>{};
   final AppFocusNode _pageFocusNode = AppFocusNode();
   final _menuKeyGesture = TvMenuKeyGesture(
-    onShortPress: () => unawaited(FollowUserService.instance.refreshAllStatus()),
+    onShortPress: () =>
+        unawaited(FollowUserService.instance.refreshAllStatus()),
   );
   final AppFocusNode _backFocusNode = AppFocusNode();
   final AppFocusNode _searchFocusNode = AppFocusNode();
@@ -708,6 +710,18 @@ class _FollowUserPageState extends State<FollowUserPage> {
       if (settings.followRefreshOnEnter.value) "进入关注页自动刷新（首页始终刷新）",
       if (FollowUserService.instance.searchKeyword.value.isNotEmpty)
         "搜索：${FollowUserService.instance.searchKeyword.value}",
+      if (FollowUserService.instance.selectedTag.value.isNotEmpty)
+        "标签：${FollowUserService.instance.selectedTag.value}",
+      if (FollowUserService.instance.followSort.value !=
+          TvFollowSort.defaultOrder)
+        "排序：${[
+          '默认',
+          '关注时间',
+          '名称',
+          '平台',
+          '直播状态',
+          '最近观看'
+        ][FollowUserService.instance.followSort.value.index]}",
     ];
     if (labels.length == 1 &&
         labels.first ==
@@ -790,6 +804,13 @@ class _FollowUserPageState extends State<FollowUserPage> {
           padding: AppStyle.edgeInsetsA24,
           children: [
             Text("显示与筛选", style: AppStyle.titleStyleWhite),
+            AppStyle.vGap16,
+            _buildToggleButton(
+                label: '关注管理、标签与排序',
+                onTap: () {
+                  Get.back();
+                  Get.to(() => const FollowManagementPage());
+                }),
             AppStyle.vGap24,
             Text(
               "显示样式",

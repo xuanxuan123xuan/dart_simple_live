@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_tv_app/app/app_focus_node.dart';
+import 'package:simple_live_tv_app/app/utils.dart';
 import 'package:simple_live_tv_app/app/app_style.dart';
 import 'package:simple_live_tv_app/modules/history/history_controller.dart';
 import 'package:simple_live_tv_app/modules/live_room/live_room_channel.dart';
@@ -24,7 +24,7 @@ class HistoryPage extends GetView<HistoryController> {
             children: [
               AppStyle.hGap48,
               HighlightButton(
-                focusNode: AppFocusNode(),
+                focusNode: controller.node('back'),
                 iconData: Icons.arrow_back,
                 text: "返回",
                 autofocus: true,
@@ -43,7 +43,7 @@ class HistoryPage extends GetView<HistoryController> {
               AppStyle.hGap24,
               const Spacer(),
               HighlightButton(
-                focusNode: AppFocusNode(),
+                focusNode: controller.node('clear'),
                 iconData: Icons.delete_outline_rounded,
                 text: "清空",
                 onTap: () {
@@ -56,38 +56,23 @@ class HistoryPage extends GetView<HistoryController> {
           AppStyle.vGap24,
           Obx(() => Wrap(spacing: 12, children: [
                 HighlightButton(
-                    focusNode: AppFocusNode(),
-                    text: '搜索',
+                    focusNode: controller.node('search'),
+                    text: controller.search.value.isEmpty ? '搜索' : '更改搜索',
                     iconData: Icons.search,
                     onTap: () async {
-                      final field =
-                          TextEditingController(text: controller.search.value);
-                      final result = await showDialog<String>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                                title: const Text('搜索主播、房间号或平台'),
-                                content: TextField(
-                                    controller: field,
-                                    autofocus: true,
-                                    onSubmitted: (value) =>
-                                        Navigator.pop(context, value)),
-                                actions: [
-                                  TextButton(
-                                      onPressed: () => Navigator.pop(context),
-                                      child: const Text('取消')),
-                                  TextButton(
-                                      onPressed: () =>
-                                          Navigator.pop(context, field.text),
-                                      child: const Text('搜索'))
-                                ],
-                              ));
+                      final result = await Utils.showEditTextDialog(
+                        controller.search.value,
+                        title: '搜索主播、房间号或平台',
+                        confirm: '搜索',
+                        validate: (_) => true,
+                      );
                       if (result != null) {
                         controller.search.value = result;
                         controller.applyFilters();
                       }
                     }),
                 HighlightButton(
-                    focusNode: AppFocusNode(),
+                    focusNode: controller.node('sort'),
                     text: '排序：${switch (controller.sort.value) {
                       HistorySort.time => '时间',
                       HistorySort.name => '名称',
@@ -101,7 +86,7 @@ class HistoryPage extends GetView<HistoryController> {
                       controller.applyFilters();
                     }),
                 HighlightButton(
-                    focusNode: AppFocusNode(),
+                    focusNode: controller.node('select'),
                     text: controller.selecting.value ? '退出多选' : '多选',
                     iconData: Icons.checklist,
                     onTap: () {
@@ -110,17 +95,17 @@ class HistoryPage extends GetView<HistoryController> {
                     }),
                 if (controller.selecting.value) ...[
                   HighlightButton(
-                      focusNode: AppFocusNode(),
+                      focusNode: controller.node('all'),
                       text: '全选',
                       iconData: Icons.select_all,
                       onTap: controller.selectAll),
                   HighlightButton(
-                      focusNode: AppFocusNode(),
+                      focusNode: controller.node('invert'),
                       text: '反选',
                       iconData: Icons.flip,
                       onTap: controller.invert),
                   HighlightButton(
-                      focusNode: AppFocusNode(),
+                      focusNode: controller.node('delete'),
                       text: '删除 ${controller.selected.length}',
                       iconData: Icons.delete,
                       onTap: controller.deleteSelected),
@@ -145,18 +130,23 @@ class HistoryPage extends GetView<HistoryController> {
                             roomId: entry.roomId,
                           ))
                       .toList(growable: false);
-                  return AnchorCard(
-                    face: item.face,
-                    name: item.userName,
-                    siteId: item.siteId,
-                    liveStatus: 0,
-                    roomId: item.roomId,
-                    channels: channels,
-                    playing: controller.selected.contains(item.id),
-                    onTap: controller.selecting.value
-                        ? () => controller.toggle(item.id)
-                        : null,
-                  );
+                  return Obx(() => AnchorCard(
+                        focusNode: controller.node("history:${item.id}"),
+                        playingLabel: "已选中",
+                        face: item.face,
+                        name: item.userName,
+                        siteId: item.siteId,
+                        liveStatus: 0,
+                        roomId: item.roomId,
+                        channels: channels,
+                        playing: controller.selected.contains(item.id),
+                        onTap: controller.selecting.value
+                            ? () => controller.toggle(item.id)
+                            : null,
+                        onLongPress: controller.selecting.value
+                            ? null
+                            : () => controller.removeItem(item),
+                      ));
                 },
               ),
             ),

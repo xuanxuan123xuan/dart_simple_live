@@ -69,26 +69,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ),
           ),
-          PopupMenuButton<FollowSort>(
-            tooltip: '排序',
-            icon: const Icon(Icons.sort),
-            onSelected: (value) {
-              controller.followSort.value = value;
-              controller.filterData();
-            },
-            itemBuilder: (_) => FollowSort.values
-                .map((value) => PopupMenuItem(
-                    value: value,
-                    child: Text(switch (value) {
-                      FollowSort.defaultOrder => '默认排序',
-                      FollowSort.followed => '关注时间',
-                      FollowSort.name => '名称',
-                      FollowSort.platform => '平台',
-                      FollowSort.live => '直播状态',
-                      FollowSort.watched => '最近观看',
-                    })))
-                .toList(),
-          ),
           IconButton(
             tooltip: "显示与筛选",
             onPressed: () => _showDisplaySheet(context, controller),
@@ -147,18 +127,20 @@ class _FollowUserPageState extends State<FollowUserPage> {
               final windows = mode == DesktopMultiRoomMode.windows;
               final start = windows ? "开始分窗" : "开始同屏";
               return TextButton.icon(
-                onPressed: selecting
-                    ? controller.openSelectedMultiRooms
-                    : () async {
-                        if (mode == null) {
-                          final chosen = await chooseDesktopMultiRoomMode(
-                            context,
-                            AppSettingsController.instance,
-                          );
-                          if (!chosen || !mounted) return;
-                        }
-                        controller.toggleMultiSelectMode();
-                      },
+                onPressed: controller.batchMode.value
+                    ? null
+                    : selecting
+                        ? controller.openSelectedMultiRooms
+                        : () async {
+                            if (mode == null) {
+                              final chosen = await chooseDesktopMultiRoomMode(
+                                context,
+                                AppSettingsController.instance,
+                              );
+                              if (!chosen || !mounted) return;
+                            }
+                            controller.toggleMultiSelectMode();
+                          },
                 icon: Icon(windows ? Icons.filter_none : Icons.grid_view),
                 label: Text(
                   selecting
@@ -240,6 +222,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   );
                   break;
                 case "batch":
+                  if (controller.multiSelectMode.value) {
+                    controller.toggleMultiSelectMode();
+                  }
                   controller.batchMode.value = true;
                   break;
                 case "tags":
@@ -345,9 +330,11 @@ class _FollowUserPageState extends State<FollowUserPage> {
                       onLongPress: () {
                         FollowTagManager(controller: controller).pickFor(item);
                       },
-                      playing: controller.batchKeys.contains(item.id) ||
-                          controller.isSelectedForMultiRoom(item) ||
-                          isCurrent,
+                      playing: controller.batchMode.value
+                          ? controller.batchKeys.contains(item.id)
+                          : controller.isSelectedForMultiRoom(item) ||
+                              isCurrent,
+                      playingLabel: controller.batchMode.value ? '已选中' : '正在观看',
                     );
                   },
                 ),
@@ -420,6 +407,26 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         onTap: () => controller.setGroupMode(
                           FollowGroupMode.platform,
                         ),
+                      ),
+                      PopupMenuButton<FollowSort>(
+                        tooltip: '排序',
+                        icon: const Icon(Icons.sort),
+                        onSelected: (value) {
+                          controller.followSort.value = value;
+                          controller.filterData();
+                        },
+                        itemBuilder: (_) => FollowSort.values
+                            .map((value) => PopupMenuItem(
+                                value: value,
+                                child: Text(switch (value) {
+                                  FollowSort.defaultOrder => '默认排序',
+                                  FollowSort.followed => '关注时间',
+                                  FollowSort.name => '名称',
+                                  FollowSort.platform => '平台',
+                                  FollowSort.live => '直播状态',
+                                  FollowSort.watched => '最近观看',
+                                })))
+                            .toList(),
                       ),
                       _buildGroupModeButton(
                         context,
