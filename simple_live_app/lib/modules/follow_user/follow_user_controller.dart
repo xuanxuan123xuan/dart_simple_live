@@ -72,6 +72,38 @@ class FollowUserController extends BasePageController<FollowUser> {
   var selectedGroupId = "all".obs;
   var searchKeyword = "".obs;
   var multiSelectMode = false.obs;
+  final batchMode = false.obs;
+  final batchKeys = <String>{}.obs;
+  List<FollowUser> get batchItems => FollowService.instance.followList
+      .where((item) => batchKeys.contains(item.id))
+      .toList();
+  void toggleBatch(FollowUser item) {
+    if (!batchKeys.remove(item.id)) batchKeys.add(item.id);
+  }
+
+  void selectFiltered() =>
+      batchKeys.addAll(_buildFilteredList().map((item) => item.id));
+  void invertFiltered() {
+    for (final item in _buildFilteredList()) {
+      toggleBatch(item);
+    }
+  }
+
+  Future<void> batchUnfollow() async {
+    if (batchKeys.isEmpty ||
+        !await Utils.showAlertDialog('确定取消关注选中的 ${batchKeys.length} 个主播吗?',
+            title: '批量取消关注')) return;
+    await FollowService.instance.batchUnfollow(batchItems);
+    batchKeys.clear();
+    batchMode.value = false;
+    filterData();
+  }
+
+  Future<void> batchSpecial(bool enabled) async {
+    await FollowService.instance.batchSpecial(batchItems, enabled);
+    filterData();
+  }
+
   RxSet<String> selectedMultiRoomKeys = <String>{}.obs;
   var selectedMultiRoomCount = 0.obs;
   var currentDisplayPage = 1.obs;
@@ -364,7 +396,8 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (groupMode.value == FollowGroupMode.tag) {
       final name = selected.title;
       return FollowService.instance.sortFollowUsers(
-        _distinctFollowUsers(source.where((item) => item.tag == name)),
+        _distinctFollowUsers(
+            source.where((item) => item.tagNames.contains(name))),
       );
     }
     final liveStatus = selected.liveStatus;
@@ -574,23 +607,16 @@ class FollowUserController extends BasePageController<FollowUser> {
   }
 
   Future<void> _detachTag(FollowUser item) async {
-    final old = userTagList.firstWhereOrNull((tag) => tag.tag == item.tag);
-    if (old == null) return;
-    await FollowService.instance.updateFollowUserTag(
-      old.copyWith(userId: old.userId.where((id) => id != item.id).toList()),
-    );
+    await FollowService.instance
+        .editFollowTags([item], remove: item.tagNames.toList());
   }
 
   Future<void> setItemTag(FollowUser item, FollowUserTag target) async {
-    if (target.tag == item.tag) return;
-    await _detachTag(item);
-    if (target != allTag) {
-      await FollowService.instance.updateFollowUserTag(
-        target.copyWith(userId: {...target.userId, item.id}.toList()),
-      );
-    }
-    item.tag = target.tag;
-    await FollowService.instance.addFollow(item);
+    await FollowService.instance.editFollowTags(
+      [item],
+      add: target == allTag ? [] : [target.tag],
+      remove: item.tagNames.where((name) => name != target.tag).toList(),
+    );
     filterData();
   }
 

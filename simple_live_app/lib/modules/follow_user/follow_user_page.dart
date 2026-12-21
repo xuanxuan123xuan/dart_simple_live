@@ -158,6 +158,45 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ),
           ],
+          Obx(() => controller.batchMode.value
+              ? PopupMenuButton<String>(
+                  tooltip: '批量操作',
+                  icon: Badge(
+                      label: Text('${controller.batchKeys.length}'),
+                      child: const Icon(Icons.checklist)),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'all':
+                        controller.selectFiltered();
+                        break;
+                      case 'invert':
+                        controller.invertFiltered();
+                        break;
+                      case 'special':
+                        controller.batchSpecial(true);
+                        break;
+                      case 'normal':
+                        controller.batchSpecial(false);
+                        break;
+                      case 'delete':
+                        controller.batchUnfollow();
+                        break;
+                      case 'exit':
+                        controller.batchKeys.clear();
+                        controller.batchMode.value = false;
+                        break;
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'all', child: Text('全选筛选结果')),
+                    PopupMenuItem(value: 'invert', child: Text('反选筛选结果')),
+                    PopupMenuItem(value: 'special', child: Text('设为特别关注')),
+                    PopupMenuItem(value: 'normal', child: Text('取消特别关注')),
+                    PopupMenuItem(value: 'delete', child: Text('取消关注')),
+                    PopupMenuItem(value: 'exit', child: Text('退出多选')),
+                  ],
+                )
+              : const SizedBox.shrink()),
           GlassPopupMenu<String>(
             tooltip: "更多",
             icon: const Icon(Icons.more_vert),
@@ -165,6 +204,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
               GlassPopupMenuItem("data", "数据管理",
                   icon: Remix.file_transfer_line),
               GlassPopupMenuItem("tags", "标签管理", icon: Remix.price_tag_line),
+              GlassPopupMenuItem("batch", "批量管理", icon: Icons.checklist),
             ],
             onSelected: (value) {
               switch (value) {
@@ -173,6 +213,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
                     RoutePath.kProfileBackup,
                     arguments: ProfileBackupController.kFollowDataArgument,
                   );
+                  break;
+                case "batch":
+                  controller.batchMode.value = true;
                   break;
                 case "tags":
                   FollowTagManager.show(controller);
@@ -208,6 +251,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
             () {
               // Establish the dependency for the selected multi-room count.
               controller.selectedMultiRoomCount.value;
+              controller.batchKeys.length;
+              controller.batchMode.value;
               final layout = _resolveLayoutSpec(context, controller);
               final gridPadding = EdgeInsets.only(
                 left: 8,
@@ -261,6 +306,10 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         controller.removeItem(item);
                       },
                       onTap: () {
+                        if (controller.batchMode.value) {
+                          controller.toggleBatch(item);
+                          return;
+                        }
                         if (PlatformUtils.supportsInlineMultiRoom &&
                             controller.multiSelectMode.value) {
                           controller.toggleMultiRoomItem(item);
@@ -271,8 +320,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
                       onLongPress: () {
                         FollowTagManager(controller: controller).pickFor(item);
                       },
-                      playing:
-                          controller.isSelectedForMultiRoom(item) || isCurrent,
+                      playing: controller.batchKeys.contains(item.id) ||
+                          controller.isSelectedForMultiRoom(item) ||
+                          isCurrent,
                     );
                   },
                 ),

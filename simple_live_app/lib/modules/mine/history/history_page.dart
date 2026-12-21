@@ -33,94 +33,163 @@ class HistoryPage extends GetView<HistoryController> {
           ),
         ],
       ),
-      body: PageGridView(
-        padding: AppStyle.pagePadding(),
-        crossAxisSpacing: 12,
-        crossAxisCount: rowCount,
-        pageController: controller,
-        firstRefresh: true,
-        itemBuilder: (_, i) {
-          var item = controller.list[i];
-          var site = Sites.allSites[item.siteId]!;
-          return Dismissible(
-            key: ValueKey(item.id),
-            direction: DismissDirection.endToStart,
-            background: Container(
-              color: Colors.red,
-              padding: AppStyle.edgeInsetsA12,
-              alignment: Alignment.centerRight,
-              child: const Icon(
-                Icons.delete,
-                color: Colors.white,
-              ),
+      body: Column(children: [
+        Padding(
+          padding: AppStyle.edgeInsetsA12,
+          child: Row(children: [
+            Expanded(
+                child: TextField(
+              decoration: const InputDecoration(
+                  labelText: '搜索主播、房间号或平台', prefixIcon: Icon(Icons.search)),
+              onChanged: (value) {
+                controller.search.value = value;
+                controller.applyFilters();
+              },
+            )),
+            PopupMenuButton<HistorySort>(
+              icon: const Icon(Icons.sort),
+              onSelected: (value) {
+                controller.sort.value = value;
+                controller.applyFilters();
+              },
+              itemBuilder: (_) => HistorySort.values
+                  .map((value) => PopupMenuItem(
+                        value: value,
+                        child: Text(switch (value) {
+                          HistorySort.time => '按时间',
+                          HistorySort.name => '按名称',
+                          HistorySort.platform => '按平台'
+                        }),
+                      ))
+                  .toList(),
             ),
-            confirmDismiss: (direction) async {
-              return await Utils.showAlertDialog("确定要删除此记录吗?", title: "删除记录");
-            },
-            onDismissed: (_) {
-              controller.removeItem(item);
-            },
-            child: ListTile(
-              leading: NetImage(
-                item.face,
-                width: 48,
-                height: 48,
-                borderRadius: 24,
+            Obx(() => TextButton(
+                onPressed: () {
+                  controller.selecting.toggle();
+                  controller.selected.clear();
+                },
+                child: Text(controller.selecting.value ? '取消' : '多选'))),
+          ]),
+        ),
+        Obx(() => controller.selecting.value
+            ? Wrap(children: [
+                TextButton(
+                    onPressed: controller.selectVisible,
+                    child: const Text('全选当前结果')),
+                TextButton(
+                    onPressed: controller.invertVisible,
+                    child: const Text('反选')),
+                TextButton(
+                    onPressed: controller.deleteSelected,
+                    child: Text('删除 (${controller.selected.length})')),
+              ])
+            : const SizedBox.shrink()),
+        Expanded(
+            child: PageGridView(
+          padding: AppStyle.pagePadding(),
+          crossAxisSpacing: 12,
+          crossAxisCount: rowCount,
+          pageController: controller,
+          firstRefresh: true,
+          itemBuilder: (_, i) {
+            var item = controller.list[i];
+            var site = Sites.allSites[item.siteId]!;
+            return Dismissible(
+              key: ValueKey(item.id),
+              direction: DismissDirection.endToStart,
+              background: Container(
+                color: Colors.red,
+                padding: AppStyle.edgeInsetsA12,
+                alignment: Alignment.centerRight,
+                child: const Icon(
+                  Icons.delete,
+                  color: Colors.white,
+                ),
               ),
-              title: Text(item.userName),
-              subtitle: Row(
-                children: [
-                  Expanded(
-                    child: Row(
+              confirmDismiss: (direction) async {
+                if (controller.selecting.value) return false;
+                return await Utils.showAlertDialog("确定要删除此记录吗?", title: "删除记录");
+              },
+              onDismissed: (_) {
+                controller.removeItem(item);
+              },
+              child: Obx(() => ListTile(
+                    trailing: controller.selecting.value
+                        ? Checkbox(
+                            value: controller.selected.contains(item.id),
+                            onChanged: (_) =>
+                                controller.toggleSelection(item.id))
+                        : null,
+                    leading: NetImage(
+                      item.face,
+                      width: 48,
+                      height: 48,
+                      borderRadius: 24,
+                    ),
+                    title: Text(item.userName),
+                    subtitle: Row(
                       children: [
-                        Image.asset(
-                          site.logo,
-                          width: 20,
-                        ),
-                        AppStyle.hGap4,
-                        Text(
-                          site.name,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey,
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Image.asset(
+                                site.logo,
+                                width: 20,
+                              ),
+                              AppStyle.hGap4,
+                              Text(
+                                site.name,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        Text(
+                          Utils.parseTime(item.updateTime),
+                          style:
+                              const TextStyle(fontSize: 12, color: Colors.grey),
                         ),
                       ],
                     ),
-                  ),
-                  Text(
-                    Utils.parseTime(item.updateTime),
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ],
-              ),
-              onTap: () {
-                final onRoomSelected = controller.onRoomSelected;
-                if (onRoomSelected != null) {
-                  Get.back();
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    onRoomSelected(site, item.roomId);
-                  });
-                  return;
-                }
-                AppNavigator.toLiveRoomDetail(
-                  site: site,
-                  roomId: item.roomId,
-                  xiaohongshuHostId: item.xiaohongshuHostId,
-                );
-              },
-              onLongPress: () async {
-                var result =
-                    await Utils.showAlertDialog("确定要删除此记录吗?", title: "删除记录");
-                if (!result) {
-                  return;
-                }
-                controller.removeItem(item);
-              },
-            ),
-          );
-        },
-      ),
+                    onTap: () {
+                      if (controller.selecting.value) {
+                        controller.toggleSelection(item.id);
+                        return;
+                      }
+                      final onRoomSelected = controller.onRoomSelected;
+                      if (onRoomSelected != null) {
+                        Get.back();
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          onRoomSelected(site, item.roomId);
+                        });
+                        return;
+                      }
+                      AppNavigator.toLiveRoomDetail(
+                        site: site,
+                        roomId: item.roomId,
+                        xiaohongshuHostId: item.xiaohongshuHostId,
+                      );
+                    },
+                    onLongPress: () async {
+                      if (controller.selecting.value) {
+                        controller.toggleSelection(item.id);
+                        return;
+                      }
+                      var result = await Utils.showAlertDialog("确定要删除此记录吗?",
+                          title: "删除记录");
+                      if (!result) {
+                        return;
+                      }
+                      controller.removeItem(item);
+                    },
+                  )),
+            );
+          },
+        )),
+      ]),
     );
   }
 }
