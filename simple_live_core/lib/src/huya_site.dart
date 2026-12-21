@@ -361,7 +361,7 @@ class HuyaSite implements LiveSite {
       {int codec = 264}) async {
     var antiCode = await getCndTokenInfoEx(line.streamName);
     antiCode = buildAntiCode(line.streamName, line.presenterUid, antiCode);
-    var url = '${line.line}/${line.streamName}.flv?${antiCode}&codec=$codec';
+    var url = '${line.line}/${line.streamName}.flv?$antiCode&codec=$codec';
     if (bitRate > 0) {
       url += "&ratio=$bitRate";
     }

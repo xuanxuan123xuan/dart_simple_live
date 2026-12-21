@@ -164,8 +164,9 @@ class AccountController extends GetxController {
                 Get.back();
                 final cookie = await Utils.showEditTextDialog('',
                     title: '虎牙 Cookie', hintText: '粘贴完整 Cookie');
-                if (cookie != null && cookie.trim().isNotEmpty)
+                if (cookie != null && cookie.trim().isNotEmpty) {
                   account.setCookie(cookie);
+                }
               }),
           if (account.hasCookie.value)
             ListTile(
@@ -174,7 +175,9 @@ class AccountController extends GetxController {
                 onTap: () async {
                   Get.back();
                   if (await Utils.showAlertDialog('确定清除虎牙账号 Cookie 吗？',
-                      title: '清除配置')) account.clearCookie();
+                      title: '清除配置')) {
+                    account.clearCookie();
+                  }
                 }),
         ]));
   }

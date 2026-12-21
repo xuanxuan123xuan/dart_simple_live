@@ -253,7 +253,10 @@ struct FavoritesView: View {
                 }
                 HStack {
                     TextField("搜索或新建标签", text: $tagInput)
-                    Picker("已有标签", selection: $tagInput) {
+                    Picker("已有标签", selection: Binding(
+                        get: { matchingTags.contains(tagInput) ? tagInput : "" },
+                        set: { tagInput = $0 }
+                    )) {
                         Text("选择标签").tag("")
                         ForEach(matchingTags, id: \.self) { name in
                             Text(tagCaption(name)).tag(name)

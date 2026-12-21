@@ -1,8 +1,19 @@
 import CryptoKit
 import Foundation
 import SimpleLiveTVOSCore
+#if os(tvOS)
+import VideoToolbox
+#endif
 
 actor HuyaService: LiveProviderService, DanmakuService {
+    private static var supportsHEVC: Bool {
+        #if os(tvOS)
+        return VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        #else
+        return true
+        #endif
+    }
+
     private static let mobile = "https://m.huya.com/"
     private static let headers = [
         "Referer": mobile,
@@ -85,7 +96,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
 
     func qualities(roomId: String) async throws -> [LiveQuality] {
         let live: JSONObject
-        var hasAccount = account != nil
+        var hasAccount = account != nil && Self.supportsHEVC
         do {
             live = try await liveDetail(roomId)
         } catch {
@@ -109,7 +120,14 @@ actor HuyaService: LiveProviderService, DanmakuService {
     func playback(roomId: String, quality: LiveQuality) async throws -> [PlaybackResource] {
         let credential = account
         do {
-            return try Self.playbackResources(live: await liveDetail(roomId), quality: quality, cookie: credential?.cookie)
+            let live = try await liveDetail(roomId)
+            var resources = try Self.playbackResources(live: live, quality: quality,
+                                                       cookie: Self.supportsHEVC ? credential?.cookie : nil)
+            if resources.contains(where: { $0.url.query?.contains("codec=265") == true }),
+               let fallback = try? Self.playbackResources(live: live, quality: quality) {
+                resources.append(contentsOf: fallback)
+            }
+            return resources
         } catch {
             try Task.checkCancellation()
             guard credential != nil else { throw error }

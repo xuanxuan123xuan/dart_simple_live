@@ -407,4 +407,3 @@ class KuaishouPassport {
         .join("; ");
   }
 }
-
