@@ -665,7 +665,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         generation: _loadGeneration,
       );
     } else if (msg.type == LiveMessageType.online) {
-      online.value = msg.data;
+      final value = msg.data;
+      if (value is int &&
+          (site.id != Constant.kKuaishou || value > 0 || online.value <= 0)) {
+        online.value = value;
+      }
     } else if (msg.type == LiveMessageType.superChat) {
       //superChats.add(msg.data);
     }
@@ -929,7 +933,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       liveStatus.value = status == LiveStatusState.live;
 
       addHistory();
-      online.value = loadedDetail.online;
+      if (site.id != Constant.kKuaishou ||
+          loadedDetail.online > 0 ||
+          online.value <= 0) {
+        online.value = loadedDetail.online;
+      }
       if (TvAutoSwitchPolicy.isConfirmedOffline(status)) {
         await _tryAutoSwitchToNextLiveRoom(
           reason: TvAutoSwitchReason.liveEnd,

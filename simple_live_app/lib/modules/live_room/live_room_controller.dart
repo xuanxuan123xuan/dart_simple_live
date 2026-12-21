@@ -2716,7 +2716,11 @@ class LiveRoomController extends PlayerController
       _scheduleOverlayDanmaku(msg);
       return;
     } else if (msg.type == LiveMessageType.online) {
-      online.value = msg.data;
+      final value = msg.data;
+      if (value is int &&
+          (site.id != Constant.kKuaishou || value > 0 || online.value <= 0)) {
+        online.value = value;
+      }
     } else if (msg.type == LiveMessageType.superChat) {
       if (msg.data is! LiveSuperChatMessage) {
         return;

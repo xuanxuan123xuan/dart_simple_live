@@ -773,11 +773,7 @@ class KuaishouSite extends LiveSite
       userName:
           author["name"]?.toString() ?? room["userName"]?.toString() ?? '',
       userAvatar: author["avatar"]?.toString() ?? '',
-      online: _parseInt(
-        room["watchingCount"] ??
-            liveStream["watchingCount"] ??
-            gameInfo["watchingCount"],
-      ),
+      online: resolveRoomOnline(room),
       introduction: author["description"]?.toString(),
       notice: author["description"]?.toString(),
       status: liveState == LiveStatusState.live,
@@ -2912,13 +2908,8 @@ class KuaishouSite extends LiveSite
         cover: cover,
         userName: author["name"]?.toString() ?? '',
         userAvatar: author["avatar"]?.toString() ?? '',
-        online: liveState == LiveStatusState.live
-            ? _parseInt(
-                selected["watchingCount"] ??
-                    liveStream["watchingCount"] ??
-                    gameInfo["watchingCount"],
-              )
-            : 0,
+        online:
+            liveState == LiveStatusState.live ? resolveRoomOnline(selected) : 0,
         introduction: author["description"]?.toString(),
         notice: author["description"]?.toString(),
         status: liveState == LiveStatusState.live,
@@ -2975,6 +2966,7 @@ class KuaishouSite extends LiveSite
         }
       }
     }
+
     for (final root in roots) {
       add(root);
     }
@@ -2997,7 +2989,8 @@ class KuaishouSite extends LiveSite
       if (value is! Map || !visited.add(value)) return;
       for (final entry in value.entries) {
         final key = entry.key.toString().toLowerCase();
-        if (keys.contains(key) && entry.value is String &&
+        if (keys.contains(key) &&
+            entry.value is String &&
             entry.value.toString().trim().isNotEmpty) {
           found = entry.value.toString().trim();
           return;
@@ -3005,6 +2998,7 @@ class KuaishouSite extends LiveSite
         if (entry.value is Map || entry.value is Iterable) walk(entry.value);
       }
     }
+
     for (final root in roots) {
       walk(root);
     }
@@ -3290,9 +3284,8 @@ class KuaishouSite extends LiveSite
       cacheTtlForValue: requirePlayback
           ? (detail) => anonymousPlaybackCacheTtlForSource(source, detail)
           : (detail) => anonymousStatusCacheTtl(detail.resolvedLiveStatus),
-      bypassCache: bypassCache ||
-          KuaishouRequestTrace.forceNetwork ||
-          skipPlaybackCache,
+      bypassCache:
+          bypassCache || KuaishouRequestTrace.forceNetwork || skipPlaybackCache,
       task: () async {
         final url = KuaishouLiveLink.publicRoomUrl(roomId);
         final response = await coordinator.schedule<Response<String>>(
@@ -3861,6 +3854,22 @@ class KuaishouSite extends LiveSite
     }
     var ext = lastSegment.split('.').last.toLowerCase();
     return _imageExtensions.contains(ext);
+  }
+
+  static int resolveRoomOnline(Map room) {
+    int parse(dynamic value) {
+      if (value is num) return value.toInt();
+      final text = value?.toString().trim().replaceAll(',', '') ?? '';
+      if (text.contains('万')) {
+        final number = double.tryParse(text.split('万').first);
+        if (number != null) return (number * 10000).round();
+      }
+      return int.tryParse(text) ?? -1;
+    }
+
+    final stream = room['liveStream'];
+    final count = stream is Map ? parse(stream['watchingCount']) : -1;
+    return count >= 0 ? count : parse(room['watchingCount']);
   }
 
   int _parseInt(dynamic value) {
