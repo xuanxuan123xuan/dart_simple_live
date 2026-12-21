@@ -69,6 +69,26 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ),
           ),
+          PopupMenuButton<FollowSort>(
+            tooltip: '排序',
+            icon: const Icon(Icons.sort),
+            onSelected: (value) {
+              controller.followSort.value = value;
+              controller.filterData();
+            },
+            itemBuilder: (_) => FollowSort.values
+                .map((value) => PopupMenuItem(
+                    value: value,
+                    child: Text(switch (value) {
+                      FollowSort.defaultOrder => '默认排序',
+                      FollowSort.followed => '关注时间',
+                      FollowSort.name => '名称',
+                      FollowSort.platform => '平台',
+                      FollowSort.live => '直播状态',
+                      FollowSort.watched => '最近观看',
+                    })))
+                .toList(),
+          ),
           IconButton(
             tooltip: "显示与筛选",
             onPressed: () => _showDisplaySheet(context, controller),

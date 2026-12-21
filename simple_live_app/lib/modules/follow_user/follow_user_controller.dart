@@ -20,6 +20,8 @@ import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 
+enum FollowSort { defaultOrder, followed, name, platform, live, watched }
+
 enum FollowGroupMode {
   liveStatus,
   platform,
@@ -68,6 +70,7 @@ class FollowUserController extends BasePageController<FollowUser> {
   StreamSubscription<dynamic>? onUpdatedIndexedStream;
   StreamSubscription<dynamic>? onUpdatedListStream;
 
+  final followSort = FollowSort.defaultOrder.obs;
   var groupMode = FollowGroupMode.liveStatus.obs;
   var selectedGroupId = "all".obs;
   var searchKeyword = "".obs;
@@ -430,7 +433,33 @@ class FollowUserController extends BasePageController<FollowUser> {
         (item) => item.userName.toLowerCase().contains(keyword),
       );
     }
-    return FollowService.instance.sortFollowUsers(_distinctFollowUsers(items));
+    final result =
+        FollowService.instance.sortFollowUsers(_distinctFollowUsers(items));
+    if (followSort.value == FollowSort.defaultOrder) return result;
+    final history = {
+      for (final entry in DBService.instance.getHistores())
+        entry.id: entry.updateTime
+    };
+    result.sort((a, b) {
+      if (a.inPinnedSequence != b.inPinnedSequence)
+        return a.inPinnedSequence ? -1 : 1;
+      if (a.inPinnedSequence) {
+        final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
+        if (order != 0) return order;
+      }
+      final comparison = switch (followSort.value) {
+        FollowSort.defaultOrder => 0,
+        FollowSort.followed => b.addTime.compareTo(a.addTime),
+        FollowSort.name => a.userName.compareTo(b.userName),
+        FollowSort.platform => (Sites.allSites[a.siteId]?.name ?? a.siteId)
+            .compareTo(Sites.allSites[b.siteId]?.name ?? b.siteId),
+        FollowSort.live => b.liveStatus.value.compareTo(a.liveStatus.value),
+        FollowSort.watched => (history[b.id] ?? DateTime(1970))
+            .compareTo(history[a.id] ?? DateTime(1970)),
+      };
+      return comparison != 0 ? comparison : a.id.compareTo(b.id);
+    });
+    return result;
   }
 
   void setSearchKeyword(String value) {
