@@ -8,6 +8,7 @@ void main() {
       expect(SyncAccountType.resolve(null), SyncAccountType.bilibili);
       expect(SyncAccountType.resolve('  '), SyncAccountType.bilibili);
       expect(SyncAccountType.resolve('DOUYU'), SyncAccountType.douyu);
+      expect(SyncAccountType.resolve('HUYA'), SyncAccountType.huya);
       expect(
           SyncAccountType.resolve('xiaohongshu'), SyncAccountType.xiaohongshu);
       expect(SyncAccountType.resolve('retired-provider'), isNull);

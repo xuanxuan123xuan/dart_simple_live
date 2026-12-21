@@ -8,6 +8,7 @@ abstract final class SyncAccountType {
   static const douyin = "douyin";
   static const douyu = "douyu";
   static const kuaishou = "kuaishou";
+  static const huya = "huya";
   static const xiaohongshu = "xiaohongshu";
 
   static const Set<String> values = {
@@ -15,6 +16,7 @@ abstract final class SyncAccountType {
     douyin,
     douyu,
     kuaishou,
+    huya,
     xiaohongshu,
   };
 
