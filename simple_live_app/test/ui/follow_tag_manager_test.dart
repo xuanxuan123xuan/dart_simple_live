@@ -212,4 +212,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(user.tag, '体育');
   });
+  testWidgets('batch tag picker preserves mixed membership until changed',
+      (tester) async {
+    await controller.saveTag('音乐');
+    final first = FollowUser.fromJson({'id': 'a', 'tag': '音乐'});
+    final second = FollowUser.fromJson({'id': 'b'});
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    final manager = FollowTagManager(controller: controller);
+    manager.pickForItems([first, second]);
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isNull);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(first.tagNames, ['音乐']);
+    expect(second.tagNames, isEmpty);
+    manager.pickForItems([first, second]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音乐'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(first.tagNames, ['音乐']);
+    expect(second.tagNames, ['音乐']);
+  });
 }
