@@ -23,6 +23,20 @@ final class ProviderParsingTests: XCTestCase {
         XCTAssertTrue(resources.allSatisfy { $0.url.query == "codec=264&ratio=2000" })
     }
 
+    func testHuyaPremiumCodecAndCredentialScope() throws {
+        let live = JSONObject(["tLiveStreamInfo": ["vStreamInfo": ["value": [
+            ["sStreamName": "live", "sHlsUrl": "https://al.hls.huya.com/stream", "sHlsUrlSuffix": "m3u8"],
+            ["sStreamName": "live", "sHlsUrl": "http://other.example/stream", "sHlsUrlSuffix": "m3u8"]
+        ]]]])
+        let quality = LiveQuality(id: "2000", name: "HDR")
+        let resources = try HuyaService.playbackResources(live: live, quality: quality, cookie: "udb_uid=123")
+        XCTAssertTrue(resources.allSatisfy { $0.url.query?.contains("codec=265") == true })
+        XCTAssertEqual(resources.first?.headers["Cookie"], "udb_uid=123")
+        XCTAssertNil(resources.last?.headers["Cookie"])
+        let guest = try HuyaService.playbackResources(live: live, quality: quality)
+        XCTAssertTrue(guest.allSatisfy { $0.url.query?.contains("codec=264") == true })
+    }
+
     func testDouyinCategoryTreePreservesThreeLevelsAndParentKeys() throws {
         let fixture = #"""
             {"catalog":[{"partition":{"id_str":"1","type":1,"title":"游戏"},"sub_partition":[

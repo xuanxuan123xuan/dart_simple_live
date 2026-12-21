@@ -23,7 +23,9 @@ final class NativeCoreClient: ObservableObject {
     @Published private(set) var xiaohongshuCategories: [CategoryDescriptor]?
 
     private let bilibili: BilibiliService
-    private let huya = HuyaService()
+    private let huya: HuyaService
+    private let huyaQR = HuyaQRLogin()
+    private let kuaishouQR = KuaishouQRLogin()
     private let douyu: DouyuService
     private let douyin: DouyinService
     private let kuaishou: KuaishouService
@@ -46,6 +48,7 @@ final class NativeCoreClient: ObservableObject {
         self.accountStore = accountStore ?? KeychainSessionStore()
         self.requestCredentials = requestCredentials
         self.validateForTesting = validateForTesting
+        huya = HuyaService(accounts: requestCredentials)
         bilibili = BilibiliService(accounts: requestCredentials)
         douyu = DouyuService(accounts: requestCredentials)
         xiaohongshu = XiaohongshuService(accounts: requestCredentials)
@@ -54,7 +57,7 @@ final class NativeCoreClient: ObservableObject {
     }
 
     var loginProviders: [ProviderDescriptor] {
-        providers.filter { $0.id == "bilibili" || $0.id == "douyu" }
+        providers.filter { $0.id == "bilibili" || $0.id == "douyu" || $0.id == "huya" || $0.id == "kuaishou" }
     }
 
     var authenticated: Set<String> {
@@ -169,11 +172,15 @@ final class NativeCoreClient: ObservableObject {
     }
 
     func loginChallenge(provider: String) async throws -> LoginChallenge {
-        try await accountService(provider).makeLoginChallenge()
+        if provider == "huya" { return try await huyaQR.start() }
+        if provider == "kuaishou" || provider == "kuaishou.secondary" { return try await kuaishouQR.start() }
+        return try await accountService(provider).makeLoginChallenge()
     }
 
     func pollLogin(_ challenge: LoginChallenge, provider: String) async throws -> LoginResult {
-        try await accountService(provider).pollLogin(challenge)
+        if provider == "huya" { return try await huyaQR.poll(challenge) }
+        if provider == "kuaishou" || provider == "kuaishou.secondary" { return try await kuaishouQR.poll(challenge) }
+        return try await accountService(provider).pollLogin(challenge)
     }
 
     func finishLogin(cookie: String, provider: String) async throws {
@@ -268,7 +275,8 @@ final class NativeCoreClient: ObservableObject {
         switch slot {
         case .douyin: return try ProviderAccountValidation.douyin(credential)
         case .kuaishou, .kuaishouSecondary: return try ProviderAccountValidation.kuaishou(credential)
-        case .xiaohongshu, .huya: return try ProviderAccountValidation.xiaohongshu(credential)
+        case .xiaohongshu: return try ProviderAccountValidation.xiaohongshu(credential)
+        case .huya: return try ProviderAccountValidation.huya(credential)
         case .bilibili, .douyu:
             let cookie = try AccountCookie(credential.cookie)
             let normalized = AccountCredential(cookie: cookie.header)

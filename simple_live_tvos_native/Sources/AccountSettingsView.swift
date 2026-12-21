@@ -43,8 +43,10 @@ private struct AccountDetailsView: View {
                 Text(status.title)
                 if status == .configured { Text("平台登录状态待确认").foregroundStyle(.secondary) }
             }
-            if let provider = core.loginProviders.first(where: { $0.id == slot.rawValue }) {
-                NavigationLink("扫码登录") { ProviderLoginView(provider: provider) }
+            if let provider = core.loginProviders.first(where: { $0.id == (slot == .kuaishouSecondary ? "kuaishou" : slot.rawValue) }) {
+                NavigationLink("扫码登录") {
+                    ProviderLoginView(provider: ProviderDescriptor(id: slot.rawValue, title: provider.title, supportLabel: provider.supportLabel))
+                }
             }
             if slot != .bilibili {
                 NavigationLink(status == .signedOut ? "录入 Cookie" : "替换 Cookie") {

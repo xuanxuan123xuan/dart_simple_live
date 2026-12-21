@@ -68,6 +68,14 @@ enum ProviderAccountValidation {
         return credential.kww
     }
 
+    static func huya(_ credential: AccountCredential) throws -> ValidatedAccount {
+        let cookie = try AccountCookie(credential.cookie)
+        guard ["udb_uid", "udb_biztoken", "udb_cred", "yyuid", "udb_passport"].contains(where: { cookie[$0] != nil }) else {
+            throw AccountCredentialError.invalidFormat
+        }
+        return ValidatedAccount(credential: AccountCredential(cookie: cookie.header, expiresAt: credential.expiresAt), status: .configured)
+    }
+
     static func xiaohongshu(_ credential: AccountCredential) throws -> ValidatedAccount {
         let cookie = try AccountCookie(credential.cookie)
         return ValidatedAccount(credential: AccountCredential(cookie: cookie.header), status: .configured)

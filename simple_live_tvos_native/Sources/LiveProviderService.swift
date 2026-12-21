@@ -141,6 +141,7 @@ struct LoginChallenge {
     let url: URL
     let key: String
     let expiration: Date
+    var imageData: Data? = nil
 }
 
 enum LoginResult {

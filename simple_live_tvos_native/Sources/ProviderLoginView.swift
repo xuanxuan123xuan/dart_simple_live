@@ -1,5 +1,6 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+import ImageIO
 
 struct ProviderLoginView: View {
     @EnvironmentObject private var core: NativeCoreClient
@@ -39,13 +40,19 @@ struct ProviderLoginView: View {
         do {
             let challenge = try await core.loginChallenge(provider: provider.id)
             try Task.checkCancellation()
-            let filter = CIFilter.qrCodeGenerator()
-            filter.message = Data(challenge.url.absoluteString.utf8)
-            guard let output = filter.outputImage,
-                  let code = CIContext().createCGImage(output, from: output.extent) else {
-                throw LiveProviderError.invalidResponse
+            if let bytes = challenge.imageData,
+               let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+               let code = CGImageSourceCreateImageAtIndex(source, 0, nil) {
+                image = code
+            } else {
+                let filter = CIFilter.qrCodeGenerator()
+                filter.message = Data(challenge.url.absoluteString.utf8)
+                guard let output = filter.outputImage,
+                      let code = CIContext().createCGImage(output, from: output.extent) else {
+                    throw LiveProviderError.invalidResponse
+                }
+                image = code
             }
-            image = code
             status = "请使用\(provider.title) App 扫码"
             while true {
                 try await Task.sleep(for: .seconds(3))

@@ -10,6 +10,16 @@ actor HuyaService: LiveProviderService, DanmakuService {
     ]
 
     private let http = ProviderHTTP()
+    private let accounts: AccountRequestCredentials
+
+    init(accounts: AccountRequestCredentials = AccountRequestCredentials()) {
+        self.accounts = accounts
+    }
+
+    private var account: AccountCredential? {
+        guard let value = accounts.credential(for: .huya), (value.expiresAt ?? .distantFuture) > Date() else { return nil }
+        return value
+    }
 
     func categories() async throws -> [CategoryDescriptor] {
         var result: [CategoryDescriptor] = []
@@ -79,7 +89,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
         let qualities = stream["vBitRateInfo"].objects("value").compactMap { value -> LiveQuality? in
             let name = value.text("sDisplayName")
             let id = value.text("iBitRate")
-            guard !name.isEmpty, !name.contains("HDR"), let bitrate = Int(id), bitrate >= 0,
+            guard !name.isEmpty, (account != nil || !name.contains("HDR")), let bitrate = Int(id), bitrate >= 0,
                   seen.insert(id).inserted else { return nil }
             return LiveQuality(id: id, name: name, recoveryRank: bitrate == 0 ? Int.max : bitrate)
         }
@@ -87,10 +97,17 @@ actor HuyaService: LiveProviderService, DanmakuService {
     }
 
     func playback(roomId: String, quality: LiveQuality) async throws -> [PlaybackResource] {
-        try Self.playbackResources(live: await liveDetail(roomId), quality: quality)
+        let credential = account
+        do {
+            return try Self.playbackResources(live: await liveDetail(roomId), quality: quality, cookie: credential?.cookie)
+        } catch {
+            guard credential != nil else { throw error }
+            return try Self.playbackResources(live: await liveDetail(roomId, guest: true), quality: quality)
+        }
     }
 
-    static func playbackResources(live: JSONObject, quality: LiveQuality) throws -> [PlaybackResource] {
+    static func playbackResources(live: JSONObject, quality: LiveQuality, cookie: String? = nil) throws -> [PlaybackResource] {
+        let premium = cookie != nil && ["HDR", "蓝光", "原画"].contains { quality.name.contains($0) }
         let stream = live["tLiveStreamInfo"]
         let uid = UInt64(live.text("lYyid")) ?? 0
         var preferred: [(url: URL, kind: StreamProtocol)] = []
@@ -103,7 +120,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
                 guard !name.isEmpty, !suffix.isEmpty, !base.isEmpty,
                       var url = URLComponents(string: "\(base)/\(name).\(suffix)"),
                       let scheme = url.scheme, ["https", "http"].contains(scheme), let host = url.host else { continue }
-                url.queryItems = try Self.mediaQuery(line.text("s\(prefix)AntiCode"), stream: name, uid: uid, quality: quality.id)
+                url.queryItems = try Self.mediaQuery(line.text("s\(prefix)AntiCode"), stream: name, uid: uid, quality: quality.id, premium: premium)
                 guard let resolved = url.url else { continue }
                 if scheme == "http" {
                     if host.lowercased().hasSuffix(".huya.com"), url.port == nil {
@@ -120,13 +137,15 @@ actor HuyaService: LiveProviderService, DanmakuService {
         let candidates = (preferred + fallbackHTTP).filter { seen.insert($0.url).inserted }
         guard !candidates.isEmpty else { throw LiveProviderError.noPlayback }
         return candidates.enumerated().map { index, candidate in
-            PlaybackResource(url: candidate.url, protocolKind: candidate.kind, headers: Self.headers,
+            let host = candidate.url.host?.lowercased() ?? ""
+            let trusted = candidate.url.scheme == "https" && (host == "huya.com" || host.hasSuffix(".huya.com"))
+            return PlaybackResource(url: candidate.url, protocolKind: candidate.kind, headers: Self.headers.merging((trusted ? cookie : nil).map { ["Cookie": $0] } ?? [:]) { _, new in new },
                              quality: quality.name, lineIndex: index)
         }
     }
 
-    private func liveDetail(_ id: String) async throws -> JSONObject {
-        let room = try await detail(id)["roomInfo"]
+    private func liveDetail(_ id: String, guest: Bool = false) async throws -> JSONObject {
+        let room = try await detail(id, guest: guest)["roomInfo"]
         switch room.integer("eLiveStatus") {
         case 2: break
         case 0, 1: throw LiveProviderError.offline
@@ -135,9 +154,10 @@ actor HuyaService: LiveProviderService, DanmakuService {
         return room["tLiveInfo"]
     }
 
-    private func detail(_ id: String) async throws -> JSONObject {
+    private func detail(_ id: String, guest: Bool = false) async throws -> JSONObject {
         let room = try normalizedRoomID(id, hosts: [])
-        let (data, _) = try await http.response(Self.mobile + room, headers: Self.headers)
+        let headers = Self.headers.merging((guest ? nil : account?.cookie).map { ["Cookie": $0] } ?? [:]) { _, new in new }
+        let (data, _) = try await http.response(Self.mobile + room, headers: headers)
         guard let html = String(data: data, encoding: .utf8),
               let marker = html.range(of: #"window\.HNF_GLOBAL_INIT\s*=\s*"#, options: .regularExpression),
               let end = html.range(of: "</script>", range: marker.upperBound..<html.endIndex) else {
@@ -189,7 +209,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
         return RoomDescriptor(provider: "huya", roomId: id, title: title, cover: normalizedImage(data.text(coverKey)), userName: data.text(nameKey))
     }
 
-    private static func mediaQuery(_ antiCode: String, stream: String, uid: UInt64, quality: String) throws -> [URLQueryItem] {
+    private static func mediaQuery(_ antiCode: String, stream: String, uid: UInt64, quality: String, premium: Bool = false) throws -> [URLQueryItem] {
         var components = URLComponents()
         components.percentEncodedQuery = antiCode.replacingOccurrences(of: "&amp;", with: "&")
             .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.union(CharacterSet(charactersIn: "%"))) ?? ""
@@ -216,7 +236,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
                 query["u"] = String(account)
             }
         }
-        query["codec"] = "264"
+        query["codec"] = premium ? "265" : "264"
         if let rate = Int(quality), rate > 0 { query["ratio"] = quality }
         return query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
     }
