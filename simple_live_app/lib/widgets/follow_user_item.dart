@@ -21,6 +21,7 @@ class FollowUserItem extends StatelessWidget {
   final GestureLongPressEndCallback? onLongPressEnd;
   final VoidCallback? onLongPressCancel;
   final bool playing;
+  final String playingLabel;
   final bool showSpecialMark;
   final bool showLiveCover;
   final FollowUserItemStyle style;
@@ -34,6 +35,7 @@ class FollowUserItem extends StatelessWidget {
     this.onLongPressEnd,
     this.onLongPressCancel,
     this.playing = false,
+    this.playingLabel = "正在观看",
     this.showSpecialMark = false,
     this.showLiveCover = false,
     this.style = FollowUserItemStyle.defaultList,
@@ -135,7 +137,7 @@ class FollowUserItem extends StatelessWidget {
           if (playing) ...[
             const SizedBox(width: 6),
             Text(
-              "正在观看",
+              playingLabel,
               maxLines: 1,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.primary,
@@ -361,7 +363,7 @@ class FollowUserItem extends StatelessWidget {
                         if (playing) ...[
                           const SizedBox(width: 8),
                           Text(
-                            "正在观看",
+                            playingLabel,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.primary,
                               fontWeight: FontWeight.w600,
@@ -518,7 +520,7 @@ class FollowUserItem extends StatelessWidget {
                           if (playing) ...[
                             const SizedBox(width: 8),
                             Text(
-                              "正在观看",
+                              playingLabel,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: theme.colorScheme.primary,
                                 fontWeight: FontWeight.w600,
@@ -690,7 +692,7 @@ class FollowUserItem extends StatelessWidget {
                   if (playing)
                     _buildInfoChip(
                       context,
-                      label: "正在观看",
+                      label: playingLabel,
                       active: true,
                     ),
                 ],

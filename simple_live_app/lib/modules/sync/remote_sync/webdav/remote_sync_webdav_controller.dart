@@ -33,6 +33,7 @@ enum WebDAVRestoreItem {
   bilibili('哔哩哔哩账号', siteId: Constant.kBiliBili),
   douyin('抖音账号', siteId: Constant.kDouyin),
   kuaishou('快手账号池', siteId: Constant.kKuaishou),
+  huya('虎牙账号', siteId: Constant.kHuya),
   douyu('斗鱼账号', siteId: Constant.kDouyu),
   xiaohongshu('小红书账号', siteId: Constant.kXiaohongshu);
 
@@ -45,7 +46,9 @@ enum WebDAVRestoreItem {
 class RemoteSyncWebDAVController extends BaseController {
   // ui
   var passwordVisible = true.obs;
-  final restoreItems = WebDAVRestoreItem.values.toSet().obs;
+  final restoreItems =
+      WebDAVRestoreItem.values.where((item) => item.siteId == null).toSet().obs;
+  final overwriteFollows = false.obs;
   bool _recovering = false;
   final lastRecoverSummary = ''.obs;
 
@@ -53,9 +56,10 @@ class RemoteSyncWebDAVController extends BaseController {
   var isSyncFollows = true.obs;
   var isSyncHistories = true.obs;
   var isSyncBlockWord = true.obs;
-  var isSyncBilibiliAccount = true.obs;
-  var isSyncDouyinAccount = true.obs;
+  var isSyncBilibiliAccount = false.obs;
+  var isSyncDouyinAccount = false.obs;
   final isSyncKuaishouAccount = false.obs;
+  final isSyncHuyaAccount = false.obs;
   final isSyncDouyuAccount = false.obs;
   final isSyncXiaohongshuAccount = false.obs;
 
@@ -63,6 +67,7 @@ class RemoteSyncWebDAVController extends BaseController {
         if (isSyncBilibiliAccount.value) SyncAccountType.bilibili,
         if (isSyncDouyinAccount.value) SyncAccountType.douyin,
         if (isSyncKuaishouAccount.value) SyncAccountType.kuaishou,
+        if (isSyncHuyaAccount.value) SyncAccountType.huya,
         if (isSyncDouyuAccount.value) SyncAccountType.douyu,
         if (isSyncXiaohongshuAccount.value) SyncAccountType.xiaohongshu,
       };
@@ -193,6 +198,17 @@ class RemoteSyncWebDAVController extends BaseController {
 
   // webDAV上传到云端
   Future<void> doWebDAVUpload() async {
+    final accounts = WebDAVRestoreItem.values
+        .where((item) => _selectedAccountSiteIds.contains(item.siteId))
+        .map((item) => item.label)
+        .join('、');
+    final warning = accounts.isEmpty ? '' : '\n将同时上传登录信息（$accounts），请确认云端可信。';
+    if (!await Utils.showAlertDialog(
+      '上传将替换云端备份。其他设备有改动时，请先恢复并合并关注和标签。$warning',
+      title: '确认上传',
+    )) {
+      return;
+    }
     SyncProgressDialog.show(const SyncProgress(stage: "正在打包备份"));
     try {
       final value = ZipEncoder().encode(buildBackupArchive()) ?? <int>[];
@@ -282,7 +298,8 @@ class RemoteSyncWebDAVController extends BaseController {
 
   // webDAV恢复到本地
   static ProfileImportOptions restoreProfileOptions(
-      Set<WebDAVRestoreItem> selection) {
+      Set<WebDAVRestoreItem> selection,
+      {bool overwriteFollows = false}) {
     final sites =
         selection.map((item) => item.siteId).whereType<String>().toSet();
     final shields = selection.contains(WebDAVRestoreItem.shields);
@@ -291,6 +308,7 @@ class RemoteSyncWebDAVController extends BaseController {
       accounts: sites.isNotEmpty,
       verifyBilibili: true,
       accountSiteIds: sites,
+      overwriteFollows: overwriteFollows,
       follows: selection.contains(WebDAVRestoreItem.follows),
       histories: selection.contains(WebDAVRestoreItem.histories),
       shields: shields,
@@ -370,16 +388,18 @@ class RemoteSyncWebDAVController extends BaseController {
     Set<WebDAVRestoreItem>? selection,
     SyncProgressCallback? onProgress,
   }) async {
-    final scope = selection ?? {
-      WebDAVRestoreItem.settings,
-      if (isSyncFollows.value) WebDAVRestoreItem.follows,
-      if (isSyncHistories.value) WebDAVRestoreItem.histories,
-      if (isSyncBlockWord.value) WebDAVRestoreItem.shields,
-      for (final item in WebDAVRestoreItem.values)
-        if (_selectedAccountSiteIds.contains(item.siteId)) item,
-    };
+    final scope = selection ??
+        {
+          WebDAVRestoreItem.settings,
+          if (isSyncFollows.value) WebDAVRestoreItem.follows,
+          if (isSyncHistories.value) WebDAVRestoreItem.histories,
+          if (isSyncBlockWord.value) WebDAVRestoreItem.shields,
+          for (final item in WebDAVRestoreItem.values)
+            if (_selectedAccountSiteIds.contains(item.siteId)) item,
+        };
     if (scope.isEmpty) return;
-    final options = restoreProfileOptions(scope);
+    final options =
+        restoreProfileOptions(scope, overwriteFollows: overwriteFollows.value);
     final selected = {...?options.accountSiteIds};
     final results = <String>[];
     final files = <String, ArchiveFile>{};
@@ -394,7 +414,8 @@ class RemoteSyncWebDAVController extends BaseController {
 
     final backup = ProfileBackupService.instance;
     if (profile != null) {
-      final inspection = backup.inspectProfileJson(utf8.decode(profile.content));
+      final inspection =
+          backup.inspectProfileJson(utf8.decode(profile.content));
       final summary = await backup.importInspectedProfile(
         inspection,
         overwrite: true,
@@ -423,7 +444,8 @@ class RemoteSyncWebDAVController extends BaseController {
           verifyBilibili: true,
         )) {
           selected.remove(entry.key);
-          results.add(scope.firstWhere((item) => item.siteId == entry.key).label);
+          results
+              .add(scope.firstWhere((item) => item.siteId == entry.key).label);
         }
       } catch (e) {
         Log.w("WebDAV 旧版账号恢复失败：${e.runtimeType}");
@@ -458,17 +480,17 @@ class RemoteSyncWebDAVController extends BaseController {
     if (options.follows) {
       final tags = files[_userTagsJsonName];
       final users = files[_userFollowJsonName];
-      if (tags != null) {
-        await BulkDataImportService.importFollowTags(
-          _legacyFileData(tags),
-          overwrite: true,
-          onProgress: onProgress,
-        );
-      }
       if (users != null) {
         await BulkDataImportService.importFollowUsers(
           _legacyFileData(users),
-          overwrite: true,
+          overwrite: options.overwriteFollows ?? false,
+          onProgress: onProgress,
+        );
+      }
+      if (tags != null) {
+        await BulkDataImportService.importFollowTags(
+          _legacyFileData(tags),
+          overwrite: options.overwriteFollows ?? false,
           onProgress: onProgress,
         );
       }

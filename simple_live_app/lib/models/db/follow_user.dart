@@ -1,7 +1,8 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
-import 'package:simple_live_core/simple_live_core.dart' show FollowPin;
+import 'package:simple_live_core/simple_live_core.dart'
+    show FollowPin, FollowTagState;
 
 part 'follow_user.g.dart';
 
@@ -20,6 +21,7 @@ class FollowUser with FollowPin {
       this.isSpecialFollow = false,
       this.specialFollowOrder = 0,
       this.pinOverride,
+      this.tagState,
       this.roomTitle = "",
       this.roomCover = "",
       this.previewUpdatedAt,
@@ -77,6 +79,28 @@ class FollowUser with FollowPin {
   @HiveField(11)
   String? xiaohongshuHostId;
 
+  @HiveField(14)
+  Map? tagState;
+
+  FollowTagState get tags =>
+      FollowTagState.fromRow({'tagState': tagState, 'tag': tag});
+  set tags(FollowTagState value) {
+    tagState = value.toJson();
+    tag = value.names.firstOrNull ?? '全部';
+  }
+
+  List<String> get tagNames => tags.names;
+
+  bool includeLegacyTag(String name) {
+    name = name.trim();
+    final state = tags;
+    if (state.names.contains(name)) return false;
+    state.merge(FollowTagState.fromRow({'tag': name}));
+    if (!state.names.contains(name)) return false;
+    tags = state;
+    return true;
+  }
+
   /// 直播状态
   /// 0=未知(加载中) 1=未开播 2=直播中
   Rx<int> liveStatus = 0.obs;
@@ -115,7 +139,7 @@ class FollowUser with FollowPin {
       xiaohongshuHostId: normalizeXiaohongshuHostId(
         json["xiaohongshuHostId"],
       ),
-    );
+    )..tags = FollowTagState.fromRow(json);
   }
 
   Map<String, dynamic> toJson() => {
@@ -125,7 +149,9 @@ class FollowUser with FollowPin {
         'userName': userName,
         'face': face,
         'addTime': addTime.toString(),
-        'tag': tag,
+        'tag': tagNames.firstOrNull ?? '全部',
+        'tagNames': tagNames,
+        'tagState': tags.toJson(),
         'isSpecialFollow': isSpecialFollow,
         'specialFollowOrder': specialFollowOrder,
         if (pinOverride != null) 'isPinnedFollow': pinOverride,

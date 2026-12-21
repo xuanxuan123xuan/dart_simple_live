@@ -23,6 +23,8 @@ import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 
+enum FollowSort { defaultOrder, followed, name, platform, live, watched }
+
 enum FollowGroupMode {
   liveStatus,
   platform,
@@ -73,10 +75,45 @@ class FollowUserController extends BasePageController<FollowUser> {
   Timer? _currentRoomScrollTimer;
   bool _suppressCurrentRoomScroll = false;
 
+  final followSort = FollowSort.defaultOrder.obs;
   var groupMode = FollowGroupMode.liveStatus.obs;
   var selectedGroupId = "all".obs;
   var searchKeyword = "".obs;
   var multiSelectMode = false.obs;
+  final batchMode = false.obs;
+  final batchKeys = <String>{}.obs;
+  List<FollowUser> get batchItems => FollowService.instance.followList
+      .where((item) => batchKeys.contains(item.id))
+      .toList();
+  void toggleBatch(FollowUser item) {
+    if (!batchKeys.remove(item.id)) batchKeys.add(item.id);
+  }
+
+  void selectFiltered() =>
+      batchKeys.addAll(_buildFilteredList().map((item) => item.id));
+  void invertFiltered() {
+    for (final item in _buildFilteredList()) {
+      toggleBatch(item);
+    }
+  }
+
+  Future<void> batchUnfollow() async {
+    if (batchKeys.isEmpty ||
+        !await Utils.showAlertDialog('确定取消关注选中的 ${batchKeys.length} 个主播吗?',
+            title: '批量取消关注')) {
+      return;
+    }
+    await FollowService.instance.batchUnfollow(batchItems);
+    batchKeys.clear();
+    batchMode.value = false;
+    filterData();
+  }
+
+  Future<void> batchSpecial(bool enabled) async {
+    await FollowService.instance.batchSpecial(batchItems, enabled);
+    filterData();
+  }
+
   RxSet<String> selectedMultiRoomKeys = <String>{}.obs;
   var selectedMultiRoomCount = 0.obs;
   var currentDisplayPage = 1.obs;
@@ -391,7 +428,8 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (groupMode.value == FollowGroupMode.tag) {
       final name = selected.title;
       return FollowService.instance.sortFollowUsers(
-        _distinctFollowUsers(source.where((item) => item.tag == name)),
+        _distinctFollowUsers(
+            source.where((item) => item.tagNames.contains(name))),
       );
     }
     final liveStatus = selected.liveStatus;
@@ -424,7 +462,37 @@ class FollowUserController extends BasePageController<FollowUser> {
         (item) => item.userName.toLowerCase().contains(keyword),
       );
     }
-    return FollowService.instance.sortFollowUsers(_distinctFollowUsers(items));
+    final result =
+        FollowService.instance.sortFollowUsers(_distinctFollowUsers(items));
+    if (followSort.value == FollowSort.defaultOrder) return result;
+    final history = <String, DateTime>{
+      if (followSort.value == FollowSort.watched)
+        for (final entry in DBService.instance.getHistores())
+          entry.id: entry.updateTime,
+    };
+    final textOrder = LiveTextOrder();
+    result.sort((a, b) {
+      if (a.inPinnedSequence != b.inPinnedSequence) {
+        return a.inPinnedSequence ? -1 : 1;
+      }
+      if (a.inPinnedSequence) {
+        final order = a.specialFollowOrder.compareTo(b.specialFollowOrder);
+        if (order != 0) return order;
+      }
+      final comparison = switch (followSort.value) {
+        FollowSort.defaultOrder => 0,
+        FollowSort.followed => b.addTime.compareTo(a.addTime),
+        FollowSort.name => textOrder.compare(a.userName, b.userName),
+        FollowSort.platform => textOrder.compare(
+            Sites.allSites[a.siteId]?.name ?? a.siteId,
+            Sites.allSites[b.siteId]?.name ?? b.siteId),
+        FollowSort.live => b.liveStatus.value.compareTo(a.liveStatus.value),
+        FollowSort.watched => (history[b.id] ?? DateTime(1970))
+            .compareTo(history[a.id] ?? DateTime(1970)),
+      };
+      return comparison != 0 ? comparison : a.id.compareTo(b.id);
+    });
+    return result;
   }
 
   void setSearchKeyword(String value) {
@@ -513,7 +581,8 @@ class FollowUserController extends BasePageController<FollowUser> {
       await DBService.instance.deleteFollow(item.id);
     }
     await refreshData(forceStatus: false);
-    await OhosFollowWidgetService.syncSnapshot(FollowService.instance.followList);
+    await OhosFollowWidgetService.syncSnapshot(
+        FollowService.instance.followList);
   }
 
   bool isSelectedForMultiRoom(FollowUser item) {
@@ -615,23 +684,16 @@ class FollowUserController extends BasePageController<FollowUser> {
   }
 
   Future<void> _detachTag(FollowUser item) async {
-    final old = userTagList.firstWhereOrNull((tag) => tag.tag == item.tag);
-    if (old == null) return;
-    await FollowService.instance.updateFollowUserTag(
-      old.copyWith(userId: old.userId.where((id) => id != item.id).toList()),
-    );
+    await FollowService.instance
+        .editFollowTags([item], remove: item.tagNames.toList());
   }
 
   Future<void> setItemTag(FollowUser item, FollowUserTag target) async {
-    if (target.tag == item.tag) return;
-    await _detachTag(item);
-    if (target != allTag) {
-      await FollowService.instance.updateFollowUserTag(
-        target.copyWith(userId: {...target.userId, item.id}.toList()),
-      );
-    }
-    item.tag = target.tag;
-    await FollowService.instance.addFollow(item);
+    await FollowService.instance.editFollowTags(
+      [item],
+      add: target == allTag ? [] : [target.tag],
+      remove: item.tagNames.where((name) => name != target.tag).toList(),
+    );
     filterData();
   }
 

@@ -13,6 +13,7 @@ import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_private_browser_launcher.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
@@ -117,6 +118,58 @@ class AccountController extends GetxController {
     }
     BiliBiliAccountService.instance.setCookie(cookie);
     await BiliBiliAccountService.instance.loadUserInfo();
+  }
+
+  String getHuyaCookieSummaryText() =>
+      HuyaAccountService.instance.hasCookie.value ? '已配置账号' : '未登录';
+
+  void huyaTap() {
+    final account = HuyaAccountService.instance;
+    Utils.showBottomSheet(
+        title: '虎牙账号',
+        child: ListView(shrinkWrap: true, children: [
+          ListTile(
+              leading: const Icon(Icons.qr_code),
+              title: const Text('扫码登录'),
+              onTap: () {
+                Get.back();
+                Get.toNamed(RoutePath.kHuyaQRLogin);
+              }),
+          if (Utils.isOhos ||
+              Platform.isAndroid ||
+              Platform.isIOS ||
+              Platform.isWindows ||
+              Platform.isMacOS)
+            ListTile(
+                leading: const Icon(Icons.login),
+                title: const Text('网页登录'),
+                onTap: () {
+                  Get.back();
+                  Get.toNamed(RoutePath.kHuyaWebLogin);
+                }),
+          ListTile(
+              leading: const Icon(Icons.edit),
+              title: const Text('手动粘贴 Cookie'),
+              onTap: () async {
+                Get.back();
+                final cookie = await Utils.showEditTextDialog('',
+                    title: '虎牙 Cookie', hintText: '粘贴完整 Cookie');
+                if (cookie != null && cookie.trim().isNotEmpty) {
+                  account.setCookie(cookie);
+                }
+              }),
+          if (account.hasCookie.value)
+            ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('清除 Cookie'),
+                onTap: () async {
+                  Get.back();
+                  if (await Utils.showAlertDialog('确定清除虎牙账号 Cookie 吗？',
+                      title: '清除配置')) {
+                    account.clearCookie();
+                  }
+                }),
+        ]));
   }
 
   void douyuTap() {
@@ -249,7 +302,8 @@ class AccountController extends GetxController {
         SmartDialog.showToast("Cookie 文件内容为空");
         return;
       }
-      final saved = await DouyuAccountService.instance.importCookieText(content);
+      final saved =
+          await DouyuAccountService.instance.importCookieText(content);
       SmartDialog.showToast(
         saved ? "已从文件导入斗鱼 Cookie" : "Cookie 文件中没有有效 Cookie",
       );
@@ -451,6 +505,15 @@ class AccountController extends GetxController {
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         children: [
+          ListTile(
+            leading: const Icon(Icons.qr_code),
+            title: const Text("扫码登录"),
+            subtitle: const Text("使用快手手机客户端扫码确认"),
+            onTap: () {
+              Get.back();
+              Get.toNamed(RoutePath.kKuaishouQRLogin, arguments: slot);
+            },
+          ),
           if (Platform.isAndroid || Platform.isIOS || Utils.isOhos)
             ListTile(
               leading: const Icon(Icons.account_circle_outlined),

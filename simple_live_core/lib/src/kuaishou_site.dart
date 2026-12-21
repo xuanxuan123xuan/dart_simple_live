@@ -826,11 +826,7 @@ class KuaishouSite extends LiveSite
       userName:
           author["name"]?.toString() ?? room["userName"]?.toString() ?? '',
       userAvatar: author["avatar"]?.toString() ?? '',
-      online: _parseInt(
-        room["watchingCount"] ??
-            liveStream["watchingCount"] ??
-            gameInfo["watchingCount"],
-      ),
+      online: resolveRoomOnline(room),
       introduction: author["description"]?.toString(),
       notice: author["description"]?.toString(),
       status: liveState == LiveStatusState.live,
@@ -2992,13 +2988,8 @@ class KuaishouSite extends LiveSite
         cover: cover,
         userName: author["name"]?.toString() ?? '',
         userAvatar: author["avatar"]?.toString() ?? '',
-        online: liveState == LiveStatusState.live
-            ? _parseInt(
-                selected["watchingCount"] ??
-                    liveStream["watchingCount"] ??
-                    gameInfo["watchingCount"],
-              )
-            : 0,
+        online:
+            liveState == LiveStatusState.live ? resolveRoomOnline(selected) : 0,
         introduction: author["description"]?.toString(),
         notice: author["description"]?.toString(),
         status: liveState == LiveStatusState.live,
@@ -3952,6 +3943,22 @@ class KuaishouSite extends LiveSite
     }
     var ext = lastSegment.split('.').last.toLowerCase();
     return _imageExtensions.contains(ext);
+  }
+
+  static int resolveRoomOnline(Map room) {
+    int parse(dynamic value) {
+      if (value is num) return value.toInt();
+      final text = value?.toString().trim().replaceAll(',', '') ?? '';
+      if (text.contains('万')) {
+        final number = double.tryParse(text.split('万').first);
+        if (number != null) return (number * 10000).round();
+      }
+      return int.tryParse(text) ?? -1;
+    }
+
+    final stream = room['liveStream'];
+    final count = stream is Map ? parse(stream['watchingCount']) : -1;
+    return count >= 0 ? count : parse(room['watchingCount']);
   }
 
   int _parseInt(dynamic value) {

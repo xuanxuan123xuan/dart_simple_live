@@ -4,11 +4,12 @@ abstract final class SyncAccountType {
   static const bilibili = Constant.kBiliBili;
   static const douyin = Constant.kDouyin;
   static const kuaishou = Constant.kKuaishou;
+  static const huya = Constant.kHuya;
   static const douyu = Constant.kDouyu;
   static const xiaohongshu = Constant.kXiaohongshu;
 
   static const legacy = {bilibili, douyin, kuaishou};
-  static const values = {...legacy, douyu, xiaohongshu};
+  static const values = {...legacy, huya, douyu, xiaohongshu};
 
   static String? parse(Object? raw) {
     final value = raw is String ? raw.trim().toLowerCase() : null;

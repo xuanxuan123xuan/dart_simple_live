@@ -13,6 +13,7 @@ void main() {
   test('仅恢复关注时，新旧备份均排除设置、账号、历史和屏蔽项', () {
     const selection = {WebDAVRestoreItem.follows};
     final options = RemoteSyncWebDAVController.restoreProfileOptions(selection);
+    expect(options.overwriteFollows, isFalse);
     expect(options.follows, isTrue);
     expect(options.settings, isFalse);
     expect(options.histories, isFalse);
@@ -54,6 +55,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('选择恢复范围'), findsOneWidget);
 
+    expect(
+        controller.restoreItems.every((item) => item.siteId == null), isTrue);
+    expect(controller.overwriteFollows.value, isFalse);
+    await tester.tap(find.text('覆盖本地关注和标签'));
+    await tester.pumpAndSettle();
+    expect(controller.overwriteFollows.value, isTrue);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(controller.restoreItems, contains(WebDAVRestoreItem.huya));
     await tester.tap(find.text('全选'));
     await tester.pumpAndSettle();
     expect(controller.restoreItems, isEmpty);

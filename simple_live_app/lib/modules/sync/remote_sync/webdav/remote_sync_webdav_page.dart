@@ -142,6 +142,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
           ),
           for (final (label, selected) in [
             ('上传快手账号池', controller.isSyncKuaishouAccount),
+            ('上传虎牙账号', controller.isSyncHuyaAccount),
             ('上传斗鱼账号', controller.isSyncDouyuAccount),
             ('上传小红书账号', controller.isSyncXiaohongshuAccount),
           ]) ...[
@@ -164,6 +165,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
 
   Future<void> _showRestoreOptions() async {
     final webDAVController = controller;
+    webDAVController.overwriteFollows.value = false;
     final selection = webDAVController.restoreItems;
     final proceed = await Utils.showBottomSheet<bool>(
       title: '选择恢复范围',
@@ -191,6 +193,14 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                       },
                     ),
                     AppStyle.divider,
+                    if (selection.contains(WebDAVRestoreItem.follows))
+                      SwitchListTile(
+                        title: const Text('覆盖本地关注和标签'),
+                        subtitle: const Text('关闭时合并标签增删，保留本机新增的标签'),
+                        value: webDAVController.overwriteFollows.value,
+                        onChanged: (value) =>
+                            webDAVController.overwriteFollows.value = value,
+                      ),
                     for (final item in WebDAVRestoreItem.values)
                       CheckboxListTile(
                         title: Text(item.label),

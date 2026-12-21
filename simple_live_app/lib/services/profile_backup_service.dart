@@ -12,6 +12,7 @@ import 'package:simple_live_app/services/bulk_data_import_service.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
@@ -48,6 +49,8 @@ class ProfileBackupService extends GetxService {
     LocalStorageService.kBilibiliCookie,
     LocalStorageService.kDouyinCookie,
     LocalStorageService.kDouyuCookie,
+    LocalStorageService.kHuyaCookie,
+    LocalStorageService.kHuyaCookieExpiresAt,
     LocalStorageService.kXiaohongshuCookie,
     LocalStorageService.kKuaishouCookie,
     LocalStorageService.kKuaishouKww,
@@ -694,12 +697,13 @@ class ProfileBackupService extends GetxService {
         await _importFollowUsers(
           _readPayloadList(payload, ["followUsers", "follows", "favorites"]),
           summary,
-          overwrite,
+          options.overwriteFollows ?? overwrite,
           onProgress,
           // 没带独立标签列表时，按关注项内的 tag 字段重建分组。
           syncTagsFromUserField: rawTags is! List || rawTags.isEmpty,
         );
-        await _importFollowTags(rawTags, summary, overwrite, onProgress);
+        await _importFollowTags(rawTags, summary,
+            options.overwriteFollows ?? overwrite, onProgress);
       }
       if (options.histories) {
         await _importHistories(
@@ -744,10 +748,12 @@ class ProfileBackupService extends GetxService {
     final importSettings = options.settings && includes("settings");
     final importShields = options.shields && includes("shields");
     final importPresets = options.shieldPresets && includes("shieldPresets");
-    final users = _readPayloadList(payload, ["followUsers", "follows", "favorites"]);
+    final users =
+        _readPayloadList(payload, ["followUsers", "follows", "favorites"]);
     final tags = _readPayloadList(payload, ["followUserTags", "tags"]);
-    final importFollows =
-        options.follows && includes("follows") && (users != null || tags != null);
+    final importFollows = options.follows &&
+        includes("follows") &&
+        (users != null || tags != null);
     final readLegacyAccountSettings = allowLegacyAccountSettings ??
         (((payload["schemaVersion"] as num?)?.toInt() ?? 1) < schemaVersion);
     if (importSettings) {
@@ -785,13 +791,13 @@ class ProfileBackupService extends GetxService {
       await _importFollowUsers(
         users,
         summary,
-        overwrite,
+        options.overwriteFollows ?? overwrite,
         onProgress,
       );
       await _importFollowTags(
         tags,
         summary,
-        overwrite,
+        options.overwriteFollows ?? overwrite,
         onProgress,
       );
     }
@@ -861,6 +867,13 @@ class ProfileBackupService extends GetxService {
           {
             "siteId": SyncAccountType.douyin,
             "cookie": storage.getValue(LocalStorageService.kDouyinCookie, ""),
+          },
+        if (includes(SyncAccountType.huya))
+          {
+            'siteId': SyncAccountType.huya,
+            'cookie': storage.getValue(LocalStorageService.kHuyaCookie, ''),
+            'cookieExpiresAt':
+                storage.getValue(LocalStorageService.kHuyaCookieExpiresAt, 0)
           },
         if (includes(SyncAccountType.douyu))
           {
@@ -1118,6 +1131,7 @@ class ProfileBackupService extends GetxService {
       const legacyKeys = {
         SyncAccountType.bilibili: LocalStorageService.kBilibiliCookie,
         SyncAccountType.douyin: LocalStorageService.kDouyinCookie,
+        SyncAccountType.huya: LocalStorageService.kHuyaCookie,
         SyncAccountType.douyu: LocalStorageService.kDouyuCookie,
         SyncAccountType.xiaohongshu: LocalStorageService.kXiaohongshuCookie,
         SyncAccountType.kuaishou: LocalStorageService.kKuaishouCookie,
@@ -1129,6 +1143,9 @@ class ProfileBackupService extends GetxService {
           entry.key,
           {
             'cookie': legacySettings[entry.value],
+            if (entry.key == SyncAccountType.huya)
+              'cookieExpiresAt':
+                  legacySettings[LocalStorageService.kHuyaCookieExpiresAt],
             if (isKuaishou)
               'kww': legacySettings[LocalStorageService.kKuaishouKww],
             if (isKuaishou)
@@ -1167,6 +1184,18 @@ class ProfileBackupService extends GetxService {
       case SyncAccountType.douyin:
         if (DouyinCookieHelper.normalizeInput(cookie).isEmpty) return false;
         DouyinAccountService.instance.setCookie(cookie);
+        return true;
+      case SyncAccountType.huya:
+        if (!cookie.contains('=') || cookie.contains(RegExp(r'[\r\n]'))) {
+          return false;
+        }
+        final expiryMs = credentials is Map
+            ? int.tryParse('${credentials["cookieExpiresAt"]}') ?? 0
+            : 0;
+        final expires =
+            expiryMs > 0 ? DateTime.fromMillisecondsSinceEpoch(expiryMs) : null;
+        if (expires != null && !expires.isAfter(DateTime.now())) return false;
+        HuyaAccountService.instance.setCookie(cookie, expiresAt: expires);
         return true;
       case SyncAccountType.douyu:
         final expiry = DouyuCookieHelper.jwtExpiresAt(cookie);
@@ -1425,7 +1454,8 @@ class ProfileBackupService extends GetxService {
       }
       if (firstMap["userId"] is List) {
         if (options.follows) {
-          await _importFollowTags(rawList, summary, overwrite, onProgress);
+          await _importFollowTags(rawList, summary,
+              options.overwriteFollows ?? overwrite, onProgress);
         }
         return;
       }
@@ -1434,7 +1464,7 @@ class ProfileBackupService extends GetxService {
           await _importFollowUsers(
             rawList,
             summary,
-            overwrite,
+            options.overwriteFollows ?? overwrite,
             onProgress,
             // 上游把标签放在每个关注项的 tag 字段里，没有独立标签列表，
             // 需要据此重建标签，否则分组信息全丢。
@@ -1546,6 +1576,7 @@ class ProfileImportOptions {
   final bool shields;
   final bool shieldPresets;
   final bool follows;
+  final bool? overwriteFollows;
   final bool histories;
 
   const ProfileImportOptions({
@@ -1556,6 +1587,7 @@ class ProfileImportOptions {
     this.shields = true,
     this.shieldPresets = true,
     this.follows = true,
+    this.overwriteFollows,
     this.histories = true,
   });
 

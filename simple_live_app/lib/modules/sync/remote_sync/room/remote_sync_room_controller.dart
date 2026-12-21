@@ -22,6 +22,9 @@ import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
+import 'package:simple_live_app/widgets/sync_mode_dialog.dart';
+import 'package:uuid/uuid.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -38,7 +41,7 @@ class RemoteSyncRoomController extends BaseController {
   StreamSubscription? _onFavoriteSubscription;
   StreamSubscription? _onHistorySubscription;
   StreamSubscription? _onShieldWordSubscription;
-  StreamSubscription<RoomSyncPayload>? _onAccountSubscription;
+  StreamSubscription<void>? _onAccountSubscription;
   var currentRoomId = "--".obs;
   RxList<RoomUser> roomUsers = <RoomUser>[].obs;
   bool get hasValidRoomId =>
@@ -71,6 +74,7 @@ class RemoteSyncRoomController extends BaseController {
     required String action,
     required Object? Function(T item) toJson,
   }) async {
+    final batchId = const Uuid().v4();
     final policy = BulkDataImportService.policyForCount(items.length);
     final chunkSize = policy.scale == BulkDataScale.normal
         ? items.length
@@ -90,7 +94,8 @@ class RemoteSyncRoomController extends BaseController {
         action: action,
         overlay: overlay,
         content: json.encode(const []),
-        extraPayload: const {
+        extraPayload: {
+          "batchId": batchId,
           "chunkIndex": 1,
           "chunkTotal": 1,
           "itemStart": 0,
@@ -117,6 +122,7 @@ class RemoteSyncRoomController extends BaseController {
         overlay: overlay && start == 0,
         content: content,
         extraPayload: {
+          "batchId": batchId,
           "chunkIndex": chunkIndex,
           "chunkTotal": chunkTotal,
           "itemStart": start,
@@ -238,7 +244,22 @@ class RemoteSyncRoomController extends BaseController {
     _onShieldWordSubscription = signalR.onShieldWordStream.listen((data) {
       onReceiveShieldWord(data);
     });
-    _onAccountSubscription = signalR.onAccountStream.listen(onReceiveAccount);
+    _onAccountSubscription =
+        signalR.onAccountStream.asyncMap(onReceiveAccount).listen((_) {});
+  }
+
+  final _inbox = RoomSyncInbox(onTimeout: (kind) {
+    SmartDialog.showToast('$kind同步超时，未导入不完整的数据');
+  });
+
+  Future<void> _receive(String kind, RoomSyncPayload payload,
+      Future<void> Function(RoomSyncPayload) apply) async {
+    try {
+      await _inbox.receive(kind, payload, apply);
+    } catch (error) {
+      SmartDialog.showToast('$kind同步失败，请重新发送');
+      Log.logPrint(error);
+    }
   }
 
   SyncProgress _stageProgress(String stage, RoomSyncPayload payload) {
@@ -274,7 +295,10 @@ class RemoteSyncRoomController extends BaseController {
     };
   }
 
-  void onReceiveFavorite(RoomSyncPayload payload) async {
+  Future<void> onReceiveFavorite(RoomSyncPayload payload) =>
+      _receive('关注', payload, _importFavorite);
+
+  Future<void> _importFavorite(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收关注", payload));
       final stopwatch = Stopwatch()..start();
@@ -305,7 +329,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveHistory(RoomSyncPayload payload) async {
+  Future<void> onReceiveHistory(RoomSyncPayload payload) =>
+      _receive('历史', payload, _importHistory);
+
+  Future<void> _importHistory(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收历史", payload));
       final stopwatch = Stopwatch()..start();
@@ -336,7 +363,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void onReceiveShieldWord(RoomSyncPayload payload) async {
+  Future<void> onReceiveShieldWord(RoomSyncPayload payload) =>
+      _receive('屏蔽词', payload, _importShieldWord);
+
+  Future<void> _importShieldWord(RoomSyncPayload payload) async {
     try {
       SyncProgressDialog.show(_stageProgress("接收屏蔽词", payload));
       final stopwatch = Stopwatch()..start();
@@ -366,6 +396,10 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
+  Future<bool> confirmAccountTransfer(String message,
+          {required String title}) =>
+      Utils.showAlertDialog(message, title: title);
+
   Future<void> onReceiveAccount(RoomSyncPayload payload) async {
     try {
       final type = payload.accountType;
@@ -377,9 +411,12 @@ class RemoteSyncRoomController extends BaseController {
         SmartDialog.showToast("账号数据无效，已跳过");
         return;
       }
-      final credentials = SyncAccountType.legacy.contains(type)
-          ? body
-          : body['credentials'];
+      final credentials =
+          SyncAccountType.legacy.contains(type) ? body : body['credentials'];
+      if (!await confirmAccountTransfer('是否接收并保存 $type 账号登录信息？',
+          title: '接收账号')) {
+        return;
+      }
       final imported = await ProfileBackupService.instance.importAccount(
         type,
         credentials,
@@ -392,16 +429,6 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  Future<bool> showOverlayDialog() async {
-    var overlay = await Utils.showAlertDialog(
-      "是否覆盖远端数据？",
-      title: "数据覆盖",
-      confirm: "覆盖",
-      cancel: "不覆盖",
-    );
-    return overlay;
-  }
-
   void syncFollow() async {
     try {
       if (roomUsers.length <= 1) {
@@ -409,7 +436,8 @@ class RemoteSyncRoomController extends BaseController {
         return;
       }
 
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('关注和标签');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送关注"));
       var users = DBService.instance.getFollowList();
       var resp = await _sendJsonChunks(
@@ -438,7 +466,8 @@ class RemoteSyncRoomController extends BaseController {
         SmartDialog.showToast("无设备连接");
         return;
       }
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('历史');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送历史"));
       var histores = DBService.instance.getHistores();
       var resp = await _sendJsonChunks(
@@ -467,7 +496,8 @@ class RemoteSyncRoomController extends BaseController {
         SmartDialog.showToast("无设备连接");
         return;
       }
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('屏蔽词');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "准备发送屏蔽词"));
       var shieldList = AppSettingsController.instance.allShieldValues.toList();
       var resp = await _sendJsonChunks(
@@ -523,6 +553,15 @@ class RemoteSyncRoomController extends BaseController {
             "accountType": SyncAccountType.kuaishou,
           },
         ),
+      if (HuyaAccountService.instance.hasCookie.value)
+        _AccountSyncItem(
+          label: "虎牙",
+          action: "SendHuyaAccount",
+          content: SyncAccountType.credentialsEnvelope(
+            SyncAccountType.huya,
+            HuyaAccountService.instance.cookie,
+          ),
+        ),
       if (DouyuAccountService.instance.hasCookie.value)
         _AccountSyncItem(
           label: "斗鱼",
@@ -547,6 +586,11 @@ class RemoteSyncRoomController extends BaseController {
       return;
     }
 
+    final names = items.map((item) => item.label).join('、');
+    if (!await confirmAccountTransfer('将向房间内的其他设备发送$names的登录信息，请确认所有设备可信。',
+        title: '发送账号')) {
+      return;
+    }
     final failed = <String>[];
     try {
       SyncProgressDialog.show(
@@ -637,6 +681,7 @@ class RemoteSyncRoomController extends BaseController {
     _onFavoriteSubscription?.cancel();
     _onHistorySubscription?.cancel();
     _onShieldWordSubscription?.cancel();
+    _inbox.clear();
     _onAccountSubscription?.cancel();
     signalR.dispose();
     super.onClose();

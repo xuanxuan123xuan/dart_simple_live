@@ -26,86 +26,82 @@ class FollowTagManager extends StatelessWidget {
     );
   }
 
-  Future<void> pickFor(FollowUser user) async {
-    final selected = user.tag.obs;
-    final active = GlobalKey();
-    void revealSelected() {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final context = active.currentContext;
-        if (context != null) Scrollable.ensureVisible(context, alignment: .5);
-      });
-    }
+  Future<void> pickFor(FollowUser user) => pickForItems([user]);
 
-    final result = Utils.showBottomSheet<FollowUserTag>(
+  Future<void> pickForItems(List<FollowUser> users) async {
+    if (users.isEmpty) return;
+    final changes = <String, bool>{}.obs;
+    final query = ''.obs;
+    final saved = await Utils.showBottomSheet<bool>(
       title: '设置标签',
       maxHeightFactor: .7,
       child: Builder(
           builder: (context) => Obx(() {
-                final tags = [controller.allTag, ...controller.userTagList];
-                final current = tags.firstWhere(
-                  (tag) => tag.tag == selected.value,
-                  orElse: () => controller.allTag,
-                );
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: SingleChildScrollView(
-                        child: RadioGroup<FollowUserTag>(
-                          groupValue: current,
-                          onChanged: (tag) {
-                            if (tag != null) selected.value = tag.tag;
-                          },
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              for (final tag in tags)
-                                RadioListTile<FollowUserTag>(
-                                  key: tag == current
-                                      ? active
-                                      : ValueKey(tag.id),
-                                  title: Text(tag.tag),
-                                  value: tag,
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 4),
-                      child: OverflowBar(
-                        alignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton.icon(
+                final tags = controller.userTagList
+                    .where((tag) => tag.tag
+                        .toLowerCase()
+                        .contains(query.value.toLowerCase()))
+                    .toList();
+                return Column(mainAxisSize: MainAxisSize.min, children: [
+                  Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: TextField(
+                        decoration: const InputDecoration(
+                            labelText: '搜索标签', prefixIcon: Icon(Icons.search)),
+                        onChanged: (value) => query.value = value,
+                      )),
+                  Flexible(
+                      child: ListView(shrinkWrap: true, children: [
+                    for (final tag in tags)
+                      Builder(builder: (context) {
+                        final count = users
+                            .where((user) => user.tagNames.contains(tag.tag))
+                            .length;
+                        final bool? initial = count == 0
+                            ? false
+                            : count == users.length
+                                ? true
+                                : null;
+                        final value = changes.containsKey(tag.tag)
+                            ? changes[tag.tag]
+                            : initial;
+                        return CheckboxListTile(
+                          title: Text(tag.tag),
+                          value: value,
+                          tristate: true,
+                          subtitle: initial == null
+                              ? Text('$count / ${users.length} 人已使用')
+                              : null,
+                          onChanged: (_) => changes[tag.tag] = value != true,
+                        );
+                      }),
+                  ])),
+                  OverflowBar(
+                      alignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton.icon(
                             icon: const Icon(Icons.add),
                             label: const Text('新建标签'),
                             onPressed: () async {
                               final name = await _edit(context);
-                              if (name != null && context.mounted) {
-                                selected.value = name;
-                                revealSelected();
+                              if (name != null) {
+                                query.value = '';
+                                changes[name] = true;
                               }
-                            },
-                          ),
-                          FilledButton(
-                            onPressed: () => Navigator.pop(context, current),
-                            child: const Text('保存'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                );
+                            }),
+                        FilledButton(
+                            onPressed: () => Navigator.pop(context, true),
+                            child: const Text('保存')),
+                      ]),
+                ]);
               })),
     );
-    revealSelected();
-    final tag = await result;
-    if (tag == null) return;
+    if (saved != true || changes.isEmpty) return;
     try {
-      await controller.setItemTag(user, tag);
+      await FollowService.instance.editFollowTags(users,
+          add: changes.entries.where((e) => e.value).map((e) => e.key),
+          remove: changes.entries.where((e) => !e.value).map((e) => e.key));
+      controller.filterData();
     } catch (error) {
       controller.handleError(error);
     }
@@ -113,7 +109,7 @@ class FollowTagManager extends StatelessWidget {
 
   Future<void> _delete(FollowUserTag tag, int count) async {
     final confirmed = await Utils.showAlertDialog(
-      '确定删除「${tag.tag}」吗？该标签下的 $count 位主播将移回「全部」，不会取消关注。',
+      '确定删除「${tag.tag}」吗？将从 $count 位主播移除该标签，不会取消关注。',
       title: '删除标签',
       confirm: '删除',
     );
@@ -133,7 +129,9 @@ class FollowTagManager extends StatelessWidget {
       final tags = controller.userTagList.toList();
       final counts = <String, int>{};
       for (final user in FollowService.instance.followList) {
-        counts[user.tag] = (counts[user.tag] ?? 0) + 1;
+        for (final tag in user.tagNames) {
+          counts[tag] = (counts[tag] ?? 0) + 1;
+        }
       }
       return Column(
         mainAxisSize: MainAxisSize.min,

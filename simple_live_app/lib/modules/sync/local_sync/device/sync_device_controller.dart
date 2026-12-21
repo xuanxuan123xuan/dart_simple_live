@@ -8,6 +8,7 @@ import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/services/sync_service.dart';
+import 'package:simple_live_app/widgets/sync_mode_dialog.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -18,6 +19,7 @@ class SyncDeviceController extends BaseController {
   SyncClientRequest request = SyncClientRequest();
 
   Future<bool> _syncTemporaryProfile({
+    Set<String>? sites,
     required bool overlay,
     required String label,
     required ProfileExportOptions options,
@@ -28,7 +30,7 @@ class SyncDeviceController extends BaseController {
       package =
           await ProfileBackupService.instance.createTemporaryProfilePackage(
         options: options,
-        accountSiteIds: info.accountSiteIdsForProfile,
+        accountSiteIds: sites ?? info.accountSiteIdsForProfile,
       );
       final itemCount = _selectedProfileItemCount(package);
       final summary = _profileSummaryMessage(package);
@@ -134,7 +136,8 @@ class SyncDeviceController extends BaseController {
     required ProfileExportOptions options,
   }) async {
     try {
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode(label);
+      if (overlay == null) return;
       SyncProgressDialog.show(SyncProgress(stage: "准备同步$label"));
       final sent = await _syncTemporaryProfile(
         overlay: overlay,
@@ -154,12 +157,13 @@ class SyncDeviceController extends BaseController {
 
   void _sendCompleteProfilePackage() async {
     try {
-      var overlay = await showOverlayDialog();
+      final overlay = await chooseSyncMode('配置包');
+      if (overlay == null) return;
       SyncProgressDialog.show(const SyncProgress(stage: "同步配置包"));
       final sent = await _syncTemporaryProfile(
         overlay: overlay,
         label: "完整",
-        options: const ProfileExportOptions(),
+        options: const ProfileExportOptions(accounts: false),
       );
       if (sent) {
         SmartDialog.showToast("已同步配置包");
@@ -172,14 +176,38 @@ class SyncDeviceController extends BaseController {
     }
   }
 
-  Future<bool> showOverlayDialog() async {
-    var overlay = await Utils.showAlertDialog(
-      "是否覆盖对方设备上的同类数据？选择“不覆盖”会合并同步。",
-      title: "数据覆盖",
-      confirm: "覆盖",
-      cancel: "不覆盖",
-    );
-    return overlay;
+  Future<bool> _confirmAccount(String label) => Utils.showAlertDialog(
+        '确认将$label登录信息发送到${info.name}？请确保接收设备可信。',
+        title: '发送账号',
+      );
+
+  Future<void> syncAccount(String type, String label) async {
+    if (!info.accountSiteIdsForProfile.contains(type) ||
+        !await _confirmAccount(label)) {
+      return;
+    }
+    try {
+      SyncProgressDialog.show(SyncProgress(stage: '同步$label'));
+      final sent = await _syncTemporaryProfile(
+        overlay: false,
+        label: label,
+        sites: {type},
+        options: const ProfileExportOptions(
+          settings: false,
+          accounts: true,
+          shields: false,
+          shieldPresets: false,
+          follows: false,
+          histories: false,
+        ),
+      );
+      if (sent) SmartDialog.showToast('已同步$label');
+    } catch (e) {
+      SmartDialog.showToast('同步失败，请重试');
+      Log.w('同步$label失败：${e.runtimeType}');
+    } finally {
+      SyncProgressDialog.dismiss();
+    }
   }
 
   void syncFollowAndTag() {
@@ -237,6 +265,7 @@ class SyncDeviceController extends BaseController {
         SmartDialog.showToast("未登录哔哩哔哩");
         return;
       }
+      if (!await _confirmAccount('哔哩哔哩账号')) return;
       SyncProgressDialog.show(const SyncProgress(stage: "同步哔哩哔哩账号"));
 
       await request.syncBiliAccount(
@@ -256,6 +285,7 @@ class SyncDeviceController extends BaseController {
         SmartDialog.showToast("未配置抖音 Cookie");
         return;
       }
+      if (!await _confirmAccount('抖音账号')) return;
       SyncProgressDialog.show(const SyncProgress(stage: "同步抖音账号"));
 
       await request.syncDouyinAccount(

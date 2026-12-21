@@ -2502,7 +2502,10 @@ class LiveRoomController extends PlayerController
         _roomDetailLoadingGeneration = null;
         detail.value = committedDetail;
         _syncCategoryRecommendationContext();
-        online.value = committedDetail.online;
+        if (site.id != Constant.kKuaishou ||
+            committedDetail.online > 0 || online.value <= 0) {
+          online.value = committedDetail.online;
+        }
         _syncBackgroundPlaybackMetadata(committedDetail);
       }
       if (incomingState == LiveStatusState.live) {
@@ -3735,7 +3738,11 @@ class LiveRoomController extends PlayerController
       _scheduleOverlayDanmaku(msg);
       return;
     } else if (msg.type == LiveMessageType.online) {
-      online.value = msg.data;
+      final value = msg.data;
+      if (value is int &&
+          (site.id != Constant.kKuaishou || value > 0 || online.value <= 0)) {
+        online.value = value;
+      }
     } else if (msg.type == LiveMessageType.superChat) {
       if (msg.data is! LiveSuperChatMessage) {
         return;
@@ -4403,7 +4410,10 @@ class LiveRoomController extends PlayerController
       // or a complete fresh detail/quality pair.
       detail.value = freshDetail;
       _syncCategoryRecommendationContext();
-      online.value = freshDetail.online;
+      if (site.id != Constant.kKuaishou ||
+          freshDetail.online > 0 || online.value <= 0) {
+        online.value = freshDetail.online;
+      }
       qualites.value = freshQualities;
       currentQuality = nextQuality;
       _showRequestedQualityUntilResolved();
@@ -7181,7 +7191,7 @@ class LiveRoomController extends PlayerController
         final users = _followUsersByFilterMode(filterMode);
         final followUsers = tag == null
             ? users
-            : users.where((user) => user.tag == tag.tag).toList();
+            : users.where((user) => user.tagNames.contains(tag.tag)).toList();
         return LiveRoomScrollFade(
           child: RefreshIndicator(
             onRefresh: FollowService.instance.loadData,
@@ -7464,7 +7474,7 @@ class LiveRoomController extends PlayerController
   Future<void> _resumeAfterInlineMultiRoom(
     Duration? positionBeforeMultiRoom, {
     bool refreshPlayback = false,
-  ) async {
+  }) async {
     if (Utils.isOhos) {
       final controller = ohosVideoController;
       if (controller != null &&

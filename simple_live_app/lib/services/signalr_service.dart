@@ -6,7 +6,10 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/sync_account_type.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
+import 'package:simple_live_app/services/room_sync_inbox.dart';
 import 'package:web_socket_channel/io.dart';
+
+export 'package:simple_live_app/services/room_sync_inbox.dart';
 
 enum SignalRConnectionState {
   connecting,
@@ -397,6 +400,7 @@ class SignalRService {
         case "biliAccountReceived":
         case "douyinAccountReceived":
         case "kuaishouAccountReceived":
+        case "huyaAccountReceived":
         case "douyuAccountReceived":
         case "xiaohongshuAccountReceived":
           final account = RoomSyncPayload.fromAccountMessage(data);
@@ -435,7 +439,13 @@ class SignalRService {
     if (payload is! Map) {
       return;
     }
-    controller.add(RoomSyncPayload.fromMap(Map<String, dynamic>.from(payload)));
+    final from = message['from'];
+    final sender = message['senderId'] ?? message['connectionId'] ??
+        (from is Map ? from['connectionId'] : from);
+    controller.add(RoomSyncPayload.fromMap({
+      ...Map<String, dynamic>.from(payload),
+      if (sender != null) 'senderId': sender.toString(),
+    }));
   }
 
   void _handleSocketError(Object error, StackTrace stackTrace) {
@@ -557,6 +567,7 @@ class SignalRService {
   static const _accountSendTypes = {
     "SendDouyinAccount": SyncAccountType.douyin,
     "SendKuaishouAccount": SyncAccountType.kuaishou,
+    "SendHuyaAccount": SyncAccountType.huya,
     "SendDouyuAccount": SyncAccountType.douyu,
     "SendXiaohongshuAccount": SyncAccountType.xiaohongshu,
   };
@@ -572,6 +583,7 @@ class SignalRService {
       case "SendBiliAccount":
       case "SendDouyinAccount":
       case "SendKuaishouAccount":
+      case "SendHuyaAccount":
       case "SendDouyuAccount":
       case "SendXiaohongshuAccount":
         return "sendBiliAccount";
@@ -646,89 +658,6 @@ class Resp<T> {
   final String message;
   final T? data;
   Resp(this.isSuccess, this.message, this.data);
-}
-
-class RoomSyncPayload {
-  final bool overlay;
-  final String content;
-  final String accountType;
-  final int chunkIndex;
-  final int chunkTotal;
-  final int itemStart;
-  final int itemEnd;
-  final int itemTotal;
-
-  const RoomSyncPayload({
-    required this.overlay,
-    required this.content,
-    this.accountType = "",
-    this.chunkIndex = 1,
-    this.chunkTotal = 1,
-    this.itemStart = 0,
-    this.itemEnd = 0,
-    this.itemTotal = 0,
-  });
-
-  factory RoomSyncPayload.fromMap(Map<String, dynamic> payload) {
-    return RoomSyncPayload(
-      overlay: payload["overlay"] == true,
-      content: payload["content"]?.toString() ?? "",
-      chunkIndex: _readInt(payload["chunkIndex"], fallback: 1),
-      chunkTotal: _readInt(payload["chunkTotal"], fallback: 1),
-      itemStart: _readInt(payload["itemStart"], fallback: 0),
-      itemEnd: _readInt(payload["itemEnd"], fallback: 0),
-      itemTotal: _readInt(payload["itemTotal"], fallback: 0),
-    );
-  }
-
-  static RoomSyncPayload? fromAccountMessage(Map<String, dynamic> message) {
-    final payload = message['payload'];
-    final content = payload is Map ? payload['content'] : null;
-    if (content is! String) return null;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(content);
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map) return null;
-
-    final eventType = message['type'];
-    final dedicatedType = switch (eventType) {
-      'douyinAccountReceived' => SyncAccountType.douyin,
-      'kuaishouAccountReceived' => SyncAccountType.kuaishou,
-      'douyuAccountReceived' => SyncAccountType.douyu,
-      'xiaohongshuAccountReceived' => SyncAccountType.xiaohongshu,
-      _ => null,
-    };
-    if (eventType != 'biliAccountReceived' && dedicatedType == null) {
-      return null;
-    }
-    String? type = dedicatedType;
-    for (final raw in [payload['accountType'], decoded['accountType']]) {
-      if (raw == null || (raw is String && raw.trim().isEmpty)) continue;
-      final declared = SyncAccountType.parse(raw);
-      if (declared == null || (type != null && type != declared)) return null;
-      type = declared;
-    }
-    return RoomSyncPayload(
-      overlay: payload['overlay'] == true,
-      content: content,
-      accountType: type ?? SyncAccountType.bilibili,
-    );
-  }
-
-  bool get isLastChunk => chunkIndex >= chunkTotal;
-
-  static int _readInt(dynamic value, {required int fallback}) {
-    if (value is int) {
-      return value;
-    }
-    if (value is num) {
-      return value.toInt();
-    }
-    return int.tryParse(value?.toString() ?? "") ?? fallback;
-  }
 }
 
 class RoomUser {

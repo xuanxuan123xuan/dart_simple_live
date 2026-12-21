@@ -21,6 +21,7 @@ import 'package:simple_live_app/requests/http_client.dart' as app_http;
 import 'package:simple_live_app/requests/sync_client_request.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
 import 'package:simple_live_app/services/douyin_account_service.dart';
+import 'package:simple_live_app/services/huya_account_service.dart';
 import 'package:simple_live_app/services/douyu_account_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
@@ -72,7 +73,20 @@ SyncClinet _client(int port) => SyncClinet(
       type: 'ohos',
     );
 
+class _TestRoomController extends RemoteSyncRoomController {
+  _TestRoomController() : super('123456');
+  bool accept = true;
+  @override
+  Future<bool> confirmAccountTransfer(String message,
+          {required String title}) async =>
+      accept;
+}
+
 class _LoopbackSyncService extends SyncService {
+  bool accept = true;
+  @override
+  Future<bool> confirmAccountImport(String message) async => accept;
+
   @override
   Future<String> getDeviceName() async => 'Mock HarmonyOS';
 
@@ -190,6 +204,7 @@ void main() {
       backup = Get.put(ProfileBackupService());
       bili = Get.put(BiliBiliAccountService());
       douyin = Get.put(DouyinAccountService());
+      Get.put(HuyaAccountService()).setCookie('yyuid=mock-huya');
       douyu = Get.put(DouyuAccountService());
       xhs = Get.put(XiaohongshuAccountService());
       kuaishou = Get.put(KuaishouAccountService());
@@ -234,11 +249,11 @@ void main() {
     });
 
     testWidgets(
-        'room sends all five through legacy relay and imports nested accounts',
+        'room sends all six through legacy relay and imports nested accounts',
         (tester) async {
       await _pumpDialogs(tester);
       await tester.runAsync(() async {
-        final controller = RemoteSyncRoomController('123456');
+        final controller = _TestRoomController();
         addTearDown(() async {
           await controller.signalR.disconnect();
           controller.onClose();
@@ -271,8 +286,12 @@ void main() {
           version: 'old',
           isSelf: false,
         ));
+        controller.accept = false;
         await controller.syncAllAccounts();
-        expect(sent.length, 5);
+        expect(sent, isEmpty);
+        controller.accept = true;
+        await controller.syncAllAccounts();
+        expect(sent.length, 6);
         expect(
             sent.every((event) => event['type'] == 'sendBiliAccount'), isTrue);
         final envelopes = {
@@ -282,6 +301,7 @@ void main() {
         };
         expect(envelopes.keys.toSet(), SyncAccountType.values);
         for (final provider in [
+          SyncAccountType.huya,
           SyncAccountType.douyu,
           SyncAccountType.xiaohongshu
         ]) {
@@ -372,6 +392,13 @@ void main() {
         addTearDown(receiver.onClose);
         final request = SyncClientRequest();
         final client = _client(receiver.server!.port);
+        receiver.accept = false;
+        await expectLater(
+            request.syncHuyaAccount(client, 'yyuid=denied'), throwsA(anything));
+        expect(HuyaAccountService.instance.cookie, 'yyuid=mock-huya');
+        receiver.accept = true;
+        expect(await request.syncHuyaAccount(client, 'yyuid=accepted'), isTrue);
+        expect(HuyaAccountService.instance.cookie, 'yyuid=accepted');
         final modern = await request.getClientInfo(client);
         expect(modern.accountSiteIdsForProfile, SyncAccountType.values);
         final oldServer =
@@ -456,9 +483,11 @@ void main() {
             'schema': ProfileBackupService.schema,
             'schemaVersion': 4,
             'included': {'accounts': false},
-            'accounts': {'items': [
-              {'siteId': 'douyin', 'cookie': 'ttwid=mock-unselected'},
-            ]},
+            'accounts': {
+              'items': [
+                {'siteId': 'douyin', 'cookie': 'ttwid=mock-unselected'},
+              ]
+            },
           }),
         );
         expect(douyin.cookie == 'ttwid=mock-old-lan', isTrue);
@@ -466,12 +495,34 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
 
+    test('Huya WebDAV restores selected cookies and rejects expired ones',
+        () async {
+      final service = HuyaAccountService.instance;
+      final webdav = _webdav()..isSyncHuyaAccount.value = true;
+      final validUntil = DateTime.now().add(const Duration(days: 1));
+      service.setCookie('yyuid=cloud', expiresAt: validUntil);
+      final archive = webdav.buildBackupArchive();
+      expect(_accountIds(_readArchiveJson(archive, _profileName)),
+          {SyncAccountType.huya});
+      service.clearCookie();
+      await webdav.restoreBackupArchive(archive);
+      expect(service.cookie, 'yyuid=cloud');
+      expect(
+          service.cookieExpiresAtMs.value, validUntil.millisecondsSinceEpoch);
+      expect(
+          await backup.importAccount(SyncAccountType.huya, {
+            'cookie': 'yyuid=expired',
+            'cookieExpiresAt': 1,
+          }),
+          isFalse);
+      expect(service.cookie, 'yyuid=cloud');
+    });
+
     test('WebDAV Schema 4 exports and restores only selected account types',
         () async {
       final webdav = _webdav();
       final initial = webdav.buildBackupArchive();
-      expect(_accountIds(_readArchiveJson(initial, _profileName)),
-          {SyncAccountType.bilibili, SyncAccountType.douyin});
+      expect(_accountIds(_readArchiveJson(initial, _profileName)), isEmpty);
       webdav.isSyncBilibiliAccount.value = false;
       webdav.isSyncDouyinAccount.value = false;
       webdav.isSyncKuaishouAccount.value = true;
@@ -553,7 +604,10 @@ void main() {
     test(
         'WebDAV prefers newest profile and falls back for missing old accounts',
         () async {
-      final webdav = _webdav()..isSyncDouyuAccount.value = true;
+      final webdav = _webdav()
+        ..isSyncBilibiliAccount.value = true
+        ..isSyncDouyinAccount.value = true
+        ..isSyncDouyuAccount.value = true;
       final archive = Archive()
         ..addFile(_jsonFile('SimpleLive_Profile_v2.json', {
           'schema': ProfileBackupService.schema,
@@ -587,7 +641,8 @@ void main() {
       expect(douyin.cookie == 'ttwid=mock-split', isTrue);
     });
 
-    test('WebDAV respects a profile that explicitly omitted accounts', () async {
+    test('WebDAV respects a profile that explicitly omitted accounts',
+        () async {
       final archive = Archive()
         ..addFile(_jsonFile(_profileName, {
           'schema': ProfileBackupService.schema,

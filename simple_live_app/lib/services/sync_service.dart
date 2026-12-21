@@ -40,7 +40,8 @@ class SyncService extends GetxService {
       XiaohongshuDiscoveryLanRelay(
     categorySource:
         Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite,
-    requestDiscovery: ({required String path, Map<String, dynamic> query = const {}}) {
+    requestDiscovery: (
+        {required String path, Map<String, dynamic> query = const {}}) {
       if (!Get.isRegistered<XiaohongshuWebSessionService>()) {
         throw StateError('小红书发现会话不可用');
       }
@@ -285,8 +286,7 @@ class SyncService extends GetxService {
         (first == 192 && second == 168);
   }
 
-  String startXiaohongshuDiscoveryRelay() =>
-      _xiaohongshuDiscoveryRelay.start();
+  String startXiaohongshuDiscoveryRelay() => _xiaohongshuDiscoveryRelay.start();
 
   void setXiaohongshuDiscoveryPageVisible(bool visible) =>
       _xiaohongshuDiscoveryRelay.setPageVisible(visible);
@@ -565,16 +565,34 @@ class SyncService extends GetxService {
     }
   }
 
+  Future<bool> confirmAccountImport(String message) =>
+      Utils.showAlertDialog(message, title: '接收账号');
+
   Future<shelf.Response> _syncProfileReuqest(shelf.Request request) async {
     try {
       final overlay =
           int.parse(request.requestedUri.queryParameters['overlay'] ?? '0');
       final body = await request.readAsString();
+      final package = jsonDecode(body);
+      if (package is! Map) throw const FormatException('配置包格式无效');
+      final accounts = package['accounts'];
+      final legacy = package['settings'] ?? package['config'];
+      final containsAccounts = (accounts is Map &&
+              accounts['items'] is List &&
+              (accounts['items'] as List).isNotEmpty) ||
+          (legacy is Map &&
+              legacy.keys.any(
+                  (key) => key.toString().toLowerCase().contains('cookie')));
+      if (containsAccounts &&
+          !await confirmAccountImport('配置包包含账号登录信息。是否接收并保存？取消将停止整个导入。')) {
+        return toJsonResponse({'status': false, 'message': '已取消导入'});
+      }
       SyncProgressDialog.show(const SyncProgress(stage: "接收配置包"));
       final summary = await ProfileBackupService.instance.importProfileJson(
         body,
         overwrite: overlay == 1,
-        options: const ProfileImportOptions(verifyBilibili: true),
+        options: ProfileImportOptions(
+            accounts: containsAccounts, verifyBilibili: true),
         onProgress: SyncProgressDialog.update,
       );
       SmartDialog.showToast('已同步配置包');
@@ -643,6 +661,7 @@ class SyncService extends GetxService {
       if (body is Map &&
           (!body.containsKey('accountType') ||
               SyncAccountType.parse(body['accountType']) == type) &&
+          await confirmAccountImport('是否接收并保存 $type 账号登录信息？') &&
           await ProfileBackupService.instance.importAccount(
             type,
             body,

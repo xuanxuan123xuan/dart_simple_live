@@ -131,6 +131,9 @@ class SyncClientRequest {
   Future<bool> syncDouyinAccount(SyncClinet client, String cookie) =>
       _syncAccount(client, SyncAccountType.douyin, cookie);
 
+  Future<bool> syncHuyaAccount(SyncClinet client, String cookie) =>
+      _syncAccount(client, SyncAccountType.huya, cookie);
+
   Future<bool> syncDouyuAccount(SyncClinet client, String cookie) =>
       _syncAccount(client, SyncAccountType.douyu, cookie);
 
