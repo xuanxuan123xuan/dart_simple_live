@@ -5,6 +5,7 @@ enum SyncArchive {
     static let profileName = "SimpleLive_Profile_v4.json"
     private static let profiles = [profileName, "SimpleLive_Profile_v3.json", "SimpleLive_Profile_v2.json"]
     private static let settings = "SimpleLive_Settings.json"
+    private static let legacyTags = "SimpleLive_Tags.json"
     private static let legacyLists: [String: SyncCategory] = [
         "SimpleLive_follows.json": .follows,
         "SimpleLive_histories.json": .histories,
@@ -24,7 +25,7 @@ enum SyncArchive {
         for (index, entry) in archive.enumerated() {
             guard index < 128 else { throw SyncError.invalidArchive }
             let name = entry.path
-            guard profiles.contains(name) || legacyLists[name] != nil || legacyAccounts[name] != nil || name == settings
+            guard profiles.contains(name) || legacyLists[name] != nil || legacyAccounts[name] != nil || name == settings || name == legacyTags
             else { continue }
             guard entry.type == .file, files[name] == nil else { throw SyncError.invalidArchive }
             files[name] = entry
@@ -53,6 +54,9 @@ enum SyncArchive {
         var profile = SyncProfile()
         for (name, category) in legacyLists where selection.categories.contains(category) {
             if let entry = files[name] { profile.values[category] = try legacyData(entry) }
+        }
+        if selection.categories.contains(.follows), let entry = files[legacyTags] {
+            profile.followUserTags = try legacyData(entry)
         }
         if selection.categories.contains(.accounts) {
             var items: [[String: Any]] = []
@@ -98,6 +102,14 @@ enum SyncArchive {
                                                              "removed": (entry.tagState ?? FavoriteTagState()).removed.mapValues { Array($0).sorted() }]]) { _, value in value }
             }
             profile["followUsers"] = rows
+            var memberships: [String: [String]] = [:]
+            for entry in favorites {
+                for tag in entry.tags { memberships[tag, default: []].append("\(entry.room.provider)_\(entry.room.roomId)") }
+            }
+            let tags: [[String: Any]] = memberships.keys.sorted().map { name in
+                ["id": name, "tag": name, "userId": memberships[name] ?? []]
+            }
+            profile["followUserTags"] = tags
             legacy[.follows] = rows
         }
         if let histories = plan.histories {
@@ -150,6 +162,7 @@ enum SyncArchive {
         for (name, category) in legacyLists {
             if let list = legacy[category] { try add(name, ["data": list]) }
         }
+        if let tags = profile["followUserTags"] { try add(legacyTags, ["data": tags]) }
         if let value = profile["settings"] { try add(settings, ["data": value]) }
         guard let data = archive.data else { throw SyncError.invalidArchive }
         guard data.count <= SyncProfile.maxBytes else { throw SyncError.tooLarge }

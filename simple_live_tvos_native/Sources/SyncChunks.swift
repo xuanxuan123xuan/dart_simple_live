@@ -8,6 +8,16 @@ struct SyncChunk {
     let end: Int
     let items: Int
 
+    static func transferKey(sender: String, category: SyncCategory, fields: [String: Any]) throws -> String {
+        let prefix = "\(sender.utf8.count):\(sender)/\(category.rawValue)"
+        guard let raw = fields["batchId"], !(raw is NSNull) else { return prefix + "/legacy" }
+        guard let batch = raw as? String, !batch.isEmpty, batch.utf8.count <= 256,
+              batch.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+            throw SyncError.invalidChunk
+        }
+        return prefix + "/batch/\(batch)"
+    }
+
     init(fields: [String: Any]) throws {
         func number(_ key: String, default fallback: Int) throws -> Int {
             guard let value = fields[key] else { return fallback }

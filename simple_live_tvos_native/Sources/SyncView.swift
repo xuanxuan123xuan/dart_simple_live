@@ -75,7 +75,8 @@ struct SyncCategoryControls: View {
     }
 
     private static let sites = [(id: "bilibili", title: "哔哩哔哩"), (id: "douyu", title: "斗鱼"),
-                                (id: "douyin", title: "抖音"), (id: "kuaishou", title: "快手主备账号"),
+                                (id: "douyin", title: "抖音"), (id: "huya", title: "虎牙"),
+                                (id: "kuaishou", title: "快手主备账号"),
                                 (id: "xiaohongshu", title: "小红书")]
 }
 

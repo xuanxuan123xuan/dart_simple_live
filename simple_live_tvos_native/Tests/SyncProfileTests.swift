@@ -28,6 +28,19 @@ final class SyncProfileTests: XCTestCase {
         XCTAssertEqual(library.favoriteEntries.first?.tags, [])
     }
 
+    func testLegacyTagMembershipAndObservedRemoval() throws {
+        let base: [String: Any] = ["siteId": "huya", "roomId": "7", "id": "old-id", "tag": "单标签"]
+        let profile = try SyncProfile(payload: ["schema": "simple_live_profile", "schemaVersion": 4,
+            "followUsers": [base], "followUserTags": [["tag": "游戏", "userId": ["old-id"]]]])
+        let entries = try XCTUnwrap(profile.prepare(SyncSelection(categories: [.follows])).favorites)
+        XCTAssertEqual(Set(entries[0].tags), Set(["单标签", "游戏"]))
+        var removed = base
+        removed["tagState"] = ["adds": ["游戏": ["legacy"]], "removed": ["游戏": ["legacy"]]]
+        let newer = try SyncProfile(payload: ["schema": "simple_live_profile", "schemaVersion": 4,
+            "followUsers": [removed], "followUserTags": [["tag": "游戏", "userId": ["old-id"]]]])
+        XCTAssertEqual(try newer.prepare(SyncSelection(categories: [.follows])).favorites?.first?.tags, [])
+    }
+
     static func fixture(_ name: String) throws -> Data {
         #if SWIFT_PACKAGE
         let bundle = Bundle.module

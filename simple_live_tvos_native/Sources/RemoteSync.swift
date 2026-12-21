@@ -196,7 +196,7 @@ final class RemoteSync: ObservableObject {
             _ = try await receiver.receive(profile, selection: selection, overwrite: overwrite)
             return
         }
-        let key = "\(sender)/\(category.rawValue)"
+        let key = try SyncChunk.transferKey(sender: sender, category: category, fields: fields)
         let chunk: SyncChunk
         do {
             chunk = try SyncChunk(fields: fields)

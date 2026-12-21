@@ -86,6 +86,7 @@ struct SyncProfile {
 
     var values: [SyncCategory: Any] = [:]
     var legacySettings: [String: Any] = [:]
+    var followUserTags: Any?
 
     init() {}
 
@@ -116,6 +117,7 @@ struct SyncProfile {
             }
         }
         values[.follows] = Self.firstValue(payload, keys: ["followUsers", "follows", "favorites"])
+        followUserTags = payload["followUserTags"]
         values[.histories] = Self.firstValue(payload, keys: ["histories", "history"])
         if let data = payload["data"] as? [Any], let first = data.first {
             if let room = first as? [String: Any] {
@@ -134,6 +136,7 @@ struct SyncProfile {
         var plan = SyncImportPlan()
         if selection.categories.contains(.follows), let value = values[.follows] {
             let rows = try Self.rooms(value, category: .follows, plan: &plan)
+            let tagIndex = try Self.legacyTagIndex(followUserTags)
             plan.favorites = try rows.map { room, row in
                 let state: FavoriteTagState
                 if let raw = row["tagState"] {
@@ -144,8 +147,12 @@ struct SyncProfile {
                     }
                     state = decoded
                 } else {
-                    let names = (row["tagNames"] as? [String]) ?? (row["tag"] as? String).map { [$0] } ?? []
-                    state = FavoriteTagState.legacy(names)
+                    let id = (row["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "\(room.provider)_\(room.roomId)"
+                    let list = (row["tagNames"] as? [String]) ?? (row["tags"] as? [String]) ?? []
+                    let meaningful = list.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty && $0 != "全部" }
+                    let names = (meaningful.isEmpty ? (row["tag"] as? String).map { [$0] } ?? [] : meaningful) + (tagIndex[id] ?? [])
+                    state = FavoriteTagState.legacy(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 }
                 return FavoriteEntry(room: room, isPriority: (row["isSpecialFollow"] as? NSNumber)?.doubleValue == 1,
                                      tagState: state, addedAt: Self.parseDate(row["addTime"] as? String ?? ""))
@@ -186,6 +193,21 @@ struct SyncProfile {
         }
         guard plan.hasData else { throw SyncError.noSelection }
         return plan
+    }
+
+    private static func legacyTagIndex(_ value: Any?) throws -> [String: [String]] {
+        guard let value else { return [:] }
+        guard let rows = value as? [[String: Any]] else { throw SyncError.invalidCategory(.follows) }
+        var index: [String: [String]] = [:]
+        for row in rows {
+            guard let name = row["tag"] as? String, let ids = row["userId"] as? [String] else {
+                throw SyncError.invalidCategory(.follows)
+            }
+            let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !normalized.isEmpty, normalized != "全部" else { continue }
+            for id in ids { index[id, default: []].append(normalized) }
+        }
+        return index
     }
 
     private static func firstValue(_ payload: [String: Any], keys: [String]) -> Any? {
