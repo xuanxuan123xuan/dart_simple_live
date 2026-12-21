@@ -460,6 +460,15 @@ class AccountController extends GetxController {
         shrinkWrap: true,
         padding: EdgeInsets.zero,
         children: [
+          ListTile(
+            leading: const Icon(Icons.qr_code),
+            title: const Text("扫码登录"),
+            subtitle: const Text("使用快手手机客户端扫码确认"),
+            onTap: () {
+              Get.back();
+              Get.toNamed(RoutePath.kKuaishouQRLogin, arguments: slot);
+            },
+          ),
           if (Platform.isAndroid || Platform.isIOS)
             ListTile(
               leading: const Icon(Icons.login),

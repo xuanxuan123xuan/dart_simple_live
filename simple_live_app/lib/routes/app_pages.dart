@@ -53,6 +53,8 @@ import 'package:simple_live_app/modules/mine/account/douyu/qr_login_controller.d
 import 'package:simple_live_app/modules/mine/account/douyu/qr_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_page.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/qr_login_controller.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/qr_login_page.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/account_page.dart';
 import 'package:simple_live_app/modules/settings/appstyle_setting_page.dart';
 import 'package:simple_live_app/modules/settings/auto_exit_settings_page.dart';
@@ -349,6 +351,11 @@ class AppPages {
       binding: BindingsBuilder.put(() => DouyuQRLoginController()),
     ),
     //快手Web登录
+    GetPage(
+      name: RoutePath.kKuaishouQRLogin,
+      page: () => const KuaishouQRLoginPage(),
+      binding: BindingsBuilder.put(() => KuaishouQRLoginController()),
+    ),
     GetPage(
       name: RoutePath.kKuaishouWebLogin,
       page: () => const KuaishouWebLoginPage(),
