@@ -172,6 +172,10 @@ class _FollowUserPageState extends State<FollowUserPage> {
                       case 'invert':
                         controller.invertFiltered();
                         break;
+                      case 'tags':
+                        FollowTagManager(controller: controller)
+                            .pickForItems(controller.batchItems);
+                        break;
                       case 'special':
                         controller.batchSpecial(true);
                         break;
@@ -190,6 +194,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'all', child: Text('全选筛选结果')),
                     PopupMenuItem(value: 'invert', child: Text('反选筛选结果')),
+                    PopupMenuItem(value: 'tags', child: Text('编辑标签')),
                     PopupMenuItem(value: 'special', child: Text('设为特别关注')),
                     PopupMenuItem(value: 'normal', child: Text('取消特别关注')),
                     PopupMenuItem(value: 'delete', child: Text('取消关注')),
