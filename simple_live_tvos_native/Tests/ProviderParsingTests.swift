@@ -23,6 +23,18 @@ final class ProviderParsingTests: XCTestCase {
         XCTAssertTrue(resources.allSatisfy { $0.url.query == "codec=264&ratio=2000" })
     }
 
+    func testKuaishouAudienceNeverUsesGamePopularity() throws {
+        let room = try XCTUnwrap(KuaishouService.parseRoom(JSONObject([
+            "author": ["id": "123", "name": "主播"],
+            "watchingCount": 42, "gameInfo": ["watchingCount": 9999]
+        ])))
+        XCTAssertEqual(room.audience, "42")
+        let withoutAudience = try XCTUnwrap(KuaishouService.parseRoom(JSONObject([
+            "author": ["id": "123"], "gameInfo": ["watchingCount": 9999]
+        ])))
+        XCTAssertNil(withoutAudience.audience)
+    }
+
     func testHuyaPremiumCodecAndCredentialScope() throws {
         let live = JSONObject(["tLiveStreamInfo": ["vStreamInfo": ["value": [
             ["sStreamName": "live", "sHlsUrl": "https://al.hls.huya.com/stream", "sHlsUrlSuffix": "m3u8"],

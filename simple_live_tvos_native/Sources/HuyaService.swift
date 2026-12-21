@@ -84,12 +84,22 @@ actor HuyaService: LiveProviderService, DanmakuService {
     }
 
     func qualities(roomId: String) async throws -> [LiveQuality] {
-        let stream = try await liveDetail(roomId)["tLiveStreamInfo"]
+        let live: JSONObject
+        var hasAccount = account != nil
+        do {
+            live = try await liveDetail(roomId)
+        } catch {
+            try Task.checkCancellation()
+            guard account != nil else { throw error }
+            live = try await liveDetail(roomId, guest: true)
+            hasAccount = false
+        }
+        let stream = live["tLiveStreamInfo"]
         var seen = Set<String>()
         let qualities = stream["vBitRateInfo"].objects("value").compactMap { value -> LiveQuality? in
             let name = value.text("sDisplayName")
             let id = value.text("iBitRate")
-            guard !name.isEmpty, (account != nil || !name.contains("HDR")), let bitrate = Int(id), bitrate >= 0,
+            guard !name.isEmpty, (hasAccount || !name.contains("HDR")), let bitrate = Int(id), bitrate >= 0,
                   seen.insert(id).inserted else { return nil }
             return LiveQuality(id: id, name: name, recoveryRank: bitrate == 0 ? Int.max : bitrate)
         }
@@ -101,6 +111,7 @@ actor HuyaService: LiveProviderService, DanmakuService {
         do {
             return try Self.playbackResources(live: await liveDetail(roomId), quality: quality, cookie: credential?.cookie)
         } catch {
+            try Task.checkCancellation()
             guard credential != nil else { throw error }
             return try Self.playbackResources(live: await liveDetail(roomId, guest: true), quality: quality)
         }
