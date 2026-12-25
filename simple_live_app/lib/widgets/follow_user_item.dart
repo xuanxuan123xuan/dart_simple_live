@@ -402,10 +402,20 @@ class FollowUserItem extends StatelessWidget {
     final radius = BorderRadius.circular(16);
     final cardColor = _cardBackgroundColor(theme);
     const avatarSize = 44.0;
-    const avatarOverlap = 16.0;
+    const nameRowHeight = 20.0;
+    const nameFontSize = 12.5;
+    const nameLineHeight = 1.05;
     const contentInset = 12.0;
     const avatarNameOffset = avatarSize + 8;
     final showHeaderUserName = item.liveStatus.value == 2;
+    // 计入正文顶部留白和头像边框各 2px，大字号时跟随名字行下移。
+    final nameHeight = showHeaderUserName
+        ? MediaQuery.textScalerOf(context).scale(nameFontSize) * nameLineHeight
+        : 0.0;
+    final avatarOverlap = 4 +
+        (nameHeight > nameRowHeight
+            ? nameHeight.ceilToDouble() + 1
+            : nameRowHeight);
     final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
       color: Colors.grey.shade600,
       height: 1.15,
@@ -464,7 +474,7 @@ class FollowUserItem extends StatelessWidget {
                       // 名字下移到标题位，这里仅为头像下沉预留高度。
                       ConstrainedBox(
                         constraints: const BoxConstraints(
-                          minHeight: avatarOverlap + 4,
+                          minHeight: nameRowHeight,
                         ),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.center,
@@ -477,9 +487,9 @@ class FollowUserItem extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.titleSmall?.copyWith(
-                                    fontSize: 12.5,
+                                    fontSize: nameFontSize,
                                     fontWeight: FontWeight.w700,
-                                    height: 1.05,
+                                    height: nameLineHeight,
                                   ),
                                 ),
                               )
