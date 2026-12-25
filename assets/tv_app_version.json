@@ -1,7 +1,7 @@
 {
-  "version": "26.4.6",
-  "version_num": 26406,
-  "version_desc": "Android TV 关注页支持菜单键短按刷新\n轮播列表支持从观看记录导入直播间\n抖音直播画质列表合并重复档位\n缓冲检测更稳定，减少误判为卡顿\n虎牙直播优先选择更稳定的视频线路\n低延迟直播卡顿后可自动恢复播放\n修复虎牙直播有弹幕但画面无法播放\n修复虎牙直播弹幕在播放中掉线\n修复抖音直播详情数据缺失时解析失败\n修复网络同步下载文件失败\nAndroid TV 适配遥控器菜单键刷新操作\nApple TV 持续缓冲时自动降低画质\nApple TV 优化虎牙直播线路切换\nApple TV 提升低延迟直播卡顿恢复能力",
-  "download_url": "https://github.com/xuanxuan123xuan/dart_simple_live/releases/tag/tv_v26.4.6-dev",
+  "version": "26.4.7",
+  "version_num": 26407,
+  "version_desc": "关注页特别关注可按自定义顺序置顶\n播放输出停滞时原地切换渲染并保留弹幕\n虎牙直播间贡献榜可查看互动与守护等榜单\n抖音和小红书分类统一使用本地图标\n遥控器调整置顶顺序后保持原选中项焦点\n弹幕按动画帧推进并复用滚动绘制层\n快手关注页复用公开预览减少进房请求\n小红书分类页去掉重复的平台标题\n关注页手动刷新不再被旧刷新状态拦截\n斗鱼弹幕批量包可完整解析并避免重连误判\n快手限流冷却期间保留播放并自动重试弹幕\n抖音房间详情为空时改用分享页回退\nWindows TV 视频空闲后不再持续重绘\nAndroid TV 检测视频输出停滞并自动切换渲染",
+  "download_url": "https://github.com/xuanxuan123xuan/dart_simple_live/releases/tag/tv_v26.4.7-dev",
   "prerelease": false
 }
