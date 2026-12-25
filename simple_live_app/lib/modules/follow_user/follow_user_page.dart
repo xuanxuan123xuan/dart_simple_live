@@ -70,11 +70,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
             onPressed: () => _showDisplaySheet(context, controller),
             icon: const Icon(Icons.tune),
           ),
-          IconButton(
-            tooltip: "管理置顶序列",
-            onPressed: () => Get.toNamed(RoutePath.kFollowPinManagement),
-            icon: const Icon(Icons.push_pin_outlined),
-          ),
           Obx(
             () => Visibility(
               visible: controller.paginationEnabled.value &&
@@ -193,6 +188,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
             tooltip: "更多",
             icon: const Icon(Icons.more_vert),
             items: const [
+              GlassPopupMenuItem("pins", "置顶管理", icon: Icons.push_pin_outlined),
               GlassPopupMenuItem("data", "数据管理",
                   icon: Remix.file_transfer_line),
               GlassPopupMenuItem("tags", "标签管理", icon: Remix.price_tag_line),
@@ -200,6 +196,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ],
             onSelected: (value) {
               switch (value) {
+                case "pins":
+                  Get.toNamed(RoutePath.kFollowPinManagement);
+                  break;
                 case "data":
                   Get.toNamed(
                     RoutePath.kProfileBackup,
@@ -370,59 +369,59 @@ class _FollowUserPageState extends State<FollowUserPage> {
                     role: GlassSurfaceRole.control,
                     radius: 18,
                     padding: const EdgeInsets.all(4),
-                    child: Wrap(
-                      children: [
-                        _buildGroupModeButton(
-                          context,
-                          label: "按状态",
-                          icon: Icons.dynamic_feed_outlined,
-                          selected: controller.groupMode.value ==
-                              FollowGroupMode.liveStatus,
-                          onTap: () => controller.setGroupMode(
-                            FollowGroupMode.liveStatus,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 322),
+                      child: Row(
+                        children: [
+                          for (final mode in FollowGroupMode.values)
+                            Expanded(
+                              child: _buildGroupModeButton(
+                                context,
+                                label: switch (mode) {
+                                  FollowGroupMode.liveStatus => '按状态',
+                                  FollowGroupMode.platform => '按平台',
+                                  FollowGroupMode.tag => '按标签',
+                                },
+                                selected: controller.groupMode.value == mode,
+                                onTap: () => controller.setGroupMode(mode),
+                              ),
+                            ),
+                          GlassPopupMenu<FollowSort>(
+                            tooltip: '排序',
+                            selectedValue: controller.followSort.value,
+                            items: const [
+                              GlassPopupMenuItem(
+                                  FollowSort.defaultOrder, '默认排序',
+                                  icon: Icons.sort),
+                              GlassPopupMenuItem(FollowSort.followed, '关注时间',
+                                  icon: Icons.schedule),
+                              GlassPopupMenuItem(FollowSort.name, '名称',
+                                  icon: Icons.sort_by_alpha),
+                              GlassPopupMenuItem(FollowSort.platform, '平台',
+                                  icon: Icons.grid_view_rounded),
+                              GlassPopupMenuItem(FollowSort.live, '直播状态',
+                                  icon: Icons.live_tv),
+                              GlassPopupMenuItem(FollowSort.watched, '最近观看',
+                                  icon: Icons.history),
+                            ],
+                            onSelected: (value) {
+                              controller.followSort.value = value;
+                              controller.filterData();
+                            },
+                            child: SizedBox.square(
+                              dimension: 40,
+                              child: Icon(Icons.sort,
+                                  size: 20,
+                                  color: controller.followSort.value ==
+                                          FollowSort.defaultOrder
+                                      ? Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant
+                                      : Theme.of(context).colorScheme.primary),
+                            ),
                           ),
-                        ),
-                        _buildGroupModeButton(
-                          context,
-                          label: "按平台",
-                          icon: Icons.grid_view_rounded,
-                          selected: controller.groupMode.value ==
-                              FollowGroupMode.platform,
-                          onTap: () => controller.setGroupMode(
-                            FollowGroupMode.platform,
-                          ),
-                        ),
-                        _buildGroupModeButton(
-                          context,
-                          label: "按标签",
-                          icon: Icons.label_outline,
-                          selected:
-                              controller.groupMode.value == FollowGroupMode.tag,
-                          onTap: () => controller.setGroupMode(
-                            FollowGroupMode.tag,
-                          ),
-                        ),
-                        PopupMenuButton<FollowSort>(
-                          tooltip: '排序',
-                          icon: const Icon(Icons.sort),
-                          onSelected: (value) {
-                            controller.followSort.value = value;
-                            controller.filterData();
-                          },
-                          itemBuilder: (_) => FollowSort.values
-                              .map((value) => PopupMenuItem(
-                                  value: value,
-                                  child: Text(switch (value) {
-                                    FollowSort.defaultOrder => '默认排序',
-                                    FollowSort.followed => '关注时间',
-                                    FollowSort.name => '名称',
-                                    FollowSort.platform => '平台',
-                                    FollowSort.live => '直播状态',
-                                    FollowSort.watched => '最近观看',
-                                  })))
-                              .toList(),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -456,7 +455,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
   Widget _buildGroupModeButton(
     BuildContext context, {
     required String label,
-    required IconData icon,
     required bool selected,
     required VoidCallback onTap,
   }) {
@@ -469,8 +467,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minWidth: 94, minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? colors.primary.withAlpha(26) : Colors.transparent,
             borderRadius: BorderRadius.circular(14),
@@ -478,25 +476,14 @@ class _FollowUserPageState extends State<FollowUserPage> {
               color: selected ? colors.primary : Colors.transparent,
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? colors.primary : colors.onSurfaceVariant,
-              ),
-              AppStyle.hGap8,
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color:
-                          selected ? colors.primary : colors.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-              ),
-            ],
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
           ),
         ),
       ),

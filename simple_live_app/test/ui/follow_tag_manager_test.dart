@@ -96,6 +96,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('sort stays aligned on narrow screens and marks the active order',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Get.put<AppSettingsController>(_Settings());
+    Get.put<FollowUserController>(controller);
+    await tester.pumpWidget(const GetMaterialApp(home: FollowUserPage()));
+    await tester.pumpAndSettle();
+    final sort = find.byTooltip('排序');
+    for (final label in ['按状态', '按平台', '按标签']) {
+      expect(tester.getCenter(find.text(label)).dy,
+          closeTo(tester.getCenter(sort).dy, 0.5));
+    }
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    await tester.tap(find.text('最近观看'));
+    await tester.pumpAndSettle();
+    expect(controller.followSort.value, FollowSort.watched);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.byIcon(Icons.check_rounded)).dy,
+        closeTo(tester.getCenter(find.text('最近观看')).dy, 0.5));
+  });
+
   testWidgets('follow toolbar opens management and exposes tag filters',
       (tester) async {
     Get.put<AppSettingsController>(_Settings());
