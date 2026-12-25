@@ -66,7 +66,7 @@ class _LiveRoomFollowFilterViewState extends State<LiveRoomFollowFilterView> {
           ),
           if (widget.tagMenu != null) widget.tagMenu!,
         ]),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         if (widget.shrinkWrap)
           Flexible(child: widget.listBuilder(context, widget.selectedIndex))
         else

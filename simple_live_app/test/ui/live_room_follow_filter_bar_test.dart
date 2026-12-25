@@ -36,7 +36,7 @@ void main() {
     final filterRect = tester.getRect(filter);
     expect(filterRect.width, closeTo(344, 0.01));
     Rect item(int index) => tester.getRect(find.byKey(ValueKey('user-$index')));
-    expect(item(0).top - filterRect.bottom, closeTo(16, 0.01));
+    expect(item(0).top - filterRect.bottom, closeTo(12, 0.01));
 
     await tester.tap(find.text('直播中'));
     await tester.pump();
@@ -136,7 +136,7 @@ void main() {
                 )),
       ),
     )));
-    expect(tester.getSize(find.byType(LiveRoomFollowFilterView)).height, 124);
+    expect(tester.getSize(find.byType(LiveRoomFollowFilterView)).height, 120);
     await tester.tap(find.text('未确认'));
     await tester.pumpAndSettle();
     expect(find.text('结果 3'), findsOneWidget);
