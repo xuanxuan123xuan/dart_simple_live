@@ -96,6 +96,31 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('批量操作使用玻璃菜单，退出多选后清除已选数量', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(340, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Get.put<AppSettingsController>(_Settings());
+    Get.put<FollowUserController>(controller);
+    await tester.pumpWidget(const GetMaterialApp(home: FollowUserPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('批量管理'));
+    await tester.pumpAndSettle();
+    controller.batchKeys.add('test');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Badge), matching: find.text('1')),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('批量操作'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(7));
+    await tester.tap(find.text('退出多选'));
+    await tester.pumpAndSettle();
+    expect(controller.batchKeys, isEmpty);
+    expect(find.byTooltip('批量操作'), findsNothing);
+  });
+
   testWidgets('sort stays aligned on narrow screens and marks the active order',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 680));

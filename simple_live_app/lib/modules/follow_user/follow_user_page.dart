@@ -141,7 +141,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ),
           ],
           Obx(() => controller.batchMode.value
-              ? PopupMenuButton<String>(
+              ? GlassPopupMenu<String>(
                   tooltip: '批量操作',
                   icon: Badge(
                       label: Text('${controller.batchKeys.length}'),
@@ -173,14 +173,18 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         break;
                     }
                   },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'all', child: Text('全选筛选结果')),
-                    PopupMenuItem(value: 'invert', child: Text('反选筛选结果')),
-                    PopupMenuItem(value: 'tags', child: Text('编辑标签')),
-                    PopupMenuItem(value: 'special', child: Text('设为特别关注')),
-                    PopupMenuItem(value: 'normal', child: Text('取消特别关注')),
-                    PopupMenuItem(value: 'delete', child: Text('取消关注')),
-                    PopupMenuItem(value: 'exit', child: Text('退出多选')),
+                  items: const [
+                    GlassPopupMenuItem('all', '全选筛选结果', icon: Icons.select_all),
+                    GlassPopupMenuItem('invert', '反选筛选结果',
+                        icon: Icons.flip_to_back),
+                    GlassPopupMenuItem('tags', '编辑标签',
+                        icon: Remix.price_tag_line),
+                    GlassPopupMenuItem('special', '设为特别关注', icon: Icons.star),
+                    GlassPopupMenuItem('normal', '取消特别关注',
+                        icon: Icons.star_border),
+                    GlassPopupMenuItem('delete', '取消关注',
+                        icon: Remix.dislike_line),
+                    GlassPopupMenuItem('exit', '退出多选', icon: Icons.close),
                   ],
                 )
               : const SizedBox.shrink()),
