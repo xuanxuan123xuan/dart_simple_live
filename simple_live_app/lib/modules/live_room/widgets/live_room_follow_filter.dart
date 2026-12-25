@@ -56,7 +56,7 @@ class _LiveRoomFollowPagesState extends State<LiveRoomFollowPages>
       mainAxisSize: widget.shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
           child: Row(
             children: [
               Expanded(

@@ -42,6 +42,9 @@ void main() {
         ),
       ),
     ));
+    final filter = find.byType(LiveRoomFollowFilter);
+    final list = find.byType(ListView);
+    expect(tester.getTopLeft(list).dy - tester.getBottomLeft(filter).dy, 12);
     await tester.drag(find.byType(ListView), const Offset(0, -310));
     await tester.pumpAndSettle();
     final previousY = tester.getTopLeft(find.text('0-8')).dy;
@@ -146,5 +149,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('结果 3'), findsOneWidget);
     expect(find.byIcon(Icons.label), findsOneWidget);
+    final filter = find.byType(LiveRoomFollowFilter);
+    final list = find.byType(ListView);
+    expect(tester.getTopLeft(list).dy - tester.getBottomLeft(filter).dy, 12);
   });
 }
