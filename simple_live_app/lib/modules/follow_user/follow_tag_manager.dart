@@ -22,7 +22,14 @@ class FollowTagManager extends StatelessWidget {
   Future<String?> _edit(BuildContext context, [FollowUserTag? tag]) {
     return Utils.showDialogSafe<String>(
       context: context,
-      builder: (_) => _TagEditor(controller: controller, tag: tag),
+      builder: (_) => Dialog(
+        insetPadding: Utils.isOhos
+            ? const EdgeInsets.symmetric(horizontal: 20, vertical: 8)
+            : EdgeInsets.zero,
+        child: SingleChildScrollView(
+          child: _TagEditor(controller: controller, tag: tag),
+        ),
+      ),
     );
   }
 

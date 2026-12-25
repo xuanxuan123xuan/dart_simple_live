@@ -124,6 +124,7 @@ void main() {
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(Dialog, '标签名称'), findsOneWidget);
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('标签名不能为空'), findsOneWidget);
@@ -136,6 +137,7 @@ void main() {
     expect(find.textContaining('暂无标签'), findsNothing);
     await tester.tap(find.byTooltip('编辑标签'));
     await tester.pumpAndSettle();
+    expect(find.widgetWithText(Dialog, '标签名称'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '音乐');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
