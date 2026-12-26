@@ -6,6 +6,8 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/dynamic_color_availability.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/services/app_icon_service.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
@@ -19,10 +21,16 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
   // both options in the picker would render the same mark. The picker and the
   // switching code behind it are kept intact — flip this to true to expose it.
   static const bool _showAppIconPicker = false;
+  static const _themeModes = [
+    IosSegment('system', '跟随系统'),
+    IosSegment('light', '浅色模式'),
+    IosSegment('dark', '深色模式'),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final hasDynamicColor = DynamicColorAvailability.of(context);
+    final glass = Theme.of(context).iosGlass;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("外观设置"),
@@ -36,39 +44,27 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
               style: Get.textTheme.titleSmall,
             ),
           ),
-          SettingsCard(
-            child: Obx(
-              () => RadioGroup<int>(
-                groupValue: controller.themeMode.value,
-                onChanged: (e) => controller.setTheme(e ?? 0),
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<int>(
-                      title: Text(
-                        "跟随系统",
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      value: 0,
-                      contentPadding: AppStyle.edgeInsetsH12,
-                    ),
-                    RadioListTile<int>(
-                      title: Text(
-                        "浅色模式",
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      value: 1,
-                      contentPadding: AppStyle.edgeInsetsH12,
-                    ),
-                    RadioListTile<int>(
-                      title: Text(
-                        "深色模式",
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      value: 2,
-                      contentPadding: AppStyle.edgeInsetsH12,
-                    ),
-                  ],
+          Obx(
+            () => IosSegments(
+              items: _themeModes,
+              selectedIndex: controller.themeMode.value,
+              onSelected: controller.setTheme,
+              fallback: SettingsCard(
+                child: RadioGroup<int>(
+                  groupValue: controller.themeMode.value,
+                  onChanged: (e) => controller.setTheme(e ?? 0),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (index, mode) in _themeModes.indexed)
+                        RadioListTile<int>(
+                          title: Text(mode.label),
+                          visualDensity: VisualDensity.compact,
+                          value: index,
+                          contentPadding: AppStyle.edgeInsetsH12,
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -174,13 +170,16 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
                                   Get.forceAppUpdate();
                                 },
                                 child: Container(
-                                  width: 36,
-                                  height: 36,
+                                  width: glass == null ? 36 : 44,
+                                  height: glass == null ? 36 : 44,
                                   decoration: BoxDecoration(
                                     color: e,
-                                    borderRadius: AppStyle.radius4,
+                                    borderRadius: glass == null
+                                        ? AppStyle.radius4
+                                        : AppStyle.radius24,
                                     border: Border.all(
-                                      color: Colors.grey.withAlpha(50),
+                                      color: glass?.rim ??
+                                          Colors.grey.withAlpha(50),
                                       width: 1,
                                     ),
                                   ),
@@ -190,7 +189,10 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
                                         Icons.check,
                                         color: controller.styleColor.value ==
                                                 e.toARGB32()
-                                            ? Colors.white
+                                            ? (glass != null &&
+                                                    e.computeLuminance() > .45
+                                                ? Colors.black
+                                                : Colors.white)
                                             : Colors.transparent,
                                       ),
                                     ),
