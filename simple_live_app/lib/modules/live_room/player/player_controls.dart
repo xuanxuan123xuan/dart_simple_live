@@ -15,10 +15,10 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
-import 'package:simple_live_app/modules/live_room/player/native_follow_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/native_danmaku_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/player_control_interaction.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/native_live_room_panel.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/services/recording/recording_viewport.dart';
@@ -1574,38 +1574,19 @@ Future<void> showQuickAccess(
     _openQuickAccessItem(controller, keys.single);
     return;
   }
-  String? initialItem;
-  if (IosPanel.available && !openDiagnostics) {
-    final result = await IosPanel.show(
-      title: '快捷入口',
-      kind: controller.useBottomSheetPlayerMenus ? 'sheet' : 'side',
-      tag: controller.useBottomSheetPlayerMenus ? 'playerSheet' : 'playerSide',
-      width: 420,
-      items: [
-        for (final key in keys)
-          {
-            'id': key,
-            'label': controller.quickAccessTitle(key),
-            'subtitle': controller.quickAccessSubtitle(key)
-          },
-      ],
-    );
-    if (controller.isClosed) return;
-    if (result.handled) {
-      final item = result.action;
-      if (item == null || !controller.enabledQuickAccessKeys.contains(item)) {
-        return;
-      }
-      if (item == 'follow' || (!fullscreen && item != 'network_diagnostics')) {
-        _openQuickAccessItem(controller, item);
-        return;
-      }
-      initialItem = item;
-    }
+  if (showNativeLiveRoomPanel(
+    controller,
+    initialItem: openDiagnostics
+        ? 'network_diagnostics'
+        : fullscreen && keys.length == 1
+            ? keys.single
+            : null,
+    quickAccessBack: !openDiagnostics,
+  )) {
+    return;
   }
   final panel = LiveRoomQuickAccessPanel(
     controller: controller,
-    initialItem: initialItem,
     initialDiagnostics: openDiagnostics,
     onOpenItem: fullscreen
         ? null
@@ -1667,7 +1648,7 @@ void _openQuickAccessItem(LiveRoomController controller, String key) {
 }
 
 Future<void> showFollowUser(LiveRoomController controller) async {
-  if (await showNativeFollowPanel(controller)) return;
+  if (showNativeLiveRoomPanel(controller, initialItem: 'follow')) return;
   if (controller.useBottomSheetPlayerMenus) {
     controller.showFollowUserSheet();
     return;

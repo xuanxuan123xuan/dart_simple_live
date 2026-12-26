@@ -56,100 +56,107 @@ class LiveRoomHoldPreviewOverlay extends StatelessWidget {
       rect: rect,
       child: IgnorePointer(
         ignoring: !_interactive,
-        child: Material(
-          color: Colors.black,
-          elevation: 14,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: _interactive ? onTap : null,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (controller != null)
-                  ObxPreviewPlayer(controller: controller)
-                else
-                  const Center(
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: DecoratedBox(
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, Colors.black87],
-                      ),
+        child: Semantics(
+          container: true,
+          button: _interactive,
+          label: _interactive ? '切换到${item.userName}的直播间' : '直播预览',
+          onTap: _interactive ? onTap : null,
+          excludeSemantics: true,
+          child: Material(
+            color: Colors.black,
+            elevation: 14,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _interactive ? onTap : null,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (controller != null)
+                    ObxPreviewPlayer(controller: controller)
+                  else
+                    const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 18, 10, 7),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${item.site.name} · ${item.userName}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (phase == LiveRoomHoldPreviewPhase.switching)
-                            const Padding(
-                              padding: EdgeInsets.only(left: 8),
-                              child: SizedBox(
-                                width: 13,
-                                height: 13,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 1.5,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            )
-                          else if (_interactive)
-                            const Padding(
-                              padding: EdgeInsets.only(left: 8),
-                              child: Text(
-                                '点击切换',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (_interactive && countdownDuration > Duration.zero)
                   Positioned(
                     left: 0,
                     right: 0,
                     bottom: 0,
-                    child: TweenAnimationBuilder<double>(
-                      key: ValueKey(lingerDeadline),
-                      tween: Tween(begin: 1, end: 0),
-                      duration: countdownDuration,
-                      builder: (_, value, __) => Align(
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: value,
-                          child: Container(
-                            height: 3,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Colors.black87],
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 18, 10, 7),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${item.site.name} · ${item.userName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (phase == LiveRoomHoldPreviewPhase.switching)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 8),
+                                child: SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              )
+                            else if (_interactive)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 8),
+                                child: Text(
+                                  '点击切换',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ),
                   ),
-              ],
+                  if (_interactive && countdownDuration > Duration.zero)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey(lingerDeadline),
+                        tween: Tween(begin: 1, end: 0),
+                        duration: countdownDuration,
+                        builder: (_, value, __) => Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: value,
+                            child: Container(
+                              height: 3,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

@@ -9,10 +9,205 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
+import 'package:simple_live_app/modules/live_room/widgets/native_room_list.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+
+class NativeLiveContributionRankPanel extends StatefulWidget {
+  const NativeLiveContributionRankPanel({
+    super.key,
+    required this.controller,
+    required this.onClose,
+    this.onBack,
+  });
+
+  final LiveRoomController controller;
+  final VoidCallback onClose;
+  final VoidCallback? onBack;
+
+  @override
+  State<NativeLiveContributionRankPanel> createState() =>
+      _NativeLiveContributionRankPanelState();
+}
+
+class _NativeLiveContributionRankPanelState
+    extends State<NativeLiveContributionRankPanel> {
+  bool _fansOnly = false;
+
+  LiveRoomController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) controller.fetchContributionRank(forceRefresh: true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final isHuya = controller.site.id == Constant.kHuya;
+      final isDouyu = controller.site.id == Constant.kDouyu;
+      final huyaType = controller.huyaRankType.value;
+      final isVipList = isHuya && huyaType == HuyaRankType.vip;
+      final huyaTypes = huyaRankTabs.keys.toList();
+      final loading = controller.contributionRankLoading.value;
+      final error = controller.contributionRankError.value;
+      final updatedAt = controller.contributionRankUpdatedAt.value;
+      final items = controller.contributionRanks.toList();
+      final fans = isHuya
+          ? const <LiveContributionRankItem>[]
+          : items.where(_hasRankFanBadge).toList();
+      final showFanFilter = fans.isNotEmpty && fans.length < items.length;
+      final visibleItems = showFanFilter && _fansOnly ? fans : items;
+      final visible = {
+        for (final (index, item) in visibleItems.indexed)
+          'rank:${item.rank}:${item.userName}:$index': item,
+      };
+      final scoreLabel = _rankScoreLabel(
+        isHuya: isHuya,
+        isDouyu: isDouyu,
+        huyaType: huyaType,
+        scoresUnavailable:
+            items.isNotEmpty && items.every((item) => item.scoreText.isEmpty),
+      );
+      return NativeRoomList(
+        title: controller.contributionRankTitle,
+        onClose: widget.onClose,
+        onBack: widget.onBack,
+        fallback: LiveContributionRankPanel(controller: controller),
+        refreshable: true,
+        refreshing: loading,
+        actions: [
+          roomListRow('refresh', '刷新榜单',
+              symbol: 'arrow.clockwise', enabled: !loading),
+        ],
+        items: [
+          if (isHuya)
+            roomListRow(
+              'huya-rank',
+              '虎牙榜单',
+              kind: 'segments',
+              labels: [for (final type in huyaTypes) huyaRankTabs[type]!.label],
+              value: huyaTypes.indexOf(huyaType),
+            )
+          else if (showFanFilter)
+            roomListRow(
+              'rank-view',
+              '榜单筛选',
+              kind: 'segments',
+              labels: [isDouyu ? '亲密' : '贡献', '粉丝牌'],
+              value: _fansOnly ? 1 : 0,
+            ),
+          roomListRow(
+            'summary',
+            visible.isEmpty ? scoreLabel : '$scoreLabel · ${visible.length} 人',
+            subtitle: updatedAt == null || isHuya
+                ? null
+                : '${Utils.parseTime(updatedAt)} 更新',
+            kind: 'info',
+          ),
+          if (loading && visible.isEmpty)
+            roomListRow('loading', '正在读取排行榜', kind: 'progress')
+          else if (error != null)
+            roomListRow(
+              'retry',
+              '榜单加载失败，点击重试',
+              subtitle: error,
+              symbol: 'arrow.clockwise',
+              kind: 'button',
+            )
+          else if (visible.isEmpty)
+            roomListRow('empty', '当前没有可显示的排行榜', kind: 'info'),
+          for (final entry in visible.entries)
+            _nativeRankRow(entry.key, entry.value, isVipList: isVipList),
+        ],
+        onEvent: (id, event, value) {
+          if (event == 'refresh' ||
+              (event == 'tap' && (id == 'refresh' || id == 'retry'))) {
+            controller.fetchContributionRank(forceRefresh: true);
+          } else if (event == 'change' && value is int) {
+            if (id == 'huya-rank' && value >= 0 && value < huyaTypes.length) {
+              controller.selectHuyaRank(huyaTypes[value]);
+            } else if (id == 'rank-view') {
+              setState(() => _fansOnly = value == 1);
+            }
+          } else if (visible[id] case final item?) {
+            if (event == 'tap') controller.showUserActions(item.userName);
+            if (event == 'holdStart') controller.copyUserName(item.userName);
+          }
+        },
+      );
+    });
+  }
+}
+
+Map<String, Object> _nativeRankRow(
+  String id,
+  LiveContributionRankItem item, {
+  required bool isVipList,
+}) {
+  final subtitle = [
+    if ((item.userLevelText ?? '').isNotEmpty)
+      item.userLevelText!
+    else if ((item.userLevel ?? 0) > 0)
+      'Lv.${item.userLevel}',
+    if (_hasRankFanBadge(item))
+      [
+        if ((item.fansName ?? '').isNotEmpty) item.fansName! else '粉丝牌',
+        if ((item.fansLevel ?? 0) > 0) 'Lv.${item.fansLevel}',
+      ].join(' '),
+    if (!isVipList && (item.scoreDetail ?? '').isNotEmpty) item.scoreDetail!,
+  ].join(' · ');
+  return roomListRow(
+    id,
+    '${item.rank}. ${item.userName}',
+    subtitle: subtitle,
+    value: isVipList ? null : _formatRankMetric(item.scoreText),
+    image: item.avatar,
+    symbol: !isVipList && item.rank >= 1 && item.rank <= 3
+        ? 'medal'
+        : 'person.crop.circle',
+    holdLabel: '复制用户名',
+  );
+}
+
+bool _hasRankFanBadge(LiveContributionRankItem item) =>
+    (item.fansName ?? '').trim().isNotEmpty ||
+    (item.fansIcon ?? '').trim().isNotEmpty ||
+    (item.fansLevel ?? 0) > 0;
+
+String _rankScoreLabel({
+  required bool isHuya,
+  required bool isDouyu,
+  required HuyaRankType huyaType,
+  required bool scoresUnavailable,
+}) {
+  if (isHuya) {
+    return switch (huyaType) {
+      HuyaRankType.interaction => scoresUnavailable ? '虎牙暂未提供互动值' : '近 7 天互动值',
+      HuyaRankType.fans => '近 7 天亲密度增长',
+      HuyaRankType.superFans => '超粉亲密度',
+      HuyaRankType.guardian => '陪伴天数',
+      HuyaRankType.vip => '贵宾名单',
+    };
+  }
+  if (scoresUnavailable) {
+    return isDouyu ? '暂未提供亲密度' : '暂未提供贡献值';
+  }
+  return isDouyu ? '亲密度' : '贡献值';
+}
+
+String _formatRankMetric(String value) {
+  if (value.isEmpty) return '—';
+  final numeric = int.tryParse(value);
+  return numeric == null
+      ? value
+      : NumberFormat.decimalPattern().format(numeric);
+}
 
 class LiveContributionRankPanel extends StatelessWidget {
   final LiveRoomController controller;
@@ -53,18 +248,13 @@ class _RankPanelState extends State<_RankPanel> {
       controller.contributionRanks.isNotEmpty &&
       controller.contributionRanks.every((item) => item.scoreText.isEmpty);
 
-  bool _hasBadge(LiveContributionRankItem item) =>
-      (item.fansName ?? "").trim().isNotEmpty ||
-      (item.fansIcon ?? "").trim().isNotEmpty ||
-      (item.fansLevel ?? 0) > 0;
-
   @override
   Widget build(BuildContext context) {
     return Obx(() {
       final items = controller.contributionRanks.toList();
       final fans = _isHuya
           ? const <LiveContributionRankItem>[]
-          : items.where(_hasBadge).toList();
+          : items.where(_hasRankFanBadge).toList();
       final showFans = fans.isNotEmpty && fans.length < items.length;
       final filteredItems =
           showFans && _selectedView == _RankView.fans ? fans : items;
@@ -372,7 +562,7 @@ class _RankPanelState extends State<_RankPanel> {
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  _formatMetric(item.scoreText),
+                  _formatRankMetric(item.scoreText),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Colors.white.withAlpha(220),
                       ),
@@ -444,7 +634,7 @@ class _RankPanelState extends State<_RankPanel> {
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             child: Text(
-                              _formatMetric(item.scoreText),
+                              _formatRankMetric(item.scoreText),
                               style: Theme.of(context)
                                   .textTheme
                                   .titleSmall
@@ -567,32 +757,10 @@ class _RankPanelState extends State<_RankPanel> {
           ? "直播间亲密榜"
           : "直播间贡献榜";
 
-  String get _scoreLabel {
-    if (_isHuya) {
-      return switch (_huyaType) {
-        HuyaRankType.interaction =>
-          _scoresUnavailable ? "虎牙暂未提供互动值" : "近 7 天互动值",
-        HuyaRankType.fans => "近 7 天亲密度增长",
-        HuyaRankType.superFans => "超粉亲密度",
-        HuyaRankType.guardian => "陪伴天数",
-        HuyaRankType.vip => "贵宾名单",
-      };
-    }
-    if (_scoresUnavailable) {
-      return _isDouyu ? "暂未提供亲密度" : "暂未提供贡献值";
-    }
-    if (_isDouyu) {
-      return "亲密度";
-    }
-    return "贡献值";
-  }
-
-  String _formatMetric(String value) {
-    if (value.isEmpty) return "—";
-    final numeric = int.tryParse(value);
-    if (numeric != null) {
-      return NumberFormat.decimalPattern().format(numeric);
-    }
-    return value;
-  }
+  String get _scoreLabel => _rankScoreLabel(
+        isHuya: _isHuya,
+        isDouyu: _isDouyu,
+        huyaType: _huyaType,
+        scoresUnavailable: _scoresUnavailable,
+      );
 }

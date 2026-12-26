@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/native_room_list.dart';
 import 'package:simple_live_app/services/live_link_health_presentation.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
@@ -23,6 +24,8 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
     this.initialDiagnostics = false,
     this.initialItem,
     this.isBottomSheet = false,
+    this.nativeDiagnostics = false,
+    this.onNativeBack,
   });
 
   final LiveRoomController controller;
@@ -33,6 +36,8 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
   final bool initialDiagnostics;
   final String? initialItem;
   final bool isBottomSheet;
+  final bool nativeDiagnostics;
+  final VoidCallback? onNativeBack;
 
   @override
   State<LiveRoomQuickAccessPanel> createState() =>
@@ -48,6 +53,9 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   LiveLinkHealthPresentation? _healthPresentation;
   List<MapEntry<String, String>> _playbackRows = const [];
   String _summary = "";
+  bool _expandPlaybackDetails = false;
+  int _diagnosticsRevision = 0;
+  Timer? _healthTimer;
   final List<StreamSubscription<dynamic>> _recommendationSubscriptions = [];
   bool _recommendationPreparationScheduled = false;
 
@@ -73,6 +81,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
       if (_showDiagnostics) {
+        _stopDiagnostics();
         oldWidget.controller.setPlaybackDiagnosticsActive(false);
       }
       _cancelRecommendationSubscriptions();
@@ -122,6 +131,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   @override
   void dispose() {
     if (_showDiagnostics) {
+      _stopDiagnostics();
       widget.controller.setPlaybackDiagnosticsActive(false);
     }
     _cancelRecommendationSubscriptions();
@@ -163,6 +173,13 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
       case "network_diagnostics":
         controller.setPlaybackDiagnosticsActive(true);
         unawaited(_runDiagnostics());
+        if (widget.nativeDiagnostics) {
+          _healthTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+            if (mounted && _showDiagnostics) {
+              setState(() => _healthPresentation = _readHealthPresentation());
+            }
+          });
+        }
     }
   }
 
@@ -195,7 +212,10 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   }
 
   void _returnToQuickAccess() {
-    if (_showDiagnostics) widget.controller.setPlaybackDiagnosticsActive(false);
+    if (_showDiagnostics) {
+      _stopDiagnostics();
+      widget.controller.setPlaybackDiagnosticsActive(false);
+    }
     setState(() {
       _activeItem = null;
       _selectionBody = null;
@@ -204,6 +224,9 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.nativeDiagnostics && _showDiagnostics) {
+      return _buildNativeDiagnostics();
+    }
     // 这里不拦截 pop：点击遮罩走的是 Navigator.maybePop，与系统返回同一条路径，
     // 一旦拦截就会被吞成“退回快捷入口”而关不掉容器。返回快捷入口只保留头部箭头
     // 这一个显式入口，pop 一律直接关闭整个面板。
@@ -290,6 +313,125 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
           _buildPlaybackSection(),
         ],
       ],
+    );
+  }
+
+  Widget _buildNativeDiagnostics() {
+    const healthSection = '直播链路健康度';
+    const networkSection = '网络诊断';
+    const playbackSection = '播放信息';
+    final health = _healthPresentation;
+    final endpoint = _endpointResult;
+    final rows = <Map<String, Object>>[];
+    final copyable = <String, MapEntry<String, String>>{};
+
+    void addValue(String id, String section, String label, String value) {
+      copyable[id] = MapEntry(label, value);
+      rows.add(roomListRow(id, label,
+          subtitle: value, section: section, symbol: 'doc.on.doc'));
+    }
+
+    addValue(
+        'health',
+        healthSection,
+        '健康度',
+        '${health?.levelLabel ?? liveLinkHealthDataUnavailableLabel} · '
+            '${health?.scoreLabel ?? liveLinkHealthDataUnavailableLabel}');
+    addValue('health-cause', healthSection, '主要原因',
+        health?.primaryCauseLabel ?? liveLinkHealthDataUnavailableLabel);
+    if (health != null) {
+      for (final row in health.rows) {
+        addValue(
+            'health:${row.metric.name}', healthSection, row.label, row.value);
+      }
+    }
+    if (_diagnosticsRunning) {
+      rows.add(roomListRow('testing', '正在检测当前线路',
+          section: networkSection, kind: 'progress'));
+    } else {
+      if (endpoint != null) {
+        final unreachable = endpoint.lost == endpoint.samples;
+        addValue('endpoint', networkSection, '当前播放端点', endpoint.host);
+        addValue(
+          'endpoint-state',
+          networkSection,
+          '连接状态',
+          unreachable
+              ? '不可达'
+              : endpoint.lost > 0
+                  ? '${endpoint.samples} 次中 ${endpoint.lost} 次连接失败'
+                  : '连接正常',
+        );
+        addValue(
+          'latency',
+          networkSection,
+          '连接耗时',
+          unreachable
+              ? '不可达'
+              : '${endpoint.avgMs.toStringAsFixed(0)}ms（${endpoint.latencyLabel}）',
+        );
+      }
+      rows.add(roomListRow('summary', _summary,
+          section: networkSection, kind: 'info'));
+    }
+    if (_playbackRows.isEmpty) {
+      rows.add(roomListRow(
+        'playback-empty',
+        _diagnosticsRunning ? '正在读取播放信息' : '当前没有可显示的播放信息',
+        section: playbackSection,
+        kind: _diagnosticsRunning ? 'progress' : 'info',
+      ));
+    } else {
+      for (final row in _playbackRows.take(6)) {
+        addValue('playback:${row.key}', playbackSection, row.key, row.value);
+      }
+      if (_playbackRows.length > 6) {
+        rows.add(roomListRow(
+          'playback-details',
+          _expandPlaybackDetails ? '收起详细播放信息' : '详细播放信息',
+          section: playbackSection,
+          symbol: _expandPlaybackDetails ? 'chevron.up' : 'chevron.down',
+        ));
+        if (_expandPlaybackDetails) {
+          for (final row in _playbackRows.skip(6)) {
+            addValue(
+                'playback:${row.key}', playbackSection, row.key, row.value);
+          }
+        }
+      }
+    }
+    return NativeRoomList(
+      title: widget.controller.quickAccessTitle('network_diagnostics'),
+      onClose: widget.onClose,
+      onBack: widget.onNativeBack,
+      refreshable: true,
+      refreshing: _diagnosticsRunning,
+      fallback: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          TextButton.icon(
+            onPressed: _diagnosticsRunning ? null : _runDiagnostics,
+            icon: const Icon(Icons.refresh),
+            label: const Text('重新测试'),
+          ),
+          Expanded(child: _buildDiagnosticsPage()),
+        ],
+      ),
+      actions: [
+        roomListRow('retry', '重新测试',
+            symbol: 'arrow.clockwise', enabled: !_diagnosticsRunning),
+      ],
+      items: rows,
+      onEvent: (id, event, _) {
+        if (event == 'refresh' || (id == 'retry' && event == 'tap')) {
+          unawaited(_runDiagnostics());
+        } else if (id == 'playback-details' && event == 'tap') {
+          setState(() => _expandPlaybackDetails = !_expandPlaybackDetails);
+        } else if (event == 'tap' && copyable[id] != null) {
+          final row = copyable[id]!;
+          unawaited(_copyValue(row.key, row.value));
+        }
+      },
     );
   }
 
@@ -524,15 +666,17 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
 
   Future<void> _runDiagnostics() async {
     if (_diagnosticsRunning) return;
+    final revision = ++_diagnosticsRevision;
     setState(() => _diagnosticsRunning = true);
 
     NetworkDiagnosisResult? endpointResult;
-    List<MapEntry<String, String>> playbackRows = const [];
     String summary = "";
     final endpointFuture = NetworkDiagnoseService.diagnosePlaybackUrl(
       widget.controller.currentNetworkDiagnosePlaybackUrl,
     );
-    final playbackRowsFuture = widget.controller.readPlaybackDiagnosticRows();
+    final playbackRowsFuture = widget.controller
+        .readPlaybackDiagnosticRows()
+        .catchError((Object _) => const <MapEntry<String, String>>[]);
     try {
       endpointResult = await endpointFuture;
       summary = NetworkDiagnoseService.summarizePlaybackEndpoint(
@@ -541,26 +685,34 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     } catch (_) {
       summary = "诊断暂时失败，请稍后重试。";
     }
-    try {
-      playbackRows = await playbackRowsFuture;
-    } catch (_) {
-      playbackRows = const [];
+    final playbackRows = await playbackRowsFuture;
+    if (!mounted || !_showDiagnostics || revision != _diagnosticsRevision) {
+      return;
     }
-    if (!mounted) return;
 
-    final healthSnapshot = widget.controller.currentLiveLinkHealthSnapshot;
     setState(() {
       _endpointResult = endpointResult;
       _playbackRows = playbackRows;
-      _healthPresentation = healthSnapshot == null
-          ? null
-          : presentLiveLinkHealthSnapshot(
-              healthSnapshot,
-              currentBuffering:
-                  widget.controller.currentLiveLinkHealthBuffering,
-            );
+      _healthPresentation = _readHealthPresentation();
       _summary = summary;
       _diagnosticsRunning = false;
     });
+  }
+
+  LiveLinkHealthPresentation? _readHealthPresentation() {
+    final healthSnapshot = widget.controller.currentLiveLinkHealthSnapshot;
+    return healthSnapshot == null
+        ? null
+        : presentLiveLinkHealthSnapshot(
+            healthSnapshot,
+            currentBuffering: widget.controller.currentLiveLinkHealthBuffering,
+          );
+  }
+
+  void _stopDiagnostics() {
+    _healthTimer?.cancel();
+    _healthTimer = null;
+    _diagnosticsRevision++;
+    _diagnosticsRunning = false;
   }
 }

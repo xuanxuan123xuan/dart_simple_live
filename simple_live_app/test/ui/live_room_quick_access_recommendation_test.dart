@@ -286,6 +286,8 @@ class _PanelController extends Fake implements LiveRoomController {
     required VoidCallback onClose,
     ScrollController? scrollController,
     void Function(History, Site)? onSelected,
+    String Function()? searchQuery,
+    bool excludeCurrent = true,
   }) =>
       TextButton(onPressed: onClose, child: const Text('选择 history'));
 

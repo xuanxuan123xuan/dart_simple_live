@@ -30,11 +30,13 @@ import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart
 import 'package:simple_live_app/modules/live_room/live_room_danmaku_status.dart';
 import 'package:simple_live_app/modules/live_room/live_room_chat_scroll_policy.dart';
 import 'package:simple_live_app/modules/live_room/live_room_hold_preview.dart';
+import 'package:simple_live_app/modules/live_room/live_room_history_search.dart';
 import 'package:simple_live_app/modules/live_room/live_room_recording_coordinator.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_follow_filter_bar.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
+import 'package:simple_live_app/modules/live_room/widgets/native_live_room_panel.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_playback_recovery.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -665,6 +667,7 @@ class LiveRoomController extends PlayerController
   String? _holdPreviewPlayerTag;
   MultiRoomItem? _holdPreviewItem;
   OverlayEntry? _holdPreviewOverlay;
+  double? _holdPreviewNativeSidePanelWidth;
   Timer? _holdPreviewLingerTimer;
   DateTime? _holdPreviewLingerDeadline;
   LiveRoomHoldPreviewPhase _holdPreviewPhase = LiveRoomHoldPreviewPhase.closed;
@@ -4936,6 +4939,7 @@ class LiveRoomController extends PlayerController
     if (!AppSettingsController.instance.contributionRankEnable.value) {
       return;
     }
+    if (showNativeLiveRoomPanel(this, initialItem: 'contribution_rank')) return;
     fetchContributionRank(forceRefresh: true);
     Utils.showBottomSheet(
       title: contributionRankTitle,
@@ -4953,6 +4957,8 @@ class LiveRoomController extends PlayerController
     required VoidCallback onClose,
     ScrollController? scrollController,
     void Function(History item, Site site)? onSelected,
+    String Function()? searchQuery,
+    bool excludeCurrent = true,
   }) {
     final currentSite = site;
     final histories = <History>[].obs;
@@ -4973,9 +4979,13 @@ class LiveRoomController extends PlayerController
       if (loading.value && histories.isEmpty) {
         return const Center(child: CircularProgressIndicator());
       }
-      if (histories.isEmpty) {
+      final query = searchQuery?.call() ?? '';
+      final visible = histories
+          .where((item) => matchesLiveRoomHistory(item, query))
+          .toList();
+      if (visible.isEmpty) {
         return AppEmptyWidget(
-          message: "暂无观看历史",
+          message: query.trim().isEmpty ? "暂无观看历史" : "没有匹配的观看历史",
           onRefresh: loadHistory,
         );
       }
@@ -4986,10 +4996,10 @@ class LiveRoomController extends PlayerController
           controller: scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           padding: AppStyle.edgeInsetsA12,
-          itemCount: histories.length,
+          itemCount: visible.length,
           separatorBuilder: (_, __) => AppStyle.divider,
           itemBuilder: (_, i) {
-            final item = histories[i];
+            final item = visible[i];
             final historySite = Sites.allSites[item.siteId];
             final isCurrent =
                 currentSite.id == item.siteId && roomId == item.roomId;
@@ -5039,7 +5049,8 @@ class LiveRoomController extends PlayerController
                     ),
                   ],
                 ),
-                onTap: historySite == null || (isCurrent && onSelected != null)
+                onTap: historySite == null ||
+                        (isCurrent && excludeCurrent && onSelected != null)
                     ? null
                     : () {
                         onClose();
@@ -5294,6 +5305,7 @@ class LiveRoomController extends PlayerController
 
   void openHistoryPage() {
     if (useFullscreenSidePanelMenus) {
+      if (showNativeLiveRoomPanel(this, initialItem: 'history')) return;
       Utils.showRightDialog(
         title: "观看历史",
         width: 420,
@@ -5313,6 +5325,7 @@ class LiveRoomController extends PlayerController
   }
 
   Future<void> openCategoryRecommendation() async {
+    if (showNativeLiveRoomPanel(this, initialItem: 'recommendation')) return;
     final currentSite = site;
     final currentRoomId = roomId;
     final requestKey = _categoryRecommendationKey(detail.value);
@@ -5350,23 +5363,23 @@ class LiveRoomController extends PlayerController
     );
   }
 
-  void startFollowHoldPreview(FollowUser follow) {
+  bool startFollowHoldPreview(FollowUser follow, {double? nativeSidePanelWidth}) {
     if (!PlatformUtils.supportsHoldPreview) {
       SmartDialog.showToast("当前 iOS 版本暂未开放长按预览");
-      return;
+      return false;
     }
     if (follow.liveStatus.value != 2) {
       SmartDialog.showToast("主播未开播，无法预览");
-      return;
+      return false;
     }
     final targetSite = Sites.allSites[follow.siteId];
     if (targetSite == null) {
       SmartDialog.showToast("当前平台暂不支持预览");
-      return;
+      return false;
     }
     final target = MultiRoomItem.fromFollow(follow);
     if (target.key == "${site.id}_$roomId" || _roomDisposed) {
-      return;
+      return false;
     }
     final mainShouldPlay = player.state.playing || player.state.buffering;
     _holdPreviewMainWasPlaying = mainShouldPlay;
@@ -5378,6 +5391,7 @@ class LiveRoomController extends PlayerController
     _holdPreviewLingerDeadline = null;
     _holdPreviewPhase = LiveRoomHoldPreviewPhase.holding;
     _holdPreviewItem = target;
+    _holdPreviewNativeSidePanelWidth = nativeSidePanelWidth;
     _removeHoldPreviewOverlay();
     _insertHoldPreviewOverlay();
     _markHoldPreviewOverlayNeedsBuild();
@@ -5400,6 +5414,7 @@ class LiveRoomController extends PlayerController
         }
       }),
     );
+    return true;
   }
 
   void endFollowHoldPreview() {
@@ -5412,6 +5427,18 @@ class LiveRoomController extends PlayerController
   void cancelFollowHoldPreview() {
     if (_holdPreviewPhase == LiveRoomHoldPreviewPhase.closed) return;
     unawaited(closeFollowHoldPreview());
+  }
+
+  void finishNativeFollowPreviewPanel() {
+    _holdPreviewNativeSidePanelWidth = null;
+    if (_holdPreviewPhase == LiveRoomHoldPreviewPhase.holding ||
+        _holdPreviewPhase == LiveRoomHoldPreviewPhase.lingering) {
+      cancelFollowHoldPreview();
+    } else {
+      // Promotion changes the room and dismisses the panel. Keep the handoff
+      // running while the preview moves back into the full player bounds.
+      _markHoldPreviewOverlayNeedsBuild();
+    }
   }
 
   Future<void> closeFollowHoldPreview() async {
@@ -5427,6 +5454,7 @@ class LiveRoomController extends PlayerController
     _holdPreviewLingerDeadline = null;
     _holdPreviewPhase = LiveRoomHoldPreviewPhase.closed;
     _holdPreviewItem = null;
+    _holdPreviewNativeSidePanelWidth = null;
     _removeHoldPreviewOverlay();
     try {
       await _holdPreviewMutations.run(() async {
@@ -5471,9 +5499,17 @@ class LiveRoomController extends PlayerController
         }
         final portrait = mediaQuery.orientation == Orientation.portrait &&
             !fullScreenState.value;
-        final obscuredRight = !useBottomSheetPlayerMenus
-            ? Utils.activeRightDialogPanelWidth(mediaQuery.size)
-            : 0.0;
+        final nativePanelWidth = _holdPreviewNativeSidePanelWidth;
+        double obscuredRight = 0;
+        if (nativePanelWidth != null) {
+          final safeRight = mediaQuery.size.width -
+              max(8.0, mediaQuery.viewPadding.right);
+          final safeWidth = safeRight - max(8.0, mediaQuery.viewPadding.left);
+          final panelLeft = safeRight - min(nativePanelWidth, safeWidth);
+          obscuredRight = max(0.0, min(playerRect.right, safeRight) - panelLeft);
+        } else if (!useBottomSheetPlayerMenus) {
+          obscuredRight = Utils.activeRightDialogPanelWidth(mediaQuery.size);
+        }
         final rect = resolveLiveRoomHoldPreviewRect(
           screenSize: mediaQuery.size,
           safePadding: mediaQuery.viewPadding,
@@ -6109,7 +6145,7 @@ class LiveRoomController extends PlayerController
     }
   }
 
-  List<FollowUser> _followUsersByFilterMode(int filterMode) {
+  List<FollowUser> followUsersByFilterMode(int filterMode) {
     switch (filterMode) {
       case 1:
         return FollowService.instance.sortFollowUsers(
@@ -6143,7 +6179,7 @@ class LiveRoomController extends PlayerController
       return Obx(() {
         final tag = FollowService.instance.followTagList
             .firstWhereOrNull((t) => t.id == selectedTagId.value);
-        final users = _followUsersByFilterMode(filterMode);
+        final users = followUsersByFilterMode(filterMode);
         final followUsers = tag == null
             ? users
             : users.where((user) => user.tagNames.contains(tag.tag)).toList();
@@ -6284,6 +6320,12 @@ class LiveRoomController extends PlayerController
       SmartDialog.showToast("直播间信息还未加载完成");
       return;
     }
+    if (showNativeLiveRoomPanel(
+      this,
+      onAddRoom: (room) => unawaited(_openInlineMultiRoom(room)),
+    )) {
+      return;
+    }
 
     Utils.showRightDialog(
       title: "添加直播间",
@@ -6369,6 +6411,10 @@ class LiveRoomController extends PlayerController
 
     // 等待右侧选择面板退场，避免遮罩与路由动画叠在一起。
     await Future.delayed(const Duration(milliseconds: 220));
+    if (_roomDisposed || isPlayerClosing ||
+        currentRoom.key != "${site.id}_$roomId") {
+      return;
+    }
     final shouldResumeSingleRoom = _shouldResumeAfterInlineMultiRoom();
     final positionBeforeMultiRoom = _lastKnownPlayerPosition;
     var returnedToOriginalRoom = true;
