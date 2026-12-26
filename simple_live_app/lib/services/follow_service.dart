@@ -14,6 +14,7 @@ import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/services/bulk_data_import_service.dart';
@@ -2306,12 +2307,27 @@ class FollowService extends GetxService {
     }
   }
 
-  void exportText() {
+  Future<void> exportText() async {
     if (followList.isEmpty) {
       SmartDialog.showToast("列表为空");
       return;
     }
     var content = generateJson();
+    if (IosPanel.available) {
+      final result = await IosPanel.show(
+        title: '导出为文本',
+        kind: 'form',
+        message: content,
+        cancel: '关闭',
+        actions: [
+          {'id': 'copy', 'label': '复制'}
+        ],
+      );
+      if (result.handled) {
+        if (result.action == 'copy') Utils.copyToClipboard(content);
+        return;
+      }
+    }
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (_) => AlertDialog(
@@ -2345,7 +2361,43 @@ class FollowService extends GetxService {
   }
 
   void inputText() async {
-    final TextEditingController textController = TextEditingController();
+    var draft = '';
+    while (IosPanel.available) {
+      final result = await IosPanel.show(
+        title: '从文本导入',
+        kind: 'form',
+        cancel: '关闭',
+        items: [
+          {
+            'id': 'text',
+            'kind': 'text',
+            'label': '请输入内容',
+            'value': draft,
+            'multiline': true,
+            'paste': true
+          }
+        ],
+        actions: [
+          {'id': 'import', 'label': '导入'}
+        ],
+        validate: (values) =>
+            (values['text'] as String? ?? '').trim().isEmpty ? '内容为空' : null,
+      );
+      if (!result.handled) break;
+      if (result.action != 'import') return;
+      draft = result.values['text'] as String? ?? '';
+      try {
+        await inputJson(draft);
+      } catch (_) {
+        await Utils.showMessageDialog('导入失败，请检查内容是否正确');
+        continue;
+      }
+      SmartDialog.showToast('导入成功');
+      loadData(updateStatus: false);
+      return;
+    }
+    final TextEditingController textController =
+        TextEditingController(text: draft);
     await Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (_) => AlertDialog(

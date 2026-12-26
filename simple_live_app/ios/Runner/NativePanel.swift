@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import CoreImage
 
 private typealias Payload = [String: Any]
 
@@ -142,6 +143,11 @@ final class NativePanelBridge: NSObject, UIAdaptivePresentationControllerDelegat
     if !closing { finish(presentationController.presentedViewController, action: nil, values: [:]) }
   }
 
+  func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
+    guard let panel = presentationController.presentedViewController as? PanelController else { return true }
+    return panel.canDismissInteractively
+  }
+
   private func finish(_ controller: UIViewController, action: String?, values: Payload) {
     guard current === controller else { return }
     var message = identity
@@ -162,6 +168,9 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
   private var side: Bool { data["kind"] as? String == "side" }
   private var dismissible: Bool { data["dismissible"] as? Bool != false }
   private var openedAt = Date()
+  var canDismissInteractively: Bool {
+    dismissible && !submitting && Date().timeIntervalSince(openedAt) >= 1
+  }
   private let surface = UIVisualEffectView()
   private let scroll = UIScrollView()
   private let list = UITableView(frame: .zero, style: .plain)
@@ -201,7 +210,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
       mask.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       mask.backgroundColor = UIColor.black.withAlphaComponent(0.16)
       mask.addAction(UIAction { [weak self] _ in
-        guard let self, self.dismissible, Date().timeIntervalSince(self.openedAt) >= 1 else { return }
+        guard let self, self.canDismissInteractively else { return }
         self.submit(nil)
       }, for: .touchUpInside)
       view.addSubview(mask)
@@ -408,10 +417,67 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
     group.axis = .vertical
     group.spacing = 5
     rows.addArrangedSubview(group)
-    if ["info", "text", "progress", "slider"].contains(kind), !title.isEmpty {
+    if ["info", "text", "progress", "slider", "segments", "duration"].contains(kind), !title.isEmpty {
       group.addArrangedSubview(label(title))
     }
     switch kind {
+    case "duration":
+      let picker = UIDatePicker()
+      picker.datePickerMode = .countDownTimer
+      picker.preferredDatePickerStyle = .wheels
+      picker.accessibilityLabel = title
+      let minutes = min(1439, max(1, item["value"] as? Int ?? 30))
+      picker.countDownDuration = TimeInterval(minutes * 60)
+      values[id] = minutes
+      picker.addAction(UIAction { [weak self, weak picker] _ in
+        guard let picker else { return }
+        self?.values[id] = Int(picker.countDownDuration / 60)
+      }, for: .valueChanged)
+      group.addArrangedSubview(picker)
+    case "segments":
+      let labels = item["labels"] as? [String] ?? []
+      let segments = UISegmentedControl(items: labels)
+      segments.accessibilityLabel = title
+      segments.isEnabled = enabled
+      if let index = item["value"] as? Int, labels.indices.contains(index) {
+        segments.selectedSegmentIndex = index
+      }
+      segments.addAction(UIAction { [weak self, weak segments] _ in
+        guard let segments else { return }
+        self?.values[id] = segments.selectedSegmentIndex
+        self?.onChange?(id, segments.selectedSegmentIndex)
+      }, for: .valueChanged)
+      group.addArrangedSubview(segments)
+    case "qr":
+      let code = item["value"] as? String ?? ""
+      if let filter = CIFilter(name: "CIQRCodeGenerator",
+                               parameters: ["inputMessage": Data(code.utf8)]),
+         let output = filter.outputImage {
+        let image = UIImageView(image: UIImage(ciImage: output.transformed(
+          by: CGAffineTransform(scaleX: 8, y: 8))))
+        image.contentMode = .scaleAspectFit
+        image.layer.magnificationFilter = .nearest
+        image.layer.minificationFilter = .nearest
+        image.backgroundColor = .white
+        image.heightAnchor.constraint(equalToConstant: 200).isActive = true
+        image.isAccessibilityElement = true
+        image.accessibilityLabel = title
+        let frame = UIView()
+        frame.backgroundColor = .white
+        frame.layer.cornerRadius = 16
+        frame.addSubview(image)
+        image.translatesAutoresizingMaskIntoConstraints = false
+        let margins = frame.layoutMarginsGuide
+        frame.directionalLayoutMargins = .init(top: 24, leading: 24, bottom: 24, trailing: 24)
+        NSLayoutConstraint.activate([
+          image.topAnchor.constraint(equalTo: margins.topAnchor),
+          image.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+          image.leadingAnchor.constraint(equalTo: margins.leadingAnchor),
+          image.trailingAnchor.constraint(equalTo: margins.trailingAnchor)
+        ])
+        group.addArrangedSubview(frame)
+      }
+      group.addArrangedSubview(label(code))
     case "text":
       let text = item["value"] as? String ?? ""
       let placeholder = item["placeholder"] as? String
@@ -431,6 +497,11 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         input.heightAnchor.constraint(equalToConstant: 148).isActive = true
         readers[id] = { [weak input] in input?.text ?? "" }
         group.addArrangedSubview(input)
+        if item["paste"] as? Bool == true {
+          let paste = UIPasteControl(configuration: UIPasteControl.Configuration())
+          paste.target = input
+          group.addArrangedSubview(paste)
+        }
         if let placeholder, !placeholder.isEmpty { group.addArrangedSubview(label(placeholder, secondary: true)) }
       } else {
         let field = UITextField()
@@ -439,6 +510,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         field.accessibilityLabel = title
         field.isSecureTextEntry = secure
         field.borderStyle = .roundedRect
+        field.clearButtonMode = .whileEditing
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         if item["keyboard"] as? String == "number" { field.keyboardType = .numberPad }
@@ -446,6 +518,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         field.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         field.addAction(UIAction { [weak self] _ in
           if let actions = self?.data["actions"] as? [Payload], actions.count == 1,
+             actions.first?["enabled"] as? Bool != false,
              let key = actions.first?["id"] as? String { self?.submit(key) }
         }, for: .editingDidEndOnExit)
         readers[id] = { [weak field] in field?.text ?? "" }

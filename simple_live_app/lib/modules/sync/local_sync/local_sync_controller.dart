@@ -140,13 +140,45 @@ class LocalSyncController extends BaseController {
     );
   }
 
-  void showInfo() {
+  Future<void> showInfo() async {
     final addresses = SyncService.instance.ipAddress.value
         .split(";")
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .map((e) => "$e:${SyncService.httpPort}")
         .join(";");
+    if (IosPanel.available) {
+      final sync = SyncService.instance;
+      final running = sync.httpRunning.value;
+      final result = await IosPanel.show(
+        title: '本机信息',
+        kind: 'form',
+        cancel: '关闭',
+        items: [
+          if (running && addresses.isNotEmpty)
+            {
+              'kind': 'qr',
+              'id': 'local',
+              'label': '本机连接二维码',
+              'value': addresses,
+              'subtitle': '请使用其他 Simple Live 客户端扫描二维码，建立连接后可选择需要同步的数据。'
+            }
+          else
+            {
+              'kind': 'info',
+              'id': 'status',
+              'label': running
+                  ? '服务已启动，但未获取到局域网 IP，请确认已连接同一局域网'
+                  : sync.lanErrorMsg.isEmpty
+                      ? 'HTTP服务未启动，请尝试重启应用'
+                      : sync.lanErrorMsg
+            },
+          if (running && sync.udpErrorMsg.value.isNotEmpty)
+            {'kind': 'info', 'id': 'udp', 'label': sync.udpErrorMsg.value},
+        ],
+      );
+      if (result.handled || isClosed) return;
+    }
     Utils.showBottomSheet(
       title: "本机信息",
       child: SingleChildScrollView(

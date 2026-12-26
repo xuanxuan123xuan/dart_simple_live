@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/none_border_circular_textfield.dart';
 
 class RemoteSyncWebDAVConfigPage extends StatefulWidget {
@@ -45,7 +46,24 @@ class _RemoteSyncWebDAVConfigPageState
       appBar: PageBar(
         "WebDAV账号配置",
         actions: [
-          BarAction('帮助', 'questionmark.circle', () {
+          BarAction('帮助', 'questionmark.circle', () async {
+            if (IosPanel.available) {
+              const sample = 'https://dav.jianguoyun.com/dav/';
+              final result = await IosPanel.show(
+                title: 'WebDAV 帮助',
+                kind: 'form',
+                message:
+                    '可将数据备份到 WebDAV 服务器或恢复到本机。服务器地址请以 http:// 或 https:// 开头。\n\n坚果云示例\n$sample',
+                cancel: '关闭',
+                actions: [
+                  {'id': 'copy', 'label': '复制示例地址'}
+                ],
+              );
+              if (result.handled) {
+                if (result.action == 'copy') Utils.copyToClipboard(sample);
+                return;
+              }
+            }
             Utils.showInformationHelpDialog(
               content: [
                 const Text("此功能可以将您的数据备份到 WebDAV 服务器中或者进行数据恢复.\n"),

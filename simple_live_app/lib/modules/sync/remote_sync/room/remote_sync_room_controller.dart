@@ -22,6 +22,7 @@ import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
 import 'package:simple_live_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_app/widgets/sync_progress_dialog.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/sync_mode_dialog.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:uuid/uuid.dart';
@@ -744,10 +745,27 @@ class RemoteSyncRoomController extends BaseController {
     }
   }
 
-  void showQRInfo() {
+  Future<void> showQRInfo() async {
     if (!hasValidRoomId) {
       SmartDialog.showToast("房间号还未创建完成");
       return;
+    }
+    if (IosPanel.available) {
+      final result = await IosPanel.show(
+        title: '房间信息',
+        kind: 'form',
+        cancel: '关闭',
+        items: [
+          {
+            'kind': 'qr',
+            'id': 'room',
+            'label': '同步房间二维码',
+            'value': currentRoomId.value,
+            'subtitle': '请使用其他 Simple Live 客户端扫描二维码，建立连接后可选择需要同步的数据。'
+          }
+        ],
+      );
+      if (result.handled || isClosed) return;
     }
     Utils.showBottomSheet(
       title: "房间信息",
