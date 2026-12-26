@@ -14,6 +14,9 @@ import 'package:simple_live_tv_app/modules/category/category_controller.dart';
 import 'package:simple_live_tv_app/modules/category/category_page.dart';
 import 'package:simple_live_tv_app/modules/hot_live/hot_live_controller.dart';
 import 'package:simple_live_tv_app/modules/hot_live/hot_live_page.dart';
+import 'package:simple_live_tv_app/modules/search/room/search_room_controller.dart';
+import 'package:simple_live_tv_app/modules/search/anchor/search_anchor_controller.dart';
+import 'package:simple_live_tv_app/modules/search/search_controller_base.dart';
 import 'package:simple_live_tv_app/widgets/highlight_widget.dart';
 import 'package:simple_live_tv_app/widgets/tv_xiaohongshu_link_notice.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -36,6 +39,25 @@ void main() {
   setUpAll(_loadChineseFont);
   setUp(() => Get.testMode = true);
   tearDown(Get.reset);
+
+  test('TV unavailable room and anchor search differ from verified no matches',
+      () async {
+    final rooms = SearchRoomController('sample');
+    final anchors = SearchAnchorController('sample');
+    for (final controller in <TvSearchController<dynamic>>[rooms, anchors]) {
+      addTearDown(controller.onClose);
+      controller.site = Sites.allSites[Constant.kXiaohongshu]!;
+      controller.siteId.value = Constant.kXiaohongshu;
+      await controller.refreshData();
+      expect(controller.showXiaohongshuNotice, isTrue);
+      expect(controller.pageEmpty.value, isFalse);
+    }
+    _replaceSite(Constant.kXiaohongshu, _VerifiedEmptySearch());
+    rooms.site = Sites.allSites[Constant.kXiaohongshu]!;
+    await rooms.refreshData();
+    expect(rooms.showXiaohongshuNotice, isFalse);
+    expect(rooms.pageEmpty.value, isTrue);
+  });
 
   Widget tvHarness(Widget child) => ScreenUtilInit(
         designSize: const Size(1920, 1080),
@@ -209,6 +231,13 @@ void main() {
     expect(controller.pageError.value, isTrue);
     expect((failingSite.liveSite as _FailingCategorySite).calls, 2);
   });
+}
+
+class _VerifiedEmptySearch extends LiveSite {
+  @override
+  Future<LiveSearchRoomResult> searchRooms(String keyword,
+          {int page = 1, CoreCancellation? cancellation}) async =>
+      LiveSearchRoomResult(items: [], hasMore: false);
 }
 
 class _FailingCategorySite extends LiveSite {

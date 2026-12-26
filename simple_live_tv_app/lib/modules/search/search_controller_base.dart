@@ -22,6 +22,10 @@ abstract class TvSearchController<T> extends BasePageController<T> {
   int? _loadingVersion;
   CoreCancellationToken? _activeCancellation;
   final RxBool paginationUnavailable = false.obs;
+  final searchUnavailable = false.obs;
+  bool get showXiaohongshuNotice =>
+      siteId.value == Constant.kXiaohongshu &&
+      (searchUnavailable.value || pageError.value || notLogin.value);
 
   Future<TvSearchPageResult<T>> getSearchData(
     Site site,
@@ -39,6 +43,9 @@ abstract class TvSearchController<T> extends BasePageController<T> {
     pageEmpty.value = false;
     pageError.value = false;
     paginationUnavailable.value = false;
+    searchUnavailable.value = false;
+    notLogin.value = false;
+    errorMsg.value = '';
     await _loadPage(version, 1);
   }
 
@@ -80,13 +87,19 @@ abstract class TvSearchController<T> extends BasePageController<T> {
       }
       paginationUnavailable.value =
           result.metadata.continuation == SearchContinuation.unknown;
+      searchUnavailable.value = requestSite.id == Constant.kXiaohongshu &&
+          page == 1 &&
+          result.items.isEmpty &&
+          result.metadata.origin == SearchOrigin.fallback &&
+          paginationUnavailable.value;
       if (result.items.isNotEmpty &&
           result.metadata.continuation == SearchContinuation.more) {
         currentPage = page + 1;
         canLoadMore.value = true;
       } else {
         canLoadMore.value = false;
-        pageEmpty.value = page == 1 && result.items.isEmpty;
+        pageEmpty.value =
+            page == 1 && result.items.isEmpty && !searchUnavailable.value;
       }
     } on CoreCancelledError {
       return;

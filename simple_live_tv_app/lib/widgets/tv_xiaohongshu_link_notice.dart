@@ -82,6 +82,7 @@ class _TvXiaohongshuLinkNoticeState extends State<TvXiaohongshuLinkNotice> {
                   ),
                 HighlightButton(
                   focusNode: _openFocus,
+                  autofocus: widget.onRetry == null,
                   text: '打开直播间',
                   iconData: Icons.link,
                   onTap: _open,

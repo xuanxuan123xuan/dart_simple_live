@@ -100,8 +100,16 @@ class SearchRoomPage extends GetView<SearchRoomController> {
           AppStyle.vGap24,
           Expanded(
             child: Obx(
-              () => controller.siteId.value == Constant.kXiaohongshu
-                  ? const TvXiaohongshuLinkNotice()
+              () => controller.showXiaohongshuNotice
+                  ? TvXiaohongshuLinkNotice(
+                      title: '小红书直播间搜索暂不可用',
+                      errorMessage: controller.notLogin.value
+                          ? '请登录后重试'
+                          : controller.errorMsg.value,
+                      onRetry: controller.searchUnavailable.value
+                          ? null
+                          : controller.refreshData,
+                    )
                   : Stack(
                       children: [
                         MasonryGridView.count(
@@ -149,6 +157,10 @@ class SearchRoomPage extends GetView<SearchRoomController> {
                                 !controller.loadding.value &&
                                 !controller.pageError.value,
                             child: AppEmptyWidget(
+                              text: controller.siteId.value ==
+                                      Constant.kXiaohongshu
+                                  ? '未找到直播间'
+                                  : null,
                               onRefresh: () {
                                 controller.refreshData();
                               },

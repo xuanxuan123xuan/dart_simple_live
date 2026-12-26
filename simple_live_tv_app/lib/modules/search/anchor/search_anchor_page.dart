@@ -100,8 +100,16 @@ class SearchAnchorPage extends GetView<SearchAnchorController> {
           AppStyle.vGap24,
           Expanded(
             child: Obx(
-              () => controller.siteId.value == Constant.kXiaohongshu
-                  ? const TvXiaohongshuLinkNotice()
+              () => controller.showXiaohongshuNotice
+                  ? TvXiaohongshuLinkNotice(
+                      title: '小红书主播搜索暂不可用',
+                      errorMessage: controller.notLogin.value
+                          ? '请登录后重试'
+                          : controller.errorMsg.value,
+                      onRetry: controller.searchUnavailable.value
+                          ? null
+                          : controller.refreshData,
+                    )
                   : Stack(
                       children: [
                         MasonryGridView.count(
@@ -149,6 +157,10 @@ class SearchAnchorPage extends GetView<SearchAnchorController> {
                                 !controller.loadding.value &&
                                 !controller.pageError.value,
                             child: AppEmptyWidget(
+                              text: controller.siteId.value ==
+                                      Constant.kXiaohongshu
+                                  ? '未找到主播'
+                                  : null,
                               onRefresh: () {
                                 controller.refreshData();
                               },
