@@ -3,6 +3,14 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 
 class XiaohongshuLinkOnlyNotice extends StatelessWidget {
+  static String searchTitle({
+    required bool anchors,
+    required bool available,
+  }) {
+    if (available) return anchors ? '未找到相关主播' : '未找到相关直播间';
+    return anchors ? '小红书主播搜索暂不可用' : '小红书直播搜索暂不可用';
+  }
+
   const XiaohongshuLinkOnlyNotice({
     super.key,
     this.title = '暂无小红书直播推荐',

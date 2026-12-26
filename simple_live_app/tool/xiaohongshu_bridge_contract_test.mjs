@@ -7,7 +7,7 @@ const source = fs.readFileSync(new URL('../lib/services/xiaohongshu_web_session_
 const template = source.match(/return '''([\s\S]*?)''';/)[1];
 const args = {id: 'probe', path: '/api/sns/red/live/h5/v1/interaction/get_simple_interaction', query: {roomId: '570493541297105186', startTimestamp: 0, needViewer: true}};
 let cases = 0;
-for (const mode of ['signed', 'missing-sign', 'rejected']) {
+for (const mode of ['signed', 'missing-sign', 'rejected', 'limited']) {
   const messages = [];
   let requested = false;
   const window = {
@@ -29,6 +29,9 @@ for (const mode of ['signed', 'missing-sign', 'rejected']) {
       assert.equal(options.credentials, 'include');
       assert.equal(options.body, undefined);
       assert.deepEqual({...options.headers}, {'x-s': 'mock-signature', 'x-t': 'mock-timestamp', f: 'mock-fingerprint'});
+      if (mode === 'limited') {
+        return {ok: false, status: 429, headers: {get: key => key === 'Retry-After' ? '42' : null}};
+      }
       return {ok: mode !== 'rejected', status: mode === 'rejected' ? 406 : 200,
         json: async () => ({success: mode !== 'rejected', data: {comments: []}})};
     },
@@ -37,7 +40,10 @@ for (const mode of ['signed', 'missing-sign', 'rejected']) {
   assert.equal(messages[0].id, args.id);
   assert.equal(messages[0].ok, mode === 'signed');
   assert.equal(requested, mode !== 'missing-sign');
-  if (mode !== 'signed') assert.equal(messages[0].status, 406);
+  if (mode === 'limited') {
+    assert.equal(messages[0].status, 429);
+    assert.equal(messages[0].retryAfter, '42');
+  } else if (mode !== 'signed') assert.equal(messages[0].status, 406);
   cases++;
 }
 console.log(`WebView JavaScript contract: ${cases} cases passed`);

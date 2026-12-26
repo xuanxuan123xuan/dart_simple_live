@@ -95,9 +95,18 @@ class LiveRoomDetailLoader {
       final resolvedHostId = snapshot is XiaohongshuRoomSnapshot
           ? normalizeXiaohongshuHostId(snapshot.hostId)
           : null;
-      if (resolvedHostId != null) {
+      final hostMatches = hostId == null || hostId == resolvedHostId;
+      final verifiedRoom = detail.roomId == roomId ||
+          (detail.resolvedLiveStatus == LiveStatusState.live &&
+              resolvedHostId != null &&
+              snapshot is XiaohongshuRoomSnapshot &&
+              snapshot.live &&
+              snapshot.roomId == detail.roomId);
+      final retainedHostId =
+          resolvedHostId?.isNotEmpty == true ? resolvedHostId : hostId;
+      if (hostMatches && verifiedRoom) {
         _xiaohongshuSite = site;
-        _xiaohongshuHostId = resolvedHostId;
+        _xiaohongshuHostId = retainedHostId;
         _xiaohongshuRoomId = detail.roomId;
       }
     }

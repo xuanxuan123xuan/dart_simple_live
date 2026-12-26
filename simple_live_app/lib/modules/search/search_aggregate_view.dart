@@ -13,6 +13,7 @@ import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/live_room_card.dart';
 import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class SearchAggregateView extends StatelessWidget {
@@ -124,10 +125,26 @@ class _SiteSection extends StatelessWidget {
             icon: Icons.hourglass_empty,
             message: "正在加载",
           )
-        else if (keywordUnavailable)
-          const _SectionStatus(
-            icon: Icons.info_outline,
-            message: '小红书直播关键词搜索暂不可用',
+        else if (state.hasError && state.site.id == Constant.kXiaohongshu)
+          XiaohongshuLinkOnlyNotice(
+            title: '小红书搜索失败',
+            errorMessage: SearchAggregateErrorPresentation.message(state.error),
+          )
+        else if (state.hasError)
+          _SectionStatus(
+            icon: Icons.error_outline,
+            message: SearchAggregateErrorPresentation.message(state.error),
+            actionLabel: isDouyinAuthFailure ? "去配置" : null,
+            onAction: isDouyinAuthFailure
+                ? AppNavigator.toDouyinCookieConfig
+                : null,
+          )
+        else if (state.site.id == Constant.kXiaohongshu && state.isEmpty)
+          XiaohongshuLinkOnlyNotice(
+            title: XiaohongshuLinkOnlyNotice.searchTitle(
+              anchors: query.searchMode == 1,
+              available: state.metadata?.origin == SearchOrigin.native,
+            ),
           )
         else if (state.site.id == "douyin" &&
             query.searchMode == 1 &&
@@ -140,15 +157,6 @@ class _SiteSection extends StatelessWidget {
             const _SectionStatus(
               icon: Icons.remove_circle_outline,
               message: "暂无结果",
-            )
-          else if (state.hasError)
-            _SectionStatus(
-              icon: Icons.error_outline,
-              message: SearchAggregateErrorPresentation.message(state.error),
-              actionLabel: isDouyinAuthFailure ? "去配置" : null,
-              onAction: isDouyinAuthFailure
-                  ? AppNavigator.toDouyinCookieConfig
-                  : null,
             )
           else if (query.searchMode == 0)
             MasonryGridView.count(

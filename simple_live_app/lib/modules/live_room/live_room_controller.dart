@@ -1728,7 +1728,7 @@ class LiveRoomController extends PlayerController
         pattern = keyword;
       }
       if (pattern != null && msg.message.contains(pattern)) {
-        Log.d("命中屏蔽词 $keyword\n已过滤消息: ${msg.message}");
+        Log.d("弹幕已按关键词过滤");
         return true;
       }
     }
@@ -2484,6 +2484,7 @@ class LiveRoomController extends PlayerController
         return;
       }
       final incomingState = roomDetail.resolvedLiveStatus;
+      final wasLive = liveStatus.value;
       final decision = _applyRoomLiveState(incomingState);
       if (shouldCommitRoomDetailRefresh(
         incomingState: incomingState,
@@ -2509,6 +2510,10 @@ class LiveRoomController extends PlayerController
         _syncBackgroundPlaybackMetadata(committedDetail);
       }
       if (incomingState == LiveStatusState.live) {
+        if (site.id == Constant.kXiaohongshu && !wasLive && liveStatus.value) {
+          initDanmau();
+          unawaited(liveDanmaku.start(detail.value?.danmakuData));
+        }
         await _bootstrapPlaybackIfNeeded();
       }
     } catch (e) {
@@ -2555,6 +2560,10 @@ class LiveRoomController extends PlayerController
       errorStackTrace = null;
     } else if (decision.state == LiveStatusState.offline) {
       waitingForPlaybackUrl.value = false;
+      if (site.id == Constant.kXiaohongshu) {
+        canReconnectComments.value = false;
+        unawaited(liveDanmaku.stop());
+      }
     }
     if (statusChanged) {
       _restartSuperChatRefreshTimer();
@@ -3660,6 +3669,7 @@ class LiveRoomController extends PlayerController
 
   /// 初始化弹幕连接回调
   void initDanmau() {
+    canReconnectComments.value = false;
     final connection = liveDanmaku;
     final generation = _loadGeneration;
     final selectionRevision = _roomSelectionRevision;
@@ -3716,7 +3726,7 @@ class LiveRoomController extends PlayerController
     msg = _sanitizeLiveMessage(msg);
     if (msg.type == LiveMessageType.chat) {
       if (_isUserShielded(msg.userName) || isTempMutedUser(msg.userName)) {
-        Log.d("已过滤被屏蔽用户: ${msg.userName}");
+        Log.d("弹幕已按用户过滤");
         return;
       }
 
@@ -3774,6 +3784,22 @@ class LiveRoomController extends PlayerController
     );
   }
 
+  final canReconnectComments = false.obs;
+
+  Future<void> reconnectComments() async {
+    if (_roomDisposed ||
+        site.id != Constant.kXiaohongshu ||
+        !canReconnectComments.value ||
+        !liveStatus.value) {
+      return;
+    }
+    final args = detail.value?.danmakuData;
+    if (args is! XiaohongshuDanmakuArgs || args.roomId != roomId) return;
+    initDanmau();
+    addSysMsg('正在重连弹幕');
+    await liveDanmaku.start(args);
+  }
+
   /// 接收 WebSocket 关闭消息
   void onWSClose(String msg) {
     if (Utils.isOhos && liveDanmaku is KuaishouDanmaku) {
@@ -3783,6 +3809,12 @@ class LiveRoomController extends PlayerController
         return;
       }
     }
+    if (!_roomDisposed &&
+        site.id == Constant.kXiaohongshu &&
+        liveStatus.value) {
+      canReconnectComments.value = true;
+      _cancelPendingDanmakuTimers();
+    }
     addSysMsg(msg);
   }
 
@@ -3791,6 +3823,7 @@ class LiveRoomController extends PlayerController
     if (Utils.isOhos && liveDanmaku is KuaishouDanmaku) {
       return;
     }
+    canReconnectComments.value = false;
     addSysMsg("弹幕服务器连接成功");
   }
 
@@ -3876,6 +3909,7 @@ class LiveRoomController extends PlayerController
       _hasActivePlaybackSession = false;
       _playbackBootstrapInFlight = false;
       liveStatus.value = false;
+      canReconnectComments.value = false;
       update();
       await liveDanmaku.stop();
       if (!_isCurrentLoad(loadGeneration)) return;
@@ -3982,7 +4016,9 @@ class LiveRoomController extends PlayerController
       if (detail.value!.isRecord) {
         addSysMsg("当前主播未开播，正在转播录像");
       }
-      if (!Utils.isOhos || site.id != Constant.kKuaishou) {
+      final canStartComments = site.id != Constant.kXiaohongshu ||
+          initialLiveState == LiveStatusState.live;
+      if (canStartComments && (!Utils.isOhos || site.id != Constant.kKuaishou)) {
         addSysMsg("正在连接弹幕服务器");
       }
       if (!_isCurrentLoad(loadGeneration)) {
@@ -3995,7 +4031,7 @@ class LiveRoomController extends PlayerController
           KuaishouDanmakuStatus.credentialUnavailable,
           hasCookie: false,
         ));
-      } else {
+      } else if (canStartComments) {
         initDanmau();
         unawaited(liveDanmaku.start(detail.value?.danmakuData));
       }
@@ -4085,7 +4121,11 @@ class LiveRoomController extends PlayerController
       return false;
     }
     if (roomDetail.roomId != requestedRoomId &&
-        (hostId == null || roomDetail.roomId.trim().isEmpty ||
+        (hostId == null ||
+            snapshot is! XiaohongshuRoomSnapshot ||
+            !snapshot.live ||
+            snapshot.roomId != roomDetail.roomId ||
+            roomDetail.roomId.trim().isEmpty ||
             roomDetail.resolvedLiveStatus != LiveStatusState.live)) {
       return false;
     }
@@ -4122,6 +4162,8 @@ class LiveRoomController extends PlayerController
     final resolvedRoomId = roomDetail.roomId.trim();
     if (resolvedHostId != null &&
         roomDetail.resolvedLiveStatus == LiveStatusState.live &&
+        snapshot.live &&
+        snapshot.roomId == resolvedRoomId &&
         resolvedRoomId.isNotEmpty &&
         resolvedRoomId != roomId) {
       rxRoomId.value = resolvedRoomId;
@@ -4472,14 +4514,51 @@ class LiveRoomController extends PlayerController
     final stateBeforeSwitch = qualityChange
         ? _qualityStateBeforeSwitch
         : null;
+    final previousRoom = roomId;
+    final previousQuality =
+        stateBeforeSwitch?.presentation ?? qualityPresentation.value;
+    final preserveSource = site.id == Constant.kXiaohongshu &&
+        previousSource != null &&
+        previousQuality != null &&
+        (qualityChange || automaticReconnectReason != null);
+    final previousUrls = preserveSource ? List<String>.of(playUrls) : null;
+    final previousHeaders = playHeaders;
+    final previousLine = currentLineIndex;
+    bool canRestore() =>
+        preserveSource &&
+        previousRoom == roomId &&
+        _isCurrentPlaybackRequest(requestRevision, loadGeneration);
+    void restoreSource() {
+      playUrls.value = previousUrls!;
+      playHeaders = previousHeaders;
+      currentLineIndex = previousLine;
+      currentLineInfo.value = lineDisplayName(previousLine);
+      final oldIndex = stateBeforeSwitch?.quality ??
+          qualites.indexWhere(
+              (q) => q.quality == previousQuality!.requestedQuality);
+      if (oldIndex >= 0) currentQuality = oldIndex;
+      currentQualityInfo.value =
+          stateBeforeSwitch?.info ?? previousQuality!.displayQuality;
+      qualityPresentation.value = previousQuality;
+      if (stateBeforeSwitch != null) {
+        ohosDecodedVideoSize.value = stateBeforeSwitch.decoded;
+      }
+    }
+
+    var openingMedia = false;
     _qualityPlaybackRequestInFlight = requestRevision;
     try {
     if (!await _reloadPlayUrls(
       requestRevision: requestRevision,
       resetLine: true,
-      silent: automaticReconnectReason != null,
+      silent: automaticReconnectReason != null || preserveSource,
       qualityIndex: qualityIndex,
     )) {
+      if (canRestore()) {
+        restoreSource();
+        addSysMsg('小红书所选画质暂不可用，已保留原线路');
+        return;
+      }
       final previous = stateBeforeSwitch;
       if (previous != null &&
           _isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
@@ -4519,12 +4598,14 @@ class LiveRoomController extends PlayerController
     }
     // 重置播放器错误重试次数
     mediaErrorRetryCount = 0;
+    openingMedia = true;
     await initPlaylist(
       requestRevision: requestRevision,
       allowOhosAutoLineSelection:
           !userInitiatedQualityChange && automaticReconnectReason == null,
       ohosPlaybackRecovery: automaticReconnectReason != null,
     );
+    openingMedia = false;
     if (_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       if (userInitiatedQualityChange && _hasActivePlaybackSession) {
         recordLiveLinkHealthEvent(LiveLinkEventType.qualityChangedByUser);
@@ -4563,6 +4644,16 @@ class LiveRoomController extends PlayerController
     }
     } catch (e, stackTrace) {
       if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) return;
+      if (canRestore()) {
+        restoreSource();
+        if (openingMedia) {
+          addSysMsg('小红书画质切换失败，正在恢复原线路');
+          await setPlayer(suppressOhosAutoLineSelection: true);
+        } else {
+          addSysMsg('小红书画质获取失败，已保留原线路');
+        }
+        return;
+      }
       if (!userInitiatedQualityChange && automaticReconnectReason == null) {
         rethrow;
       }
@@ -4607,6 +4698,12 @@ class LiveRoomController extends PlayerController
     }
     final requestRevision = _playbackRequestRevision;
     final loadGeneration = _loadGeneration;
+    final previousRoomId = roomId;
+    final previousIndex = currentLineIndex;
+    final preserveSource = site.id == Constant.kXiaohongshu &&
+        reconnectReason == null &&
+        previousIndex != index &&
+        _selectedPlaybackSource != null;
     await recordingCoordinator.stopForSourceChange('切换线路');
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) return;
     final reconnectHostChanged = reconnectReason == null
@@ -4620,9 +4717,11 @@ class LiveRoomController extends PlayerController
       _ohosFailedLineIndices.clear();
     }
     currentLineIndex = index;
-    if (persist) {
+    if (persist && !preserveSource) {
       saveQualityMemory(saveLine: true);
     }
+    final selectionRevision = _manualLineSelectionRevision;
+    final selectedSource = _selectedPlaybackSource;
     // 切线时同样重置重试次数
     mediaErrorRetryCount = 0;
     final reopened = await setPlayer(
@@ -4631,9 +4730,21 @@ class LiveRoomController extends PlayerController
       suppressOhosAutoLineSelection: persist,
     );
     if (!reopened || !_isCurrentLoad(loadGeneration)) {
+      if (preserveSource &&
+          _isCurrentLoad(loadGeneration) &&
+          previousRoomId == roomId &&
+          selectionRevision == _manualLineSelectionRevision &&
+          selectedSource == _selectedPlaybackSource &&
+          currentLineIndex == index) {
+        currentLineIndex = previousIndex;
+        currentLineInfo.value = lineDisplayName(previousIndex);
+        addSysMsg('小红书线路切换失败，正在恢复原线路');
+        await setPlayer(suppressOhosAutoLineSelection: true);
+      }
       return;
     }
     if (persist) {
+      if (preserveSource) saveQualityMemory(saveLine: true);
       recordLiveLinkHealthEvent(LiveLinkEventType.lineChangedByUser);
     }
   }
@@ -7662,6 +7773,7 @@ class LiveRoomController extends PlayerController
         rxSite.value = currentSite;
         rxRoomId.value = currentRoomId;
         _xiaohongshuHostId = null;
+        canReconnectComments.value = false;
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
         _roomDetailLoadingGeneration = _loadGeneration;
         _syncCategoryRecommendationContext(hasDetail: false);

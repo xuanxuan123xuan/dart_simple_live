@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/routes/app_navigation.dart';
+import 'package:simple_live_app/services/live_room_link_parser.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class SearchListController extends BasePageController<Object> {
@@ -11,12 +14,17 @@ class SearchListController extends BasePageController<Object> {
     this.site, {
     String keyword = "",
     int mode = 0,
+    LiveRoomLinkParser? linkParser,
+    this.onOpenLink,
   })  : keyword = keyword.trim(),
+        _linkParser = linkParser,
         searchMode = (mode == 1 ? 1 : 0).obs {
     searchController.text = this.keyword;
   }
 
   final Site site;
+  final LiveRoomLinkParser? _linkParser;
+  final ValueChanged<LiveRoomLinkTarget>? onOpenLink;
   final TextEditingController searchController = TextEditingController();
   final RxInt searchMode;
 
@@ -58,6 +66,7 @@ class SearchListController extends BasePageController<Object> {
 
     final version = ++_queryVersion;
     clear();
+    pageLoadding.value = false;
     if (keyword.isEmpty) {
       return;
     }
@@ -116,6 +125,34 @@ class SearchListController extends BasePageController<Object> {
     pageLoadding.value = page == 1;
 
     try {
+      if (site.id == Constant.kXiaohongshu && page == 1) {
+        final url = LiveRoomLinkParser.extractHttpUrl(query);
+        if (url.isNotEmpty) {
+          final target =
+              LiveRoomLinkParser.isTrustedXiaohongshuRedirectTarget(url)
+                  ? await (_linkParser ?? LiveRoomLinkParser()).parse(url)
+                  : null;
+          if (!_isCurrent(version) || searchController.text.trim() != query) {
+            return;
+          }
+          if (target == null || target.site.id != site.id) {
+            errorMsg.value = '无法识别此小红书直播链接';
+            pageError.value = true;
+            return;
+          }
+          final open = onOpenLink;
+          if (open != null) {
+            open(target);
+          } else {
+            unawaited(AppNavigator.toLiveRoomDetail(
+              site: target.site,
+              roomId: target.roomId,
+              xiaohongshuHostId: target.xiaohongshuHostId,
+            ));
+          }
+          return;
+        }
+      }
       final List<Object> items;
       final LiveSearchMetadata metadata;
       if (mode == 1) {

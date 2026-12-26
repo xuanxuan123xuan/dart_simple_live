@@ -57,17 +57,35 @@ void main() {
     await service.releaseRoom(room);
     expect(service.pageUrl.value, isNull);
   });
-  test('406 rebuilds once and uses the new session', () async {
+  test('interaction 406 invalidates the page without a nested retry', () async {
     final service = XiaohongshuWebSessionService(platformSupported: () => true);
-    final future = request(service);
+    final failed = expectLater(request(service),
+        throwsA(isA<CoreError>().having((e) => e.statusCode, 'status', 406)));
     await Future<void>.delayed(Duration.zero);
     attach(service, status: 406);
-    await Future<void>.delayed(Duration.zero);
+    await failed;
     expect(service.revision.value, 1);
+    final next = request(service);
+    await Future<void>.delayed(Duration.zero);
     attach(service);
-    expect(await future, isMap);
+    expect(await next, isMap);
     await service.releaseRoom(room);
   });
+
+  test('account replacement cancels both active and queued requests', () async {
+    final service = XiaohongshuWebSessionService(platformSupported: () => true);
+    final cancelled = throwsA(isA<CoreCancelledError>());
+    final first = expectLater(request(service), cancelled);
+    final queued = expectLater(request(service), cancelled);
+    await Future<void>.delayed(Duration.zero);
+    service.evaluate = (_) async {};
+    service.loaded();
+    await Future<void>.delayed(Duration.zero);
+    await service.cookieChanged('');
+    await Future.wait([first, queued]);
+    expect(service.pageUrl.value, isNull);
+  });
+
   test('write methods and unknown paths are rejected before page creation',
       () async {
     final service = XiaohongshuWebSessionService(platformSupported: () => true);

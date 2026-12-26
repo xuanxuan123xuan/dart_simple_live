@@ -431,6 +431,7 @@ class FollowService extends GetxService {
         await DBService.instance.updateFollowTag(tag);
       }
       await DBService.instance.followBox.deleteAll(ids);
+      await _migrateFollowTagReferences(ids, null);
       _liveNotifyReadyIds.removeAll(ids);
       _liveNotifySentIds.removeAll(ids);
       followList.removeWhere((candidate) => ids.contains(candidate.id));
@@ -522,6 +523,9 @@ class FollowService extends GetxService {
       final status = snapshot.statuses[item.id];
       if (status != null && item.liveStatus.value == 0) {
         item.liveStatus.value = status;
+        if (item.siteId == Constant.kXiaohongshu && status != 0) {
+          item.liveCheckState.value = FollowLiveCheckState.fresh;
+        }
       }
     }
     Log.logPrint("已恢复 ${snapshot.statuses.length} 条关注状态快照");
@@ -542,7 +546,7 @@ class FollowService extends GetxService {
       final snapshot = FollowStatusSnapshot(
         completedAt: DateTime.now(),
         statuses: {
-          for (final item in followList) item.id: item.liveStatus.value,
+          for (final item in followList) item.id: item.displayLiveStatus,
         },
       );
       _statusSnapshot = snapshot;
@@ -927,7 +931,8 @@ class FollowService extends GetxService {
         );
       }
       item.liveCheckState.value = FollowLiveCheckState.unknown;
-      if (item.siteId != Constant.kKuaishou) {
+      if (item.siteId != Constant.kKuaishou &&
+          item.siteId != Constant.kXiaohongshu) {
         item.liveStatus.value = 0;
         item.liveStartTime = null;
       }
@@ -1097,6 +1102,17 @@ class FollowService extends GetxService {
       _copyXiaohongshuFollowState(current, item);
     }
     final detailRoomId = detail?.roomId.trim() ?? '';
+    final changingRoom = detail != null && detailRoomId != item.roomId;
+    if (changingRoom &&
+        (detail.resolvedLiveStatus != LiveStatusState.live ||
+            snapshot is! XiaohongshuRoomSnapshot ||
+            !snapshot.live ||
+            snapshot.roomId != detailRoomId ||
+            detailRoomId.isEmpty ||
+            resolvedHostId == null)) {
+      if (syncStatus) item.liveCheckState.value = FollowLiveCheckState.unknown;
+      return false;
+    }
     final canMigrateRoomId = detail == null ||
         (detail.resolvedLiveStatus == LiveStatusState.live &&
             resolvedHostId != null);
@@ -1127,6 +1143,7 @@ class FollowService extends GetxService {
     if (hostId != null &&
         destinationHostId != null &&
         destinationHostId != hostId) {
+      if (syncStatus) item.liveCheckState.value = FollowLiveCheckState.unknown;
       return false;
     }
     final existing = DBService.instance.followBox.values.where((candidate) {
@@ -1299,7 +1316,7 @@ class FollowService extends GetxService {
 
   Future<void> _migrateFollowTagReferences(
     Set<String> oldIds,
-    String newId,
+    String? newId,
   ) async {
     if (oldIds.isEmpty || oldIds.every((id) => id == newId)) {
       return;
@@ -1307,7 +1324,11 @@ class FollowService extends GetxService {
     for (final tag in DBService.instance.getFollowTagList()) {
       if (!tag.userId.any(oldIds.contains)) continue;
       final members = <String>{
-        for (final id in tag.userId) oldIds.contains(id) ? newId : id,
+        for (final id in tag.userId)
+          if (!oldIds.contains(id))
+            id
+          else if (newId != null)
+            newId,
       };
       tag.userId
         ..clear()
@@ -1503,7 +1524,7 @@ class FollowService extends GetxService {
     return _orderRefreshBucketBySite(
       _distinctFollowUsers(
         items.where((item) {
-          if (item.liveStatus.value != 2) {
+          if (item.displayLiveStatus != 2) {
             return false;
           }
           final targetKey = _refreshTargetKey(item);
@@ -2229,13 +2250,13 @@ class FollowService extends GetxService {
   void filterData() {
     followList.assignAll(sortFollowUsers(followList));
     liveList.assignAll(
-      sortFollowUsers(followList.where((x) => x.liveStatus.value == 2)),
+      sortFollowUsers(followList.where((x) => x.displayLiveStatus == 2)),
     );
     notLiveList.assignAll(
-      sortFollowUsers(followList.where((x) => x.liveStatus.value == 1)),
+      sortFollowUsers(followList.where((x) => x.displayLiveStatus == 1)),
     );
     unknownList.assignAll(
-      sortFollowUsers(followList.where((x) => x.liveStatus.value == 0)),
+      sortFollowUsers(followList.where((x) => x.displayLiveStatus == 0)),
     );
     _updatedListController.add(0);
   }

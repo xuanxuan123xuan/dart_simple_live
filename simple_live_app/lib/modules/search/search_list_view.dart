@@ -11,6 +11,7 @@ import 'package:simple_live_app/widgets/live_room_card.dart';
 import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
+import 'package:simple_live_app/widgets/xiaohongshu_link_only_notice.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 class SearchListView extends StatelessWidget {
@@ -36,12 +37,28 @@ class SearchListView extends StatelessWidget {
     return KeepAliveWrapper(
       child: Obx(
         () {
-          final keywordUnavailable =
-              controller.site.id == Constant.kXiaohongshu &&
-                  controller.searchMetadata?.origin == SearchOrigin.fallback;
-          final unavailableNotice = keywordUnavailable
-              ? const Center(child: Text('小红书直播关键词搜索暂不可用'))
-              : null;
+          if (controller.site.id == Constant.kXiaohongshu &&
+              !controller.pageLoadding.value &&
+              controller.list.isEmpty) {
+            final failed = controller.pageError.value;
+            final anchors = controller.searchMode.value == 1;
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: topClearance),
+                child: XiaohongshuLinkOnlyNotice(
+                  title: failed
+                      ? '小红书搜索失败'
+                      : XiaohongshuLinkOnlyNotice.searchTitle(
+                          anchors: anchors,
+                          available: controller.searchMetadata?.origin ==
+                              SearchOrigin.native,
+                        ),
+                  errorMessage: failed ? controller.errorMsg.value : null,
+                  onRetry: failed ? controller.refreshData : null,
+                ),
+              ),
+            );
+          }
           final headerSlivers = <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topClearance)),
             if (controller.site.id == "douyin" &&
@@ -68,7 +85,6 @@ class SearchListView extends StatelessWidget {
                         crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
                         crossAxisCount: roomLayout.crossAxisCount,
                         showPageLoadding: true,
-                        emptyWidget: unavailableNotice,
                         itemBuilder: (_, i) {
                           var item = controller.list[i] as LiveRoomItem;
                           return LiveRoomCard(controller.site, item);
@@ -86,8 +102,7 @@ class SearchListView extends StatelessWidget {
                         onErrorAction: controller.canConfigureDouyinCookie.value
                             ? AppNavigator.toDouyinCookieConfig
                             : null,
-                        emptyWidget: unavailableNotice ??
-                            (controller.site.id == "douyin"
+                        emptyWidget: (controller.site.id == "douyin"
                                 ? const DouyinAnchorSearchEmpty()
                                 : null),
                         itemBuilder: (_, i) {
@@ -100,7 +115,7 @@ class SearchListView extends StatelessWidget {
                         },
                       ),
               ),
-              if (controller.paginationUnavailable.value && !keywordUnavailable)
+              if (controller.paginationUnavailable.value)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: Text(
