@@ -254,7 +254,7 @@ void main() {
         },
       );
       await mount(tester, const IndexedSettingsPage());
-      check('iOS 原生标签栏（实验性）', available);
+      check('iOS 原生液态玻璃（实验性）', available);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 

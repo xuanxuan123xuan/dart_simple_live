@@ -16,6 +16,7 @@ final class NativeGlassControls: UIView {
   private var scroller: UIScrollView?
   private var toggle: UISwitch?
   private var slider: UISlider?
+  private var search: NativeSearchField?
   private var needsButtons = true
   private var revealSelection = true
   private var lastSize = CGSize.zero
@@ -62,6 +63,22 @@ final class NativeGlassControls: UIView {
       control.isEnabled = next["enabled"] as? Bool == true
       control.accessibilityLabel = next["label"] as? String
       control.setOn(next["value"] as? Bool == true, animated: window != nil)
+    case "search":
+      let field = search ?? NativeSearchField(frame: .zero)
+      if search == nil {
+        search = field
+        field.autofocus = false
+        field.leftViewMode = .always
+        field.onEdit = { [weak self] text in self?.send?("edit", ["text": text]) }
+        field.onSubmit = { [weak self] text in self?.send?("submit", ["text": text]) }
+        addSubview(field)
+      }
+      field.placeholder = next["placeholder"] as? String
+      field.accessibilityLabel = next["placeholder"] as? String
+      field.isEnabled = next["enabled"] as? Bool == true
+      if !field.isFirstResponder, let text = next["text"] as? String, field.text != text {
+        field.text = text
+      }
     case "slider":
       let control = slider ?? UISlider()
       if slider == nil {
@@ -86,6 +103,12 @@ final class NativeGlassControls: UIView {
     }
     setNeedsLayout()
   }
+
+  func setSearchText(_ text: String) {
+    if search?.text != text && search?.markedTextRange == nil { search?.text = text }
+  }
+
+  func blurSearch() { search?.blur() }
 
   private func updateSelector(_ registrar: FlutterPluginRegistrar, changed: Bool) {
     let control = selector ?? UISegmentedControl(items: [])
@@ -289,5 +312,6 @@ final class NativeGlassControls: UIView {
       toggle.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
     slider?.frame = bounds.insetBy(dx: 3, dy: 0)
+    search?.frame = bounds.insetBy(dx: 0, dy: 2)
   }
 }

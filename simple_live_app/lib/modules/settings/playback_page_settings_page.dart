@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
 
@@ -77,14 +78,15 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Switch(
+                          IosGlassSwitch(
+                            semanticLabel: item.title,
                             value: enabled,
-                            onChanged: (value) {
-                              controller.setLiveRoomQuickAccessEnabled(
-                                key,
-                                value,
-                              );
-                            },
+                            onChanged: (value) => controller
+                                .setLiveRoomQuickAccessEnabled(key, value),
+                            fallback: Switch(
+                                value: enabled,
+                                onChanged: (value) => controller
+                                    .setLiveRoomQuickAccessEnabled(key, value)),
                           ),
                           const Icon(Icons.drag_handle),
                         ],
@@ -205,9 +207,13 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Obx(
-            () => Switch(
+            () => IosGlassSwitch(
+              semanticLabel: '贡献榜',
               value: controller.contributionRankEnable.value,
               onChanged: controller.setContributionRankEnable,
+              fallback: Switch(
+                  value: controller.contributionRankEnable.value,
+                  onChanged: controller.setContributionRankEnable),
             ),
           ),
           const Icon(Icons.drag_handle),
@@ -219,9 +225,13 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Obx(
-            () => Switch(
+            () => IosGlassSwitch(
+              semanticLabel: '事件流',
               value: controller.liveEventFlowEnable.value,
               onChanged: controller.setLiveEventFlowEnable,
+              fallback: Switch(
+                  value: controller.liveEventFlowEnable.value,
+                  onChanged: controller.setLiveEventFlowEnable),
             ),
           ),
           const Icon(Icons.drag_handle),

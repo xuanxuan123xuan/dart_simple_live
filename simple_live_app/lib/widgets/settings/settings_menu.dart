@@ -3,6 +3,8 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class SettingsMenu<T> extends StatelessWidget {
   final String title;
@@ -47,32 +49,69 @@ class SettingsMenu<T> extends StatelessWidget {
               subtitle!,
               style: theme.textTheme.bodySmall!.copyWith(color: secondary),
             ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: glass == null
-                ? label
-                : ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * .36,
+      trailing: IosGlassButton(
+        width: 140,
+        action: IosAction(
+          valueMap[value]?.tr ?? '当前平台不可用',
+          '',
+          null,
+          showLabel: true,
+          children: onChanged == null
+              ? const []
+              : [
+                  for (final entry in valueMap.entries)
+                    IosAction(
+                        entry.value.tr, '', () => onChanged?.call(entry.key),
+                        selected: entry.key == value),
+                ],
+        ),
+        fallback: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: glass == null
+                  ? label
+                  : ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * .36,
+                      ),
+                      child: label,
                     ),
-                    child: label,
-                  ),
-          ),
-          AppStyle.hGap4,
-          Icon(
-            glass == null ? Icons.chevron_right : Icons.unfold_more_rounded,
-            color: secondary,
-            size: glass == null ? null : 18,
-          ),
-        ],
+            ),
+            AppStyle.hGap4,
+            Icon(
+              glass == null ? Icons.chevron_right : Icons.unfold_more_rounded,
+              color: secondary,
+              size: glass == null ? null : 18,
+            ),
+          ],
+        ),
       ),
-      onTap: () => openMenu(context),
+      onTap: onChanged == null ? null : () => openMenu(context),
     );
   }
 
-  void openMenu(BuildContext context) {
+  Future<void> openMenu(BuildContext context) async {
+    final entries = valueMap.entries.toList();
+    final native = await IosPanel.show(
+      title: title,
+      items: [
+        for (var i = 0; i < entries.length; i++)
+          {
+            'id': '$i',
+            'label': entries[i].value.tr,
+            'selected': entries[i].key == value
+          },
+      ],
+    );
+    if (native.handled) {
+      final index = int.tryParse(native.action ?? '');
+      if (index != null && index >= 0 && index < entries.length) {
+        onChanged?.call(entries[index].key);
+      }
+      return;
+    }
+    if (!context.mounted) return;
     Utils.showModalBottomSheetSafe(
       context: context,
       showDragHandle: true,

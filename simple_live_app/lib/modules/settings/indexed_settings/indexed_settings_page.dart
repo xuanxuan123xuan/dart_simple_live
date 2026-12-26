@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
@@ -97,15 +98,21 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Switch(
-                              key: ValueKey("platform-visibility-${e.id}"),
+                            IosGlassSwitch(
+                              semanticLabel: '${e.name}显示',
                               value: visible,
                               onChanged: isLastVisible
                                   ? null
-                                  : (value) => controller.setSiteVisible(
-                                        e.id,
-                                        value,
-                                      ),
+                                  : (value) =>
+                                      controller.setSiteVisible(e.id, value),
+                              fallback: Switch(
+                                key: ValueKey("platform-visibility-${e.id}"),
+                                value: visible,
+                                onChanged: isLastVisible
+                                    ? null
+                                    : (value) =>
+                                        controller.setSiteVisible(e.id, value),
+                              ),
                             ),
                             ReorderableDragStartListener(
                               index: index,
@@ -150,8 +157,9 @@ class _NativeTabsSettingState extends State<_NativeTabsSetting> {
           child: SettingsCard(
             child: Obx(
               () => SettingsSwitch(
-                title: "iOS 原生标签栏（实验性）",
-                subtitle: "在导航栏、搜索、直播间、播放器和设置中使用系统液态玻璃控件。不可用时自动恢复 Flutter 界面。",
+                title: "iOS 原生液态玻璃（实验性）",
+                subtitle:
+                    "在导航栏、搜索、直播间、播放器和设置中使用系统液态玻璃控件，与外观档位独立。不可用时自动恢复 Flutter 界面。",
                 value: AppSettingsController.instance.iosNativeTabs.value,
                 onChanged: AppSettingsController.instance.setIosNativeTabs,
               ),

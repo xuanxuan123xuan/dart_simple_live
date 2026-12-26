@@ -5,7 +5,7 @@ import UIKit
 final class NativeSearchField: UISearchTextField {
   var onEdit: ((String) -> Void)?
   var onSubmit: ((String) -> Void)?
-  private var autofocus = true
+  var autofocus = true
 
   override init(frame: CGRect) {
     super.init(frame: frame)

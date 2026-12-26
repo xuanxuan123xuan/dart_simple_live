@@ -95,10 +95,12 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       case "setText":
         if let text = state["text"] as? String, self.field.text != text {
           self.field.text = text
+          self.controls?.setSearchText(text)
         }
         result(true)
       case "blur":
         self.field.blur()
+        self.controls?.blurSearch()
         result(true)
       default:
         result(FlutterMethodNotImplemented)
@@ -146,17 +148,40 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     return command(action)
   }
 
-  private func button(_ action: Payload) -> UIBarButtonItem {
+  private func button(_ action: Payload, showLabel: Bool = true) -> UIBarButtonItem {
     let menu = menuElement(action) as? UIMenu
     let label = action["label"] as? String ?? ""
     let icon = image(action)
+    if action["busy"] as? Bool == true {
+      let spinner = UIActivityIndicatorView(style: .medium)
+      spinner.startAnimating()
+      spinner.accessibilityLabel = label
+      return UIBarButtonItem(customView: spinner)
+    }
+    if showLabel && action["showLabel"] as? Bool == true && icon != nil {
+      var config = UIButton.Configuration.plain()
+      config.title = label
+      config.image = icon
+      config.imagePadding = 5
+      config.titleLineBreakMode = .byTruncatingTail
+      let control = UIButton(configuration: config)
+      if let menu {
+        control.menu = menu
+        control.showsMenuAsPrimaryAction = true
+      } else {
+        control.addAction(command(action), for: .primaryActionTriggered)
+      }
+      control.isEnabled = action["enabled"] as? Bool == true
+      control.accessibilityLabel = label
+      return UIBarButtonItem(customView: control)
+    }
     let button = UIBarButtonItem(image: icon, style: .plain, target: nil, action: nil)
     if let menu {
       button.menu = menu
     } else {
       button.primaryAction = command(action)
     }
-    button.title = icon == nil ? label : nil
+    button.title = icon == nil || (showLabel && action["showLabel"] as? Bool == true) ? label : nil
     button.accessibilityLabel = label
     button.isEnabled = action["enabled"] as? Bool == true
     button.isSelected = action["selected"] as? Bool == true
@@ -179,6 +204,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
         root.addSubview(view)
       }
       view.apply(data, registrar: registrar)
+      if !enabled { view.blurSearch() }
       root.setNeedsLayout()
       return
     }
@@ -290,7 +316,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
           visible.append(["label": "更多", "symbol": "ellipsis", "enabled": true,
                           "children": Array(actions.dropFirst(capacity - 1))])
         }
-        item.rightBarButtonItems = visible.reversed().map(button)
+        item.rightBarButtonItems = visible.reversed().map { button($0, showLabel: width >= 390 && visible.count == 1) }
       }
       updateTitle(state, width: width)
     }

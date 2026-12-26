@@ -282,3 +282,62 @@ class IosGlassSlider extends StatelessWidget {
             }, height: height, eager: true)));
   }
 }
+
+/// An independently embedded search field with the same UIKit/Flutter state.
+class IosSearchInput extends StatefulWidget {
+  const IosSearchInput(
+      {super.key,
+      required this.placeholder,
+      required this.onChanged,
+      this.initialText = ''});
+  final String placeholder;
+  final String initialText;
+  final ValueChanged<String> onChanged;
+  @override
+  State<IosSearchInput> createState() => _IosSearchInputState();
+}
+
+class _IosSearchInputState extends State<IosSearchInput> {
+  late final TextEditingController _controller;
+  late String _lastText;
+  @override
+  void initState() {
+    super.initState();
+    _lastText = widget.initialText;
+    _controller = TextEditingController(text: widget.initialText)
+      ..addListener(_changed);
+  }
+
+  void _changed() {
+    final text = _controller.text;
+    if (text == _lastText) return;
+    _lastText = text;
+    widget.onChanged(text);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_changed);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AdaptiveBar(
+        fallback: TextField(
+            controller: _controller,
+            decoration: InputDecoration(
+                labelText: widget.placeholder,
+                prefixIcon: const Icon(Icons.search))),
+        native: NativeTopBar(
+          back: false,
+          search: _controller,
+          control: NativeInlineControl({
+            'kind': 'search',
+            'text': _controller.text,
+            'placeholder': widget.placeholder,
+            'enabled': true,
+          }, (_, __, ___) {}, height: 48),
+        ),
+      );
+}

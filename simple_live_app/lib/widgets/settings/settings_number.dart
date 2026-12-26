@@ -3,6 +3,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class SettingsNumber extends StatelessWidget {
   final String title;
@@ -83,59 +84,88 @@ class SettingsNumber extends StatelessWidget {
               style: textTheme.bodySmall!.copyWith(color: secondary),
             ),
       contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 12),
-      trailing: Container(
-        decoration: glass?.capsule ??
-            BoxDecoration(
-              color: Colors.grey.withAlpha(25),
-              borderRadius: AppStyle.radius24,
-            ),
-        height: glass == null ? 36 : 44,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              style: stepStyle,
-              padding: AppStyle.edgeInsetsA4,
-              constraints: const BoxConstraints(
-                minHeight: 32,
+      trailing: IosActionBar(
+        width: 150,
+        height: 44,
+        status: _formatValue(value),
+        splitAt: 1,
+        actions: [
+          IosAction(
+              '减少$title',
+              'minus',
+              onChanged == null || value <= min
+                  ? null
+                  : () {
+                      final index =
+                          (stepIndex.ceil() - 1).clamp(0, _lastStepIndex);
+                      onChanged?.call(_valueAtStep(index));
+                    }),
+          IosAction(
+              '增加$title',
+              'plus',
+              onChanged == null || value >= max
+                  ? null
+                  : () {
+                      final index =
+                          (stepIndex.floor() + 1).clamp(0, _lastStepIndex);
+                      onChanged?.call(_valueAtStep(index));
+                    }),
+        ],
+        fallback: Container(
+          decoration: glass?.capsule ??
+              BoxDecoration(
+                color: Colors.grey.withAlpha(25),
+                borderRadius: AppStyle.radius24,
               ),
-              onPressed: () {
-                final index = (stepIndex.ceil() - 1).clamp(0, _lastStepIndex);
-                onChanged?.call(_valueAtStep(index.toInt()));
-              },
-              icon: Icon(
-                Icons.remove,
-                color: textTheme.bodyMedium!.color!.withAlpha(150),
+          height: glass == null ? 36 : 44,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                style: stepStyle,
+                padding: AppStyle.edgeInsetsA4,
+                constraints: const BoxConstraints(
+                  minHeight: 32,
+                ),
+                onPressed: () {
+                  final index = (stepIndex.ceil() - 1).clamp(0, _lastStepIndex);
+                  onChanged?.call(_valueAtStep(index.toInt()));
+                },
+                icon: Icon(
+                  Icons.remove,
+                  color: textTheme.bodyMedium!.color!.withAlpha(150),
+                ),
               ),
-            ),
-            Flexible(
-              child: Text(
-                _formatValue(value),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium!.copyWith(color: secondary),
+              Flexible(
+                child: Text(
+                  _formatValue(value),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodyMedium!.copyWith(color: secondary),
+                ),
               ),
-            ),
-            IconButton(
-              style: stepStyle,
-              padding: AppStyle.edgeInsetsA4,
-              constraints: const BoxConstraints(
-                minHeight: 32,
+              IconButton(
+                style: stepStyle,
+                padding: AppStyle.edgeInsetsA4,
+                constraints: const BoxConstraints(
+                  minHeight: 32,
+                ),
+                onPressed: () {
+                  final index =
+                      (stepIndex.floor() + 1).clamp(0, _lastStepIndex);
+                  onChanged?.call(_valueAtStep(index.toInt()));
+                },
+                icon: Icon(
+                  Icons.add,
+                  color: textTheme.bodyMedium!.color!.withAlpha(150),
+                ),
               ),
-              onPressed: () {
-                final index = (stepIndex.floor() + 1).clamp(0, _lastStepIndex);
-                onChanged?.call(_valueAtStep(index.toInt()));
-              },
-              icon: Icon(
-                Icons.add,
-                color: textTheme.bodyMedium!.color!.withAlpha(150),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-      onTap: () => _openSlider(context),
+      onTap: onChanged == null ? null : () => _openSlider(context),
     );
   }
 
@@ -144,6 +174,43 @@ class SettingsNumber extends StatelessWidget {
     final initialValue = value.clamp(min, max).toInt();
     final initialIndex = _stepIndexForValue(initialValue);
     int? selectedIndex;
+    if (IosPanel.available && divisions > 0 && divisions <= 5000) {
+      var moved = false;
+      final panel = await IosPanel.show(
+        title: title,
+        items: [
+          {
+            'id': 'value',
+            'label': title,
+            'kind': 'slider',
+            'value': initialIndex,
+            'min': 0,
+            'max': divisions,
+            'step': 1,
+            'displayValue': _formatValue(initialValue),
+            'labels': [
+              for (var i = 0; i <= divisions; i++) _formatValue(_valueAtStep(i))
+            ],
+          }
+        ],
+        actions: [
+          {'id': 'ok', 'label': '确定'}
+        ],
+        onChange: (id, _) {
+          if (id == 'value') moved = true;
+        },
+      );
+      if (panel.handled) {
+        final selected = panel.values['value'];
+        if (panel.action == 'ok' && selected is num && context.mounted) {
+          onChanged?.call(moved
+              ? _valueAtStep(selected.round().clamp(0, divisions))
+              : initialValue);
+        }
+        return;
+      }
+      if (!context.mounted) return;
+    }
     final result = await Utils.showModalBottomSheetSafe<int>(
       context: context,
       isScrollControlled: true,
