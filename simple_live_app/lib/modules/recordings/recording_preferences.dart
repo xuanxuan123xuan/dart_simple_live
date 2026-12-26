@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 
@@ -39,6 +40,24 @@ Future<RecordingMode?> chooseRecordingMode(BuildContext context) async {
     (mode) => mode.name == saved,
     orElse: () => RecordingMode.videoOnly,
   );
+
+  if (IosPanel.available && modes.length == 1) {
+    final native = await IosPanel.show(
+      title: '录制方式',
+      message:
+          '${recordingModeLabel(selected)}\n${recordingModeDescription(selected)}',
+      kind: 'alert',
+      actions: [
+        {'id': 'ok', 'label': '确定'}
+      ],
+    );
+    if (native.handled) {
+      if (native.action != 'ok') return null;
+      await storage.setValue(_recordingModeKey, selected.name);
+      return selected;
+    }
+    if (!context.mounted) return null;
+  }
 
   final result = await Utils.showDialogSafe<RecordingMode>(
     context: context,

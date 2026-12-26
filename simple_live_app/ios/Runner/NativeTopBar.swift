@@ -93,8 +93,8 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
         }
         result(Double(self.height))
       case "setText":
-        if let text = state["text"] as? String, self.field.text != text {
-          self.field.text = text
+        if let text = state["text"] as? String {
+          if self.field.text != text && self.field.markedTextRange == nil { self.field.text = text }
           self.controls?.setSearchText(text)
         }
         result(true)

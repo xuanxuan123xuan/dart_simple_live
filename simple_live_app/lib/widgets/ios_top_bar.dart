@@ -447,6 +447,8 @@ class _NativeTopBarState extends State<NativeTopBar>
       'symbol': action.symbol,
       'enabled': action.invoke != null || action.children.isNotEmpty,
       'selected': action.selected,
+      'busy': action.busy,
+      'showLabel': action.showLabel,
       'children': [
         for (final (i, child) in action.children.indexed)
           _action(child, '$id.$i')
@@ -529,7 +531,9 @@ class _NativeTopBarState extends State<NativeTopBar>
             excluding: !_active,
             child: IgnorePointer(
               ignoring: !_active,
-              child: _BarSurface(controller: _view!, eager: control.eager),
+              child: widget.search == null
+                  ? _BarSurface(controller: _view!, eager: control.eager)
+                  : _focusableSurface(eager: control.eager),
             ),
           ),
         ),
@@ -544,21 +548,7 @@ class _NativeTopBarState extends State<NativeTopBar>
         ),
       );
     }
-    // Match UiKitView's focus hand-off when UISearchTextField becomes first responder.
-    Widget view = Focus(
-      focusNode: _focus,
-      canRequestFocus: _active,
-      onFocusChange: (focused) {
-        if (focused && _owns) {
-          SystemChannels.textInput.invokeMethod<void>(
-              'TextInput.setPlatformViewClient', {'platformViewId': _id});
-        }
-      },
-      child: _BarSurface(controller: _view!),
-    );
-    if (widget.search != null) {
-      view = TapRegion(onTapOutside: (_) => _send('blur'), child: view);
-    }
+    final view = _focusableSurface();
     return PopScope(
       canPop: !blocked,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -578,6 +568,24 @@ class _NativeTopBarState extends State<NativeTopBar>
         if (widget.bottom != null) widget.bottom!,
       ]),
     );
+  }
+
+  // Inline search fields need the same keyboard hand-off as navigation search.
+  Widget _focusableSurface({bool eager = true}) {
+    final view = Focus(
+      focusNode: _focus,
+      canRequestFocus: _active,
+      onFocusChange: (focused) {
+        if (focused && _owns) {
+          SystemChannels.textInput.invokeMethod<void>(
+              'TextInput.setPlatformViewClient', {'platformViewId': _id});
+        }
+      },
+      child: _BarSurface(controller: _view!, eager: eager),
+    );
+    return widget.search == null
+        ? view
+        : TapRegion(onTapOutside: (_) => _send('blur'), child: view);
   }
 
   @override

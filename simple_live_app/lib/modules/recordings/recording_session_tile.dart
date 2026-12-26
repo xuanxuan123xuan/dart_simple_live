@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/modules/recordings/recording_preferences.dart';
 import 'package:simple_live_app/services/recording/recording_models.dart';
 
@@ -65,10 +66,13 @@ class RecordingSessionTile extends StatelessWidget {
               ),
               subtitle:
                   Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: IconButton(
-                tooltip: '删除录制',
-                onPressed: taskBusy ? null : onDelete,
-                icon: const Icon(Icons.delete_outline),
+              trailing: IosGlassButton(
+                action: IosAction('删除录制', 'trash', taskBusy ? null : onDelete),
+                fallback: IconButton(
+                  tooltip: '删除录制',
+                  onPressed: taskBusy ? null : onDelete,
+                  icon: const Icon(Icons.delete_outline),
+                ),
               ),
             ),
             if (session.status == RecordingStatus.exporting)
@@ -83,54 +87,80 @@ class RecordingSessionTile extends StatelessWidget {
                 canCompose)
               Padding(
                 padding: const EdgeInsets.only(left: 12, right: 12, bottom: 8),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 4,
-                  children: [
+                child: IosActionBar(
+                  actions: [
                     if (canCompose)
-                      TextButton.icon(
-                        onPressed: onCompose,
-                        icon: const Icon(Icons.auto_awesome),
-                        label: const Text('合成弹幕'),
-                      ),
+                      IosAction('合成弹幕', 'sparkles', onCompose, showLabel: true),
                     if (!taskBusy && session.mode != RecordingMode.videoOnly)
-                      TextButton.icon(
-                        onPressed: onShareMaterials,
-                        icon: const Icon(Icons.folder_zip_outlined),
-                        label: const Text('导出弹幕素材'),
-                      ),
+                      IosAction('导出弹幕素材', 'folder', onShareMaterials,
+                          showLabel: true),
                     if (canExport && !operationBusy)
-                      TextButton.icon(
-                        onPressed: onExport,
-                        icon: const Icon(Icons.refresh),
-                        label: Text(session.status == RecordingStatus.ready
-                            ? '导出'
-                            : '重试导出'),
-                      ),
+                      IosAction(
+                          session.status == RecordingStatus.ready
+                              ? '导出'
+                              : '重试导出',
+                          'arrow.clockwise',
+                          onExport,
+                          showLabel: true),
                     if (session.status == RecordingStatus.exporting)
-                      TextButton.icon(
-                        onPressed: operationBusy ? null : onCancelExport,
-                        icon: const Icon(Icons.close),
-                        label: const Text('取消导出'),
-                      ),
+                      IosAction('取消导出', 'xmark',
+                          operationBusy ? null : onCancelExport,
+                          showLabel: true),
                     if (canPlay) ...[
-                      IconButton(
-                        tooltip: '播放',
-                        onPressed: onPlay,
-                        icon: const Icon(Icons.play_arrow),
-                      ),
-                      IconButton(
-                        tooltip: '分享',
-                        onPressed: onShare,
-                        icon: const Icon(Icons.share_outlined),
-                      ),
-                      IconButton(
-                        tooltip: '另存为',
-                        onPressed: onSaveAs,
-                        icon: const Icon(Icons.save_alt),
-                      ),
+                      IosAction('播放', 'play', onPlay),
+                      IosAction('分享', 'square.and.arrow.up', onShare),
+                      IosAction('另存为', 'square.and.arrow.down', onSaveAs),
                     ],
                   ],
+                  fallback: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    children: [
+                      if (canCompose)
+                        TextButton.icon(
+                          onPressed: onCompose,
+                          icon: const Icon(Icons.auto_awesome),
+                          label: const Text('合成弹幕'),
+                        ),
+                      if (!taskBusy && session.mode != RecordingMode.videoOnly)
+                        TextButton.icon(
+                          onPressed: onShareMaterials,
+                          icon: const Icon(Icons.folder_zip_outlined),
+                          label: const Text('导出弹幕素材'),
+                        ),
+                      if (canExport && !operationBusy)
+                        TextButton.icon(
+                          onPressed: onExport,
+                          icon: const Icon(Icons.refresh),
+                          label: Text(session.status == RecordingStatus.ready
+                              ? '导出'
+                              : '重试导出'),
+                        ),
+                      if (session.status == RecordingStatus.exporting)
+                        TextButton.icon(
+                          onPressed: operationBusy ? null : onCancelExport,
+                          icon: const Icon(Icons.close),
+                          label: const Text('取消导出'),
+                        ),
+                      if (canPlay) ...[
+                        IconButton(
+                          tooltip: '播放',
+                          onPressed: onPlay,
+                          icon: const Icon(Icons.play_arrow),
+                        ),
+                        IconButton(
+                          tooltip: '分享',
+                          onPressed: onShare,
+                          icon: const Icon(Icons.share_outlined),
+                        ),
+                        IconButton(
+                          tooltip: '另存为',
+                          onPressed: onSaveAs,
+                          icon: const Icon(Icons.save_alt),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
           ],

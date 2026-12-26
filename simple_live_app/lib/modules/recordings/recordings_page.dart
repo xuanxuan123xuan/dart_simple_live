@@ -14,6 +14,7 @@ import 'package:simple_live_app/modules/recordings/recording_preferences.dart';
 import 'package:simple_live_app/modules/recordings/recording_session_tile.dart';
 import 'package:simple_live_app/services/recording/recording_service.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class RecordingsPage extends StatefulWidget {
   const RecordingsPage(
@@ -104,6 +105,22 @@ class _RecordingsPageState extends State<RecordingsPage> {
   }
 
   Future<void> _deleteSession(RecordingSession session) async {
+    final native = await IosPanel.show(
+      title: '删除录制',
+      message: '确定删除“${session.roomTitle}”的录制文件吗？此操作无法撤销。',
+      kind: 'alert',
+      actions: [
+        {'id': 'delete', 'label': '删除', 'destructive': true}
+      ],
+    );
+    if (native.handled) {
+      if (native.action == 'delete' && mounted) {
+        await _runSessionAction(
+            session, () => _service.deleteSession(session.id), '删除失败');
+      }
+      return;
+    }
+    if (!mounted) return;
     final confirmed = await Utils.showDialogSafe<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(

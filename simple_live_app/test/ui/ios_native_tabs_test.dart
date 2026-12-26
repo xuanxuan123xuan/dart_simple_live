@@ -288,10 +288,10 @@ void main() {
       return true;
     });
     const detail = ProfileCategoryInfo(count: 1, detail: '1 项');
-    final pending = ProfileImportDialog.show(ProfileInspection(
+    final pending = ProfileImportDialog.show(const ProfileInspection(
       kind: ProfilePackageKind.profile,
-      payload: const {},
-      categories: const {
+      payload: {},
+      categories: {
         ProfileCategory.settings: detail,
         ProfileCategory.accounts: detail,
       },
@@ -726,6 +726,31 @@ void main() {
     expect(sort.value, FollowSort.name);
   });
 
+  testWidgets('inline history search retains the latest edit on fallback',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final edits = <String>[];
+    await push(
+        tester,
+        Scaffold(
+          body: IosSearchInput(
+            placeholder: '搜索主播',
+            initialText: '历史',
+            onChanged: edits.add,
+          ),
+        ));
+    expect(host.state['control']['kind'], 'search');
+    expect(host.state['control']['text'], '历史');
+    await host.intent('edit', {'text': '中文主播'});
+    await host.intent('submit', {'text': '中文主播'});
+    expect(edits, ['中文主播']);
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '中文主播');
+  });
+
   testWidgets('GetX swipe cancellation, modal barriers and stale intents',
       (tester) async {
     await mount(tester);
@@ -734,11 +759,15 @@ void main() {
     final page = Scaffold(
       appBar: PageBar('详情', actions: [
         BarAction('操作', 'plus', () => taps++, icon: Icons.add),
-        const BarAction('禁用', 'trash', null, icon: Icons.delete),
+        const BarAction('保存', 'square.and.arrow.down', null,
+            icon: Icons.save, busy: true, showLabel: true),
       ]),
       body: const SizedBox.expand(key: ValueKey('body')),
     );
     await push(tester, page);
+    expect(host.state['actions'][1]['busy'], isTrue);
+    expect(host.state['actions'][1]['showLabel'], isTrue);
+    expect(host.state['actions'][1]['enabled'], isFalse);
     expect(find.byType(AppBar), findsNothing);
     expect(tester.getTopLeft(find.byKey(const ValueKey('body'))).dy, 48);
     await host.intent('0', {'session': 'old'});
