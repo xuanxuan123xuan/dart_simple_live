@@ -21,6 +21,7 @@ import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/player_view_gate.dart';
 
@@ -719,24 +720,29 @@ class MultiRoomPage extends GetView<MultiRoomController> {
               ListTile(
                 contentPadding: const EdgeInsets.only(left: 12),
                 title: const Text("加入直播间"),
-                trailing: IconButton(
-                  onPressed: () => Navigator.of(sheetContext).pop(),
-                  icon: const Icon(Remix.close_line),
-                ),
+                trailing: _sheetCloseButton(sheetContext),
               ),
               Expanded(
                 child: Column(
                   children: [
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Obx(() => Row(
-                            children: [
-                              _TabChip("关注(直播中)", tabIndex.value == 0,
-                                  () => tabIndex.value = 0),
-                              const SizedBox(width: 8),
-                              _TabChip("历史", tabIndex.value == 1,
-                                  () => tabIndex.value = 1),
+                      child: Obx(() => IosSegments(
+                            items: const [
+                              IosSegment('follow', '关注(直播中)', symbol: 'heart'),
+                              IosSegment('history', '历史', symbol: 'clock'),
                             ],
+                            selectedIndex: tabIndex.value,
+                            onSelected: (index) => tabIndex.value = index,
+                            fallback: Row(
+                              children: [
+                                _TabChip("关注(直播中)", tabIndex.value == 0,
+                                    () => tabIndex.value = 0),
+                                const SizedBox(width: 8),
+                                _TabChip("历史", tabIndex.value == 1,
+                                    () => tabIndex.value = 1),
+                              ],
+                            ),
                           )),
                     ),
                     Expanded(
@@ -874,8 +880,17 @@ class _ChatPanelState extends State<_ChatPanel> {
       fallbackColor: Colors.black.withAlpha(120),
       child: Column(
         children: [
-            // 顶部直播间选择按钮行
-            Container(
+          IosSegments(
+            dark: true,
+            eager: true,
+            padding: const EdgeInsets.all(6),
+            items: [
+              for (final room in rooms)
+                IosSegment(room.key, room.userName, asset: room.site.logo),
+            ],
+            selectedIndex: chatRoomIndex,
+            onSelected: onSelect,
+            fallback: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
@@ -934,6 +949,7 @@ class _ChatPanelState extends State<_ChatPanel> {
                 }),
               ),
             ),
+          ),
           Obx(() {
             final count = chatController.viewerCount.value;
             if (count == null || !chatController.liveStatus.value) {
@@ -944,38 +960,37 @@ class _ChatPanelState extends State<_ChatPanel> {
               style: const TextStyle(color: Colors.white70, fontSize: 12),
             );
           }),
-            // 竖向弹幕列表
-            Expanded(
-              child: Obx(() {
-                final msgs = chatController.chatMessages;
-                if (msgs.isEmpty) {
-                  return const Center(
-                    child: Text("暂无弹幕",
-                        style: TextStyle(color: Colors.white24, fontSize: 12)),
+          // 竖向弹幕列表
+          Expanded(
+            child: Obx(() {
+              final msgs = chatController.chatMessages;
+              if (msgs.isEmpty) {
+                return const Center(
+                  child: Text("暂无弹幕",
+                      style: TextStyle(color: Colors.white24, fontSize: 12)),
+                );
+              }
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (_scrollController.hasClients && _followBottom) {
+                  _scrollController.jumpTo(
+                    _scrollController.position.maxScrollExtent,
                   );
                 }
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (_scrollController.hasClients && _followBottom) {
-                    _scrollController.jumpTo(
-                      _scrollController.position.maxScrollExtent,
-                    );
-                  }
-                });
-                return ListView.builder(
-                  controller: _scrollController,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  itemCount: msgs.length,
-                  itemBuilder: (_, i) {
-                    final msg = msgs[i];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 1),
-                      child: ChatMessageItem(message: msg),
-                    );
-                  },
-                );
-              }),
-            ),
+              });
+              return ListView.builder(
+                controller: _scrollController,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                itemCount: msgs.length,
+                itemBuilder: (_, i) {
+                  final msg = msgs[i];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 1),
+                    child: ChatMessageItem(message: msg),
+                  );
+                },
+              );
+            }),
+          ),
         ],
       ),
     );
@@ -1068,11 +1083,132 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
     super.dispose();
   }
 
+  void _toggleVolume() {
+    final controller = widget.controller;
+    if (controller.muted.value) {
+      (widget.onToggleAudio ?? controller.toggleMute).call();
+    } else {
+      _setVolumeSliderVisible(!_showVolumeSlider);
+    }
+  }
+
+  Widget _buildTileBar(BuildContext context) {
+    final controller = widget.controller;
+    final visible = controller.showTileControls.value;
+    final item = widget.item;
+    final name = '${item.site.name} · ${item.userName}';
+    final quality = controller.qualityInfo.value;
+    final line = controller.lineInfo.value;
+    final danmaku = controller.showDanmaku.value;
+    final paused = controller.paused.value;
+    final muted = controller.muted.value;
+    final togglePaused = widget.onTogglePaused ?? controller.togglePaused;
+    final refresh = widget.refreshDisabled ? null : controller.refreshRoom;
+    void chooseQuality() => _showTileQualitySheet(context, controller);
+    void chooseLine() => _showTileLineSheet(context, controller);
+
+    // Keep the room name and stream options accessible when the timed
+    // controls disappear. A single native row owns all bottom actions.
+    final fallback = Stack(
+      alignment: Alignment.bottomLeft,
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(2),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Flexible(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+              if (quality.isNotEmpty)
+                Flexible(child: _InfoChip(text: quality, onTap: chooseQuality)),
+              if (line.isNotEmpty)
+                Flexible(child: _InfoChip(text: line, onTap: chooseLine)),
+            ],
+          ),
+        ),
+        AnimatedOpacity(
+          duration: const Duration(milliseconds: 150),
+          opacity: visible ? 1 : 0,
+          child: IgnorePointer(
+            ignoring: !visible,
+            child: Align(
+              alignment: Alignment.bottomRight,
+              child: MultiRoomTileActionBar(
+                children: [
+                  _OverlayButton(
+                    tooltip: danmaku ? '关闭弹幕' : '开启弹幕',
+                    icon: danmaku ? Remix.message_3_line : Remix.message_3_fill,
+                    onPressed: controller.toggleDanmaku,
+                  ),
+                  _OverlayButton(
+                    tooltip: paused ? '继续播放' : '暂停播放',
+                    icon: paused ? Icons.play_arrow : Icons.pause,
+                    onPressed: togglePaused,
+                  ),
+                  _OverlayButton(
+                    tooltip: '刷新',
+                    icon: Remix.refresh_line,
+                    onPressed: refresh,
+                  ),
+                  _OverlayButton(
+                    tooltip: muted ? '取消静音' : '调节音量',
+                    icon: muted ? Remix.volume_mute_line : Remix.volume_up_line,
+                    onPressed: _toggleVolume,
+                  ),
+                  _OverlayButton(
+                    tooltip: '移除',
+                    icon: Remix.close_line,
+                    onPressed: widget.onRemove,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    if (!visible && quality.isEmpty && line.isEmpty) return fallback;
+    return IosActionBar(
+      dark: true,
+      eager: true,
+      height: 44,
+      splitAt: 0,
+      status: name,
+      actions: [
+        if (visible) ...[
+          IosAction(
+              danmaku ? '关闭弹幕' : '开启弹幕',
+              danmaku ? 'text.bubble.fill' : 'text.bubble',
+              controller.toggleDanmaku,
+              selected: danmaku),
+          IosAction(paused ? '继续播放' : '暂停播放',
+              paused ? 'play.fill' : 'pause.fill', togglePaused),
+          IosAction('刷新', 'arrow.clockwise', refresh),
+          IosAction(
+              muted ? '取消静音' : '调节音量',
+              muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill',
+              _toggleVolume),
+        ],
+        if (quality.isNotEmpty)
+          IosAction(quality, 'tv', chooseQuality, showLabel: true),
+        if (line.isNotEmpty)
+          IosAction(line, 'network', chooseLine, showLabel: true),
+        if (visible) IosAction('移除', 'xmark', widget.onRemove),
+      ],
+      fallback: fallback,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
     final controller = widget.controller;
-    final onRemove = widget.onRemove;
     return ClipRRect(
       borderRadius: AppStyle.radius8,
       child: DecoratedBox(
@@ -1139,15 +1275,23 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                 if (status.isEmpty && failure.isNotEmpty) {
                   return Tooltip(
                     message: failure,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        backgroundColor: Colors.black87,
-                        foregroundColor: Colors.white,
-                        visualDensity: VisualDensity.compact,
+                    child: IosGlassButton(
+                      dark: true,
+                      eager: true,
+                      width: 116,
+                      action: IosAction('重连弹幕', 'arrow.clockwise',
+                          controller.reconnectDanmaku,
+                          showLabel: true),
+                      fallback: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          backgroundColor: Colors.black87,
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: controller.reconnectDanmaku,
+                        icon: const Icon(Icons.refresh, size: 16),
+                        label: const Text('重连弹幕'),
                       ),
-                      onPressed: controller.reconnectDanmaku,
-                      icon: const Icon(Icons.refresh, size: 16),
-                      label: const Text('重连弹幕'),
                     ),
                   );
                 }
@@ -1175,118 +1319,30 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
               Positioned(
                 right: 4,
                 top: 4,
-                child: _OverlayButton(
-                  tooltip: widget.isMain ? "当前主画面" : "设为主画面",
-                  icon:
-                      widget.isMain ? Icons.push_pin : Icons.push_pin_outlined,
-                  onPressed: widget.isMain ? null : widget.onSetMain!,
-                  color: widget.isMain ? Colors.amber : Colors.white,
+                child: IosGlassButton(
+                  dark: true,
+                  eager: true,
+                  action: IosAction(
+                    widget.isMain ? "当前主画面" : "设为主画面",
+                    widget.isMain ? 'pin.fill' : 'pin',
+                    widget.isMain ? null : widget.onSetMain,
+                    selected: widget.isMain,
+                  ),
+                  fallback: _OverlayButton(
+                    tooltip: widget.isMain ? "当前主画面" : "设为主画面",
+                    icon: widget.isMain
+                        ? Icons.push_pin
+                        : Icons.push_pin_outlined,
+                    onPressed: widget.isMain ? null : widget.onSetMain,
+                    color: widget.isMain ? Colors.amber : Colors.white,
+                  ),
                 ),
               ),
-            Positioned(
-              left: 6,
-              bottom: 6,
-              child: Obx(
-                () => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      "${item.site.name} · ${item.userName}",
-                      style:
-                          const TextStyle(color: Colors.white70, fontSize: 12),
-                    ),
-                    if (controller.qualityInfo.value.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _InfoChip(
-                        text: controller.qualityInfo.value,
-                        onTap: () => _showTileQualitySheet(context, controller),
-                      ),
-                    ],
-                    if (controller.lineInfo.value.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      _InfoChip(
-                        text: controller.lineInfo.value,
-                        onTap: () => _showTileLineSheet(context, controller),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
             Positioned(
               left: 4,
               right: 4,
               bottom: 4,
-              // 按钮随 showTileControls 显隐：点格子呼出，5 秒自动隐藏。
-              child: Obx(() {
-                final visible = controller.showTileControls.value;
-                return AnimatedOpacity(
-                  duration: const Duration(milliseconds: 150),
-                  opacity: visible ? 1 : 0,
-                  child: IgnorePointer(
-                    ignoring: !visible,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: MultiRoomTileActionBar(
-                        children: [
-                          Obx(
-                            () => _OverlayButton(
-                              tooltip: controller.showDanmaku.value
-                                  ? "关闭弹幕"
-                                  : "开启弹幕",
-                              icon: controller.showDanmaku.value
-                                  ? Remix.message_3_line
-                                  : Remix.message_3_fill,
-                              onPressed: controller.toggleDanmaku,
-                            ),
-                          ),
-                          _OverlayButton(
-                            tooltip:
-                                controller.paused.value ? "继续播放" : "暂停播放",
-                            icon: controller.paused.value
-                                ? Icons.play_arrow
-                                : Icons.pause,
-                            onPressed: widget.onTogglePaused ??
-                                controller.togglePaused,
-                          ),
-                          _OverlayButton(
-                            tooltip: "刷新",
-                            icon: Remix.refresh_line,
-                            onPressed: widget.refreshDisabled
-                                ? null
-                                : controller.refreshRoom,
-                          ),
-                          Obx(
-                            () => _OverlayButton(
-                              tooltip:
-                                  controller.muted.value ? "取消静音" : "调节音量",
-                              icon: controller.muted.value
-                                  ? Remix.volume_mute_line
-                                  : Remix.volume_up_line,
-                              onPressed: () {
-                                if (controller.muted.value) {
-                                  (widget.onToggleAudio ??
-                                          controller.toggleMute)
-                                      .call();
-                                } else {
-                                  _setVolumeSliderVisible(
-                                    !_showVolumeSlider,
-                                  );
-                                }
-                              },
-                            ),
-                          ),
-                          _OverlayButton(
-                            tooltip: "移除",
-                            icon: Remix.close_line,
-                            onPressed: onRemove,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              }),
+              child: Obx(() => _buildTileBar(context)),
             ),
             // 音量滑条
             Positioned(
@@ -1409,6 +1465,8 @@ class _InfoChip extends StatelessWidget {
         ),
         child: Text(
           text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white, fontSize: 11),
         ),
       ),
@@ -1434,11 +1492,7 @@ void _showTileQualitySheet(
               "选择清晰度",
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            trailing: IconButton(
-              tooltip: "关闭",
-              onPressed: () => Navigator.of(sheetContext).pop(),
-              icon: const Icon(Remix.close_line),
-            ),
+            trailing: _sheetCloseButton(sheetContext),
           ),
           Obx(() {
             final currentDisplayQuality = controller.qualityInfo.value;
@@ -1499,11 +1553,7 @@ void _showTileLineSheet(
               "选择线路",
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
-            trailing: IconButton(
-              tooltip: "关闭",
-              onPressed: () => Navigator.of(sheetContext).pop(),
-              icon: const Icon(Remix.close_line),
-            ),
+            trailing: _sheetCloseButton(sheetContext),
           ),
           for (var i = 0; i < urls.length; i++)
             ListTile(
@@ -1518,6 +1568,18 @@ void _showTileLineSheet(
             ),
         ],
       ),
+    ),
+  );
+}
+
+Widget _sheetCloseButton(BuildContext context) {
+  void close() => Navigator.of(context).pop();
+  return IosGlassButton(
+    action: IosAction('关闭', 'xmark', close),
+    fallback: IconButton(
+      tooltip: '关闭',
+      onPressed: close,
+      icon: const Icon(Remix.close_line),
     ),
   );
 }

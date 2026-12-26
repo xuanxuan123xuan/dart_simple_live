@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 
 /// Audio-only presentation for a live room. Playback state and actions are
 /// supplied by the room so this widget stays independent of its controller.
@@ -114,13 +115,20 @@ class LiveListeningPanel extends StatelessWidget {
                     right: 0,
                     child: SafeArea(
                       bottom: false,
-                      child: IconButton(
-                        key: const ValueKey('listening-exit-fullscreen'),
-                        tooltip: '退出全屏',
-                        onPressed: onExitFullscreen,
-                        icon: const Icon(
-                          Icons.fullscreen_exit,
-                          color: Colors.white,
+                      child: IosGlassButton(
+                        dark: true,
+                        action: IosAction(
+                            '退出全屏',
+                            'arrow.down.right.and.arrow.up.left',
+                            onExitFullscreen),
+                        fallback: IconButton(
+                          key: const ValueKey('listening-exit-fullscreen'),
+                          tooltip: '退出全屏',
+                          onPressed: onExitFullscreen,
+                          icon: const Icon(
+                            Icons.fullscreen_exit,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -346,39 +354,58 @@ class LiveListeningPanel extends StatelessWidget {
   }
 
   Widget _buildPlayPauseButton({required bool compact}) {
-    return IconButton(
-      key: const ValueKey('listening-play-pause'),
-      tooltip: isPlaying ? '暂停' : '播放',
-      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
-      constraints:
-          compact ? const BoxConstraints.tightFor(width: 42, height: 42) : null,
-      padding: compact ? EdgeInsets.zero : null,
-      onPressed: isChanging ? null : onTogglePlayback,
-      icon: Icon(
-        isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-        color: Colors.white,
-        size: compact ? 30 : 34,
+    final label = isPlaying ? '暂停' : '播放';
+    final onPressed = isChanging ? null : onTogglePlayback;
+    return IosGlassButton(
+      dark: true,
+      action:
+          IosAction(label, isPlaying ? 'pause.fill' : 'play.fill', onPressed),
+      fallback: IconButton(
+        key: const ValueKey('listening-play-pause'),
+        tooltip: label,
+        visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+        constraints: compact
+            ? const BoxConstraints.tightFor(width: 42, height: 42)
+            : null,
+        padding: compact ? EdgeInsets.zero : null,
+        onPressed: onPressed,
+        icon: Icon(
+          isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+          color: Colors.white,
+          size: compact ? 30 : 34,
+        ),
       ),
     );
   }
 
   Widget _buildVolumeSlider() {
-    return Slider(
-      key: const ValueKey('listening-volume-slider'),
-      min: 0,
-      max: 1,
-      value: volume.clamp(0.0, 1.0).toDouble(),
+    final value = volume.clamp(0.0, 1.0).toDouble();
+    return IosGlassSlider(
+      dark: true,
+      semanticLabel: '音量',
+      value: value,
       onChanged: onVolumeChanged,
+      fallback: Slider(
+        key: const ValueKey('listening-volume-slider'),
+        value: value,
+        onChanged: onVolumeChanged,
+      ),
     );
   }
 
   Widget _buildReturnToVideoButton() {
-    return TextButton.icon(
-      key: const ValueKey('listening-return-to-video'),
-      onPressed: isChanging || !canToggleMode ? null : onReturnToVideo,
-      icon: const Icon(Icons.videocam_outlined, size: 18),
-      label: const Text('返回视频'),
-      style: TextButton.styleFrom(foregroundColor: Colors.white),
+    final onPressed = isChanging || !canToggleMode ? null : onReturnToVideo;
+    return IosGlassButton(
+      dark: true,
+      width: 116,
+      action: IosAction('返回视频', 'video', onPressed, showLabel: true),
+      fallback: TextButton.icon(
+        key: const ValueKey('listening-return-to-video'),
+        onPressed: onPressed,
+        icon: const Icon(Icons.videocam_outlined, size: 18),
+        label: const Text('返回视频'),
+        style: TextButton.styleFrom(foregroundColor: Colors.white),
+      ),
     );
   }
 }

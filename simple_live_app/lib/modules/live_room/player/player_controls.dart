@@ -21,7 +21,9 @@ import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/services/recording/recording_viewport.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
@@ -145,7 +147,7 @@ Widget buildFullControls(
           controller,
           padding: padding,
         ),
-        _buildFullBottomBar(
+        buildFullBottomBar(
           controller,
           padding: padding,
           volumeButtonKey: volumeButtonKey,
@@ -190,29 +192,37 @@ Widget buildDesktopPlayerWindow({
 }
 
 Widget buildLockButton(LiveRoomController controller) {
-  return Obx(
-    () => Center(
-      child: GlassSurface(
-        role: GlassSurfaceRole.platformViewControl,
-        radius: 12,
-        disablePlatformViewBackdrop: true,
-        onTap: controller.setLockState,
-        child: SizedBox(
-          width: 40,
-          height: 40,
-          child: Center(
+  return Obx(() {
+    final locked = controller.lockControlsState.value;
+    final visible = locked
+        ? controller.showLockEdgeState.value
+        : controller.showControlsState.value;
+    return Center(
+      child: IosGlassButton(
+        dark: true,
+        eager: true,
+        action: IosAction(
+          locked ? '解锁控件' : '锁定控件',
+          locked ? 'lock.fill' : 'lock.open',
+          visible ? controller.setLockState : null,
+        ),
+        fallback: GlassSurface(
+          role: GlassSurfaceRole.platformViewControl,
+          radius: 12,
+          disablePlatformViewBackdrop: true,
+          onTap: controller.setLockState,
+          child: SizedBox.square(
+            dimension: 40,
             child: Icon(
-              controller.lockControlsState.value
-                  ? Icons.lock_outline_rounded
-                  : Icons.lock_open_outlined,
+              locked ? Icons.lock_outline_rounded : Icons.lock_open_outlined,
               color: Colors.white,
               size: 20,
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  });
 }
 
 Widget buildControls(
@@ -590,7 +600,92 @@ Widget buildFullTopBar(
   });
 }
 
-Widget _buildFullBottomBar(
+// During the UIKit handshake a narrow full-screen player still lays
+// out Flutter controls. Keep every action reachable, including at large scales.
+Widget _playerFallbackRow({
+  required List<Widget> leading,
+  required List<Widget> trailing,
+}) {
+  return LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: constraints.maxWidth),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(mainAxisSize: MainAxisSize.min, children: leading),
+            Row(mainAxisSize: MainAxisSize.min, children: trailing),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// One platform view per row. Use the button's global frame to anchor
+// the Flutter volume popover, including in compact layouts.
+Widget _playerActionBar(
+  LiveRoomController controller, {
+  required bool fullscreen,
+  required bool showStreamOptions,
+  required bool visible,
+  required Widget fallback,
+}) {
+  final muted = controller.mutedState.value;
+  final danmaku = controller.showDanmakuState.value;
+  return IosActionBar(
+    dark: true,
+    eager: true,
+    visible: visible,
+    splitAt: 3,
+    status: controller.liveDuration.value,
+    actions: [
+      IosAction('刷新直播间', 'arrow.clockwise', controller.refreshRoom),
+      IosAction(
+        danmaku ? '关闭弹幕' : '开启弹幕',
+        danmaku ? 'text.bubble.fill' : 'text.bubble',
+        () => controller.setDanmakuVisible(!controller.showDanmakuState.value),
+        selected: danmaku,
+      ),
+      IosAction(
+          '弹幕设置', 'slider.horizontal.3', () => showDanmakuSettings(controller)),
+      if (muted)
+        IosAction('取消静音', 'speaker.slash.fill', controller.toggleMute)
+      else
+        IosAction('调节音量', 'speaker.wave.2.fill', null,
+            onAnchor: (rect) => controller.showVolumeSlider(null,
+                keepAlive: true, anchor: rect)),
+      if (showStreamOptions) ...[
+        IosAction(
+          controller.currentQualityInfo.value.isEmpty
+              ? '画质'
+              : controller.currentQualityInfo.value,
+          'tv',
+          () => showQualitesInfo(controller),
+          showLabel: true,
+        ),
+        IosAction(
+          controller.currentLineInfo.value.isEmpty
+              ? '线路'
+              : controller.currentLineInfo.value,
+          'network',
+          () => showLinesInfo(controller),
+          showLabel: true,
+        ),
+      ],
+      if (fullscreen)
+        IosAction('退出全屏', 'arrow.down.right.and.arrow.up.left',
+            controller.exitPlayerWindowMode)
+      else
+        IosAction('全屏', 'arrow.up.left.and.arrow.down.right',
+            controller.enterFullScreen),
+    ],
+    fallback: fallback,
+  );
+}
+
+Widget buildFullBottomBar(
   LiveRoomController controller, {
   required EdgeInsets padding,
   required GlobalKey volumeButtonKey,
@@ -614,93 +709,100 @@ Widget _buildFullBottomBar(
               right: padding.right + 32,
               bottom: padding.bottom,
             ),
-            child: Row(
-              children: [
-                _buildFullscreenGlassIconButton(
-                  tooltip: "刷新直播间",
-                  onPressed: controller.refreshRoom,
-                  icon: Remix.refresh_line,
-                ),
-                const SizedBox(width: 4),
-                _buildFullscreenGlassIconButton(
-                  tooltip: showDanmaku ? "关闭弹幕" : "开启弹幕",
-                  onPressed: () {
-                    controller.setDanmakuVisible(
-                      !controller.showDanmakuState.value,
-                    );
-                  },
-                  icon: ImageIcon(
-                    AssetImage(
-                      showDanmaku
-                          ? 'assets/icons/icon_danmaku_close.png'
-                          : 'assets/icons/icon_danmaku_open.png',
+            child: _playerActionBar(
+              controller,
+              fullscreen: true,
+              showStreamOptions: true,
+              visible: visible,
+              fallback: _playerFallbackRow(
+                leading: [
+                  _buildFullscreenGlassIconButton(
+                    tooltip: "刷新直播间",
+                    onPressed: controller.refreshRoom,
+                    icon: Remix.refresh_line,
+                  ),
+                  const SizedBox(width: 4),
+                  _buildFullscreenGlassIconButton(
+                    tooltip: showDanmaku ? "关闭弹幕" : "开启弹幕",
+                    onPressed: () {
+                      controller.setDanmakuVisible(
+                        !controller.showDanmakuState.value,
+                      );
+                    },
+                    icon: ImageIcon(
+                      AssetImage(
+                        showDanmaku
+                            ? 'assets/icons/icon_danmaku_close.png'
+                            : 'assets/icons/icon_danmaku_open.png',
+                      ),
+                      size: 24,
+                      color: Colors.white,
                     ),
-                    size: 24,
-                    color: Colors.white,
                   ),
-                ),
-                const SizedBox(width: 4),
-                _buildFullscreenGlassIconButton(
-                  tooltip: "弹幕设置",
-                  onPressed: () => showDanmakuSettings(controller),
-                  icon: const ImageIcon(
-                    AssetImage('assets/icons/icon_danmaku_setting.png'),
-                    size: 24,
-                    color: Colors.white,
+                  const SizedBox(width: 4),
+                  _buildFullscreenGlassIconButton(
+                    tooltip: "弹幕设置",
+                    onPressed: () => showDanmakuSettings(controller),
+                    icon: const ImageIcon(
+                      AssetImage('assets/icons/icon_danmaku_setting.png'),
+                      size: 24,
+                      color: Colors.white,
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text(
-                    controller.liveDuration.value,
-                    style: const TextStyle(fontSize: 14, color: Colors.white),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      controller.liveDuration.value,
+                      style: const TextStyle(fontSize: 14, color: Colors.white),
+                    ),
                   ),
-                ),
-                const Expanded(child: SizedBox()),
-                _buildFullscreenGlassIconButton(
-                  key: volumeButtonKey,
-                  tooltip: controller.mutedState.value ? "取消静音" : "调节音量",
-                  onPressed: () {
-                    if (controller.mutedState.value) {
-                      unawaited(controller.toggleMute());
-                      return;
-                    }
-                    final context = volumeButtonKey.currentContext;
-                    if (context == null) {
-                      return;
-                    }
-                    controller.showVolumeSlider(context, keepAlive: true);
-                  },
-                  icon: Icon(
-                    controller.mutedState.value
-                        ? Icons.volume_off
-                        : Icons.volume_up,
-                    color: Colors.white,
+                ],
+                trailing: [
+                  _buildFullscreenGlassIconButton(
+                    key: volumeButtonKey,
+                    tooltip: controller.mutedState.value ? "取消静音" : "调节音量",
+                    onPressed: () {
+                      if (controller.mutedState.value) {
+                        unawaited(controller.toggleMute());
+                        return;
+                      }
+                      final context = volumeButtonKey.currentContext;
+                      if (context == null) {
+                        return;
+                      }
+                      controller.showVolumeSlider(context, keepAlive: true);
+                    },
+                    icon: Icon(
+                      controller.mutedState.value
+                          ? Icons.volume_off
+                          : Icons.volume_up,
+                      color: Colors.white,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                _buildFullscreenGlassTextButton(
-                  text: controller.currentQualityInfo.value,
-                  onPressed: () => showQualitesInfo(controller),
-                ),
-                const SizedBox(width: 4),
-                _buildFullscreenGlassTextButton(
-                  text: controller.currentLineInfo.value,
-                  onPressed: () => showLinesInfo(controller),
-                ),
-                const SizedBox(width: 4),
-                _buildFullscreenGlassIconButton(
-                  tooltip: "退出全屏",
-                  onPressed: () {
-                    if (controller.smallWindowState.value) {
-                      controller.exitSmallWindow();
-                    } else {
-                      controller.exitFull();
-                    }
-                  },
-                  icon: Remix.fullscreen_exit_fill,
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  _buildFullscreenGlassTextButton(
+                    text: controller.currentQualityInfo.value,
+                    onPressed: () => showQualitesInfo(controller),
+                  ),
+                  const SizedBox(width: 4),
+                  _buildFullscreenGlassTextButton(
+                    text: controller.currentLineInfo.value,
+                    onPressed: () => showLinesInfo(controller),
+                  ),
+                  const SizedBox(width: 4),
+                  _buildFullscreenGlassIconButton(
+                    tooltip: "退出全屏",
+                    onPressed: () {
+                      if (controller.smallWindowState.value) {
+                        controller.exitSmallWindow();
+                      } else {
+                        controller.exitFull();
+                      }
+                    },
+                    icon: Remix.fullscreen_exit_fill,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -772,10 +874,13 @@ Widget _buildNormalBottomBar(
     final showDanmaku = controller.showDanmakuState.value;
     return _controlBar(
       visible: controller.showControlsState.value,
-      child: ColoredBox(
-        color: Colors.transparent,
-        child: Row(
-          children: [
+      child: _playerActionBar(
+        controller,
+        fullscreen: false,
+        showStreamOptions: !isPortrait,
+        visible: controller.showControlsState.value,
+        fallback: _playerFallbackRow(
+          leading: [
             IconButton(
               onPressed: controller.refreshRoom,
               icon: const Icon(
@@ -814,7 +919,8 @@ Widget _buildNormalBottomBar(
                 style: const TextStyle(fontSize: 14, color: Colors.white),
               ),
             ),
-            const Expanded(child: SizedBox()),
+          ],
+          trailing: [
             _buildCompactVolumeButton(
               controller,
               volumeButtonKey: volumeButtonKey,
@@ -1274,26 +1380,24 @@ void showPlayerSettings(LiveRoomController controller) {
             ),
           ),
           AppStyle.divider,
-          SwitchListTile(
+          SettingsSwitch(
             value: AppSettingsController.instance.autoSelectFastestLine.value,
             onChanged: (e) {
               AppSettingsController.instance.setAutoSelectFastestLine(e);
             },
-            title: const Text("自动选择最快线路"),
-            subtitle: const Text("多线路时测延迟选最快的播放"),
-            contentPadding: AppStyle.edgeInsetsH16,
-            secondary: const Icon(Icons.speed),
+            title: "自动选择最快线路",
+            subtitle: "多线路时测延迟选最快的播放",
+            leading: const Icon(Icons.speed),
           ),
-          SwitchListTile(
+          SettingsSwitch(
             value:
                 AppSettingsController.instance.fullScreenForceLandscape.value,
             onChanged: (e) {
               AppSettingsController.instance.setFullScreenForceLandscape(e);
             },
-            title: const Text("全屏自动横屏"),
-            subtitle: const Text("默认跟随视频方向；开启后竖屏直播也会强制横屏"),
-            contentPadding: AppStyle.edgeInsetsH16,
-            secondary: const Icon(Icons.screen_rotation),
+            title: "全屏自动横屏",
+            subtitle: "默认跟随视频方向；开启后竖屏直播也会强制横屏",
+            leading: const Icon(Icons.screen_rotation),
           ),
         ],
       ),
