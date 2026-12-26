@@ -25,6 +25,7 @@ import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
@@ -365,35 +366,34 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                   spacing: _actionSpacing,
                   runSpacing: _actionSpacing,
                   children: [
-                    TextButton.icon(
+                    _errorAction(
+                      label: '复制信息',
+                      symbol: 'doc.on.doc',
+                      icon: Remix.file_copy_line,
                       onPressed: controller.copyErrorDetail,
-                      icon: const Icon(Remix.file_copy_line),
-                      label: const Text("复制信息"),
                     ),
-                    TextButton.icon(
+                    _errorAction(
+                      label: controller.kuaishouRefreshBlocked
+                          ? "冷却中 ${formatKuaishouRecoveryCountdown(controller.kuaishouRecoveryRemainingSeconds.value)}"
+                          : "刷新",
+                      symbol: 'arrow.clockwise',
+                      icon: Remix.refresh_line,
                       onPressed: controller.kuaishouRefreshBlocked
                           ? null
                           : controller.refreshRoom,
-                      icon: const Icon(Remix.refresh_line),
-                      label: Text(
-                        controller.kuaishouRefreshBlocked
-                            ? "冷却中 ${formatKuaishouRecoveryCountdown(controller.kuaishouRecoveryRemainingSeconds.value)}"
-                            : "刷新",
-                      ),
                     ),
                     if (controller.showKuaishouDeviceRecovery)
-                      TextButton.icon(
+                      _errorAction(
+                        label: controller.kuaishouDeviceRecoveryArmed.value
+                            ? '等待自动重试'
+                            : '重建设备会话',
+                        symbol: 'arrow.triangle.2.circlepath',
+                        icon: Remix.restart_line,
                         onPressed: controller
                                     .kuaishouDeviceRecoveryAvailable.value &&
                                 !controller.kuaishouDeviceRecoveryArmed.value
                             ? controller.rebuildKuaishouDeviceSession
                             : null,
-                        icon: const Icon(Remix.restart_line),
-                        label: Text(
-                          controller.kuaishouDeviceRecoveryArmed.value
-                              ? "等待自动重试"
-                              : "重建设备会话",
-                        ),
                       ),
                   ],
                 ),
@@ -430,6 +430,22 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       );
     });
   }
+
+  Widget _errorAction({
+    required String label,
+    required String symbol,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) =>
+      IosGlassButton(
+        width: label.length <= 4 ? 120 : 168,
+        action: IosAction(label, symbol, onPressed, showLabel: true),
+        fallback: TextButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon),
+          label: Text(label),
+        ),
+      );
 
   /// Android PiP captures the whole Activity. Keep the Activity content
   /// limited to the video surface while the system window is active.
@@ -702,65 +718,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
             ),
           ),
           if (!collapsed)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-              child: _buildStaticGlassPanel(
-                context,
-                radius: 20,
-                role: GlassSurfaceRole.content,
-                padding: AppStyle.edgeInsetsV4.copyWith(
-                  bottom: _bottomActionInset(context) + 4,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    spacing: _actionSpacing,
-                    children: [
-                      _buildGlassActionButton(
-                        context,
-                        label: "刷新",
-                        icon: Remix.refresh_line,
-                        onPressed: controller.refreshRoom,
-                      ),
-                      Obx(
-                        () => controller.followed.value
-                            ? _buildGlassActionButton(
-                                context,
-                                label: "取消关注",
-                                icon: Remix.heart_fill,
-                                onPressed: controller.removeFollowUser,
-                              )
-                            : _buildGlassActionButton(
-                                context,
-                                label: "关注",
-                                icon: Remix.heart_line,
-                                onPressed: controller.followUser,
-                              ),
-                      ),
-                      const Spacer(),
-                      Builder(
-                        builder: (buttonContext) => _buildGlassActionButton(
-                          context,
-                          label: "分享",
-                          icon: Remix.share_line,
-                          onPressed: () => controller.share(
-                            sharePositionOrigin:
-                                _sharePositionOrigin(buttonContext),
-                          ),
-                        ),
-                      ),
-                      if (AppSettingsController
-                          .instance.playerShowPlayUrl.value)
-                        _buildGlassActionButton(
-                          context,
-                          label: "复制播放直链",
-                          icon: Remix.file_copy_line,
-                          onPressed: controller.copyPlayUrl,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+            _roomActions(
+              context,
+              landscape: true,
+              showPlayUrl:
+                  AppSettingsController.instance.playerShowPlayUrl.value,
             ),
         ],
       );
@@ -1129,80 +1091,153 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     return _buildStaticGlassPanel(context, radius: 0, child: content);
   }
 
-  Widget buildBottomActions(BuildContext context) {
+  Widget buildBottomActions(BuildContext context) => _roomActions(context);
+
+  Widget _roomActions(
+    BuildContext context, {
+    bool landscape = false,
+    bool showPlayUrl = false,
+  }) {
     return Obx(() {
-      final glassOff =
-          AppSettingsController.instance.glassMode.value == AppGlassMode.off;
-      final content = Container(
-        // In the non-glass mode each action is its own surface. Keep the
-        // navigation background flat so the surfaces do not merge into one
-        // bordered strip or leave a distracting divider above it.
-        color: glassOff ? Theme.of(context).colorScheme.surface : null,
-        decoration: glassOff
-            ? null
-            : BoxDecoration(
-                border: Border(
-                  top: BorderSide(
-                    color: Colors.grey.withAlpha(25),
-                  ),
-                ),
-              ),
-        padding: AppStyle.edgeInsetsA8.copyWith(
-          bottom: _bottomActionInset(context) + 8,
-        ),
-        child: Row(
-          spacing: _actionSpacing,
-          children: [
-            Expanded(
-              child: Obx(
-                () => controller.followed.value
-                    ? _buildGlassActionButton(
-                        context,
-                        label: "取消关注",
-                        icon: Remix.heart_fill,
-                        onPressed: controller.removeFollowUser,
-                      )
-                    : _buildGlassActionButton(
-                        context,
-                        label: "关注",
-                        icon: Remix.heart_line,
-                        onPressed: controller.followUser,
-                      ),
-              ),
-            ),
-            Expanded(
-              child: _buildGlassActionButton(
-                context,
-                label: "刷新",
-                icon: Remix.refresh_line,
-                onPressed: controller.refreshRoom,
-              ),
-            ),
-            Expanded(
-              child: Builder(
-                builder: (buttonContext) => _buildGlassActionButton(
-                  context,
-                  label: "分享",
-                  icon: Remix.share_line,
-                  onPressed: () => controller.share(
-                    sharePositionOrigin: _sharePositionOrigin(buttonContext),
-                  ),
-                ),
-              ),
-            ),
-          ],
+      final followed = controller.followed.value;
+      final followLabel = followed ? '取消关注' : '关注';
+      final onFollow =
+          followed ? controller.removeFollowUser : controller.followUser;
+      final follow = _buildGlassActionButton(
+        context,
+        label: followLabel,
+        icon: followed ? Remix.heart_fill : Remix.heart_line,
+        onPressed: onFollow,
+      );
+      final refresh = _buildGlassActionButton(
+        context,
+        label: '刷新',
+        icon: Remix.refresh_line,
+        onPressed: controller.refreshRoom,
+      );
+      final share = Builder(
+        builder: (buttonContext) => _buildGlassActionButton(
+          context,
+          label: '分享',
+          icon: Remix.share_line,
+          onPressed: () => controller.share(
+            sharePositionOrigin: _sharePositionOrigin(buttonContext),
+          ),
         ),
       );
-      if (glassOff) {
-        return content;
-      }
-      return _buildStaticGlassPanel(
-        context,
-        radius: 0,
-        role: GlassSurfaceRole.navigation,
-        child: content,
+      final row = Row(
+        spacing: _actionSpacing,
+        children: landscape
+            ? [
+                refresh,
+                follow,
+                const Spacer(),
+                share,
+                if (showPlayUrl)
+                  _buildGlassActionButton(
+                    context,
+                    label: '复制播放直链',
+                    icon: Remix.file_copy_line,
+                    onPressed: controller.copyPlayUrl,
+                  ),
+              ]
+            : [
+                Expanded(child: follow),
+                Expanded(child: refresh),
+                Expanded(child: share),
+              ],
+      );
+
+      final followAction = IosAction(
+        followLabel,
+        followed ? 'heart.fill' : 'heart',
+        onFollow,
+        selected: followed,
+        showLabel: true,
+      );
+      final refreshAction = IosAction(
+        '刷新',
+        'arrow.clockwise',
+        controller.refreshRoom,
+        showLabel: true,
+      );
+      // Book-mode panes already consume the system insets in their SafeArea.
+      final safe = MediaQuery.paddingOf(context);
+      return IosActionBar(
+        padding: EdgeInsets.fromLTRB(
+          safe.left + 8,
+          8,
+          safe.right + 8,
+          safe.bottom + 8,
+        ),
+        splitAt: landscape ? 2 : null,
+        actions: [
+          if (landscape) ...[
+            refreshAction,
+            followAction,
+          ] else ...[
+            followAction,
+            refreshAction,
+          ],
+          IosAction(
+            '分享',
+            'square.and.arrow.up',
+            null,
+            showLabel: true,
+            onAnchor: (rect) => controller.share(sharePositionOrigin: rect),
+          ),
+          if (showPlayUrl)
+            IosAction(
+              '复制播放直链',
+              'doc.on.doc',
+              controller.copyPlayUrl,
+              showLabel: true,
+            ),
+        ],
+        fallback: _flutterActionPanel(context, row, landscape),
       );
     });
+  }
+
+  Widget _flutterActionPanel(BuildContext context, Widget row, bool landscape) {
+    if (landscape) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: _buildStaticGlassPanel(
+          context,
+          radius: 20,
+          role: GlassSurfaceRole.content,
+          padding: AppStyle.edgeInsetsV4.copyWith(
+            bottom: _bottomActionInset(context) + 4,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: row,
+          ),
+        ),
+      );
+    }
+    final glassOff =
+        AppSettingsController.instance.glassMode.value == AppGlassMode.off;
+    final content = Container(
+      color: glassOff ? Theme.of(context).colorScheme.surface : null,
+      decoration: glassOff
+          ? null
+          : BoxDecoration(
+              border: Border(top: BorderSide(color: Colors.grey.withAlpha(25))),
+            ),
+      padding: AppStyle.edgeInsetsA8.copyWith(
+        bottom: _bottomActionInset(context) + 8,
+      ),
+      child: row,
+    );
+    if (glassOff) return content;
+    return _buildStaticGlassPanel(
+      context,
+      radius: 0,
+      role: GlassSurfaceRole.navigation,
+      child: content,
+    );
   }
 
   Widget buildMessageArea() {
@@ -1431,11 +1466,20 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               Positioned(
                 left: 12,
                 bottom: 12,
-                child: _buildGlassActionButton(
-                  context,
-                  label: "重连弹幕",
-                  icon: Icons.refresh,
-                  onPressed: controller.reconnectComments,
+                child: IosGlassButton(
+                  width: 116,
+                  action: IosAction(
+                    '重连弹幕',
+                    'arrow.clockwise',
+                    controller.reconnectComments,
+                    showLabel: true,
+                  ),
+                  fallback: _buildGlassActionButton(
+                    context,
+                    label: '重连弹幕',
+                    icon: Icons.refresh,
+                    onPressed: controller.reconnectComments,
+                  ),
                 ),
               ),
             Visibility(
@@ -1443,11 +1487,20 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               child: Positioned(
                 right: 12,
                 bottom: 12,
-                child: _buildGlassActionButton(
-                  context,
-                  label: "最新",
-                  icon: Icons.expand_more,
-                  onPressed: controller.forceChatScrollToBottom,
+                child: IosGlassButton(
+                  width: 88,
+                  action: IosAction(
+                    '最新',
+                    'chevron.down',
+                    controller.forceChatScrollToBottom,
+                    showLabel: true,
+                  ),
+                  fallback: _buildGlassActionButton(
+                    context,
+                    label: '最新',
+                    icon: Icons.expand_more,
+                    onPressed: controller.forceChatScrollToBottom,
+                  ),
                 ),
               ),
             ),

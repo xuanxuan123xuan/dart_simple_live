@@ -58,6 +58,7 @@ import 'package:simple_live_app/widgets/desktop_refresh_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
@@ -4491,13 +4492,16 @@ class LiveRoomController extends PlayerController
   }
 
   void showVolumeSlider(
-    BuildContext targetContext, {
+    BuildContext? targetContext, {
+    Rect? anchor,
     bool keepAlive = false,
   }) {
+    if (targetContext == null && anchor == null) return;
     hidevolumeTimer?.cancel();
     pauseControlsAutoHide();
     SmartDialog.showAttach(
       targetContext: targetContext,
+      targetBuilder: anchor == null ? null : (_, __) => anchor.topCenter,
       alignment: Alignment.topCenter,
       displayTime: keepAlive ? null : const Duration(seconds: 4),
       maskColor: const Color(0x00000000),
@@ -5139,17 +5143,24 @@ class LiveRoomController extends PlayerController
                   ),
                 );
               }
+              final label = pager.lastError == null
+                  ? rooms.isEmpty
+                      ? '没有可展示内容，加载下一页'
+                      : '加载更多'
+                  : '加载失败，点击重试';
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
-                child: TextButton.icon(
-                  onPressed: () => loadRecommendations(),
-                  icon: const Icon(Icons.expand_more),
-                  label: Text(
-                    pager.lastError == null
-                        ? rooms.isEmpty
-                            ? "没有可展示内容，加载下一页"
-                            : "加载更多"
-                        : "加载失败，点击重试",
+                child: IosGlassButton(
+                  action: IosAction(
+                    label,
+                    pager.lastError == null ? 'chevron.down' : 'arrow.clockwise',
+                    () => loadRecommendations(),
+                    showLabel: true,
+                  ),
+                  fallback: TextButton.icon(
+                    onPressed: () => loadRecommendations(),
+                    icon: const Icon(Icons.expand_more),
+                    label: Text(label),
                   ),
                 ),
               );
@@ -6237,11 +6248,27 @@ class LiveRoomController extends PlayerController
         length: 2,
         child: Column(
           children: [
-            const TabBar(
-              tabs: [
-                Tab(text: "关注（直播中）"),
-                Tab(text: "历史"),
-              ],
+            Builder(
+              builder: (context) {
+                final tabs = DefaultTabController.of(context);
+                return ListenableBuilder(
+                  listenable: tabs,
+                  builder: (_, __) => IosSegments(
+                    items: const [
+                      IosSegment('follow', '关注（直播中）', symbol: 'heart'),
+                      IosSegment('history', '历史', symbol: 'clock'),
+                    ],
+                    selectedIndex: tabs.index,
+                    onSelected: tabs.animateTo,
+                    fallback: const TabBar(
+                      tabs: [
+                        Tab(text: '关注（直播中）'),
+                        Tab(text: '历史'),
+                      ],
+                    ),
+                  ),
+                );
+              },
             ),
             Expanded(
               child: TabBarView(

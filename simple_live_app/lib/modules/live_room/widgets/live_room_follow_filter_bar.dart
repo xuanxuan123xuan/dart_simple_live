@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 
 class LiveRoomFollowFilterView extends StatefulWidget {
   const LiveRoomFollowFilterView({
@@ -100,7 +101,18 @@ class LiveRoomFollowFilterBar extends StatelessWidget {
       selectedIndex.clamp(0, labels.length - 1).toInt();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => IosSegments(
+        items: [
+          for (final (index, label) in labels.indexed)
+            IosSegment('status-$index', label),
+        ],
+        selectedIndex: _activeIndex,
+        onSelected: onSelected,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        fallback: _buildFlutterBar(context),
+      );
+
+  Widget _buildFlutterBar(BuildContext context) {
     if (!Get.isRegistered<AppSettingsController>()) {
       return _buildFallback(context);
     }

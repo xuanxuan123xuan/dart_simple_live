@@ -7,6 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 
 double liveRoomTabIndicatorPosition(double animationValue, int tabCount) {
   if (tabCount <= 1 || !animationValue.isFinite) return 0;
@@ -77,6 +78,22 @@ class _LiveRoomTabBarState extends State<LiveRoomTabBar> {
     widget.onTabChanged?.call(index);
   }
 
+  // Segment IDs are stable across live counters, reordering and rank refreshes.
+  static const _symbols = {
+    'chat': 'bubble.left',
+    'super_chat': 'star',
+    'follow': 'heart',
+    'contribution_rank': 'chart.bar',
+    'event_flow': 'bolt',
+    'settings': 'gearshape',
+    'main': 'trophy',
+    'interaction': 'bubble.left.and.bubble.right',
+    'fans': 'person.2',
+    'superFans': 'star',
+    'guardian': 'shield',
+    'vip': 'diamond',
+  };
+
   @override
   Widget build(BuildContext context) {
     final tabCount = math.min(
@@ -85,6 +102,25 @@ class _LiveRoomTabBarState extends State<LiveRoomTabBar> {
     );
     if (tabCount <= 0) return const SizedBox.shrink();
 
+    // Only the Flutter indicator needs fractional animation updates. UIKit
+    // tracks the selected index, including swipes in the nested rank pager.
+    return ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, fallback) => IosSegments(
+        items: [
+          for (final (index, key) in widget.keys.take(tabCount).indexed)
+            IosSegment(key, widget.labels[index], symbol: _symbols[key]),
+        ],
+        selectedIndex: widget.controller.index.clamp(0, tabCount - 1),
+        onSelected: widget.onTabSelected,
+        padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+        fallback: fallback!,
+      ),
+      child: _buildFlutterBar(tabCount),
+    );
+  }
+
+  Widget _buildFlutterBar(int tabCount) {
     final listenable = widget.controller.animation ?? widget.controller;
     return AnimatedBuilder(
       animation: listenable,

@@ -10,6 +10,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_rank_switcher.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_scroll_fade.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -139,6 +140,12 @@ class _RankPanelState extends State<_RankPanel> {
 
   Widget _buildSummary(BuildContext context, int total, bool loading) {
     final updatedAt = controller.contributionRankUpdatedAt.value;
+    final label = updatedAt == null || _isHuya
+        ? '刷新榜单'
+        : '刷新榜单（${Utils.parseTime(updatedAt)} 更新）';
+    final VoidCallback? refresh = loading
+        ? null
+        : () => controller.fetchContributionRank(forceRefresh: true);
     return Row(
       spacing: 4,
       children: [
@@ -150,14 +157,13 @@ class _RankPanelState extends State<_RankPanel> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        IconButton(
-          tooltip: updatedAt == null || _isHuya
-              ? "刷新榜单"
-              : "刷新榜单（${Utils.parseTime(updatedAt)} 更新）",
-          onPressed: loading
-              ? null
-              : () => controller.fetchContributionRank(forceRefresh: true),
-          icon: const Icon(Remix.refresh_line, size: 18),
+        IosGlassButton(
+          action: IosAction(label, 'arrow.clockwise', refresh),
+          fallback: IconButton(
+            tooltip: label,
+            onPressed: refresh,
+            icon: const Icon(Remix.refresh_line, size: 18),
+          ),
         ),
       ],
     );
@@ -181,6 +187,7 @@ class _RankPanelState extends State<_RankPanel> {
 
   Widget _buildError(BuildContext context, String error) {
     final colorScheme = Theme.of(context).colorScheme;
+    void retry() => controller.fetchContributionRank(forceRefresh: true);
     return Container(
       decoration: BoxDecoration(
         color: colorScheme.errorContainer,
@@ -204,11 +211,14 @@ class _RankPanelState extends State<_RankPanel> {
                 ),
           ),
           AppStyle.vGap12,
-          FilledButton.tonalIcon(
-            onPressed: () =>
-                controller.fetchContributionRank(forceRefresh: true),
-            icon: const Icon(Remix.refresh_line),
-            label: const Text("重试"),
+          IosGlassButton(
+            width: 96,
+            action: IosAction('重试', 'arrow.clockwise', retry, showLabel: true),
+            fallback: FilledButton.tonalIcon(
+              onPressed: retry,
+              icon: const Icon(Remix.refresh_line),
+              label: const Text('重试'),
+            ),
           ),
         ],
       ),

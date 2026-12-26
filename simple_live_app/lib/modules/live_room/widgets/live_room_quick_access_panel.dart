@@ -9,6 +9,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/services/live_link_health_presentation.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 typedef QuickAccessItemCallback = FutureOr<void> Function(String key);
@@ -291,44 +292,53 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   Widget _buildPanelHeader() {
     final diagnostics = _showDiagnostics;
     final canReturn = _canReturnToQuickAccess;
-    return Row(
-      spacing: 4,
-      children: [
-        IconButton(
-          tooltip: canReturn ? "返回快捷入口" : "关闭",
-          onPressed: canReturn ? _returnToQuickAccess : widget.onClose,
-          icon: Icon(
-            canReturn
-                ? Icons.arrow_back
-                : (diagnostics || widget.isBottomSheet
-                    ? Icons.close
-                    : Icons.arrow_back),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            _activeItem == null
-                ? "快捷入口"
-                : widget.controller.quickAccessTitle(_activeItem!),
-            key: const ValueKey("quick_access_title"),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (diagnostics)
-          IconButton(
-            tooltip: "重新测试",
-            onPressed: _diagnosticsRunning ? null : _runDiagnostics,
-            icon: const Icon(Icons.refresh),
-          ),
-        if (canReturn && widget.isBottomSheet)
-          IconButton(
-            tooltip: "关闭",
-            onPressed: widget.onClose,
-            icon: const Icon(Icons.close),
-          ),
+    final close = !canReturn && (diagnostics || widget.isBottomSheet);
+    final title = _activeItem == null
+        ? '快捷入口'
+        : widget.controller.quickAccessTitle(_activeItem!);
+    final backLabel = canReturn ? '返回快捷入口' : '关闭';
+    final goBack = canReturn ? _returnToQuickAccess : widget.onClose;
+    final VoidCallback? retest = _diagnosticsRunning ? null : _runDiagnostics;
+    final showClose = canReturn && widget.isBottomSheet;
+    return IosActionBar(
+      status: title,
+      splitAt: 1,
+      actions: [
+        IosAction(backLabel, close ? 'xmark' : 'chevron.backward', goBack),
+        if (diagnostics) IosAction('重新测试', 'arrow.clockwise', retest),
+        if (showClose) IosAction('关闭', 'xmark', widget.onClose),
       ],
+      fallback: Row(
+        spacing: 4,
+        children: [
+          IconButton(
+            tooltip: backLabel,
+            onPressed: goBack,
+            icon: Icon(close ? Icons.close : Icons.arrow_back),
+          ),
+          Expanded(
+            child: Text(
+              title,
+              key: const ValueKey('quick_access_title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (diagnostics)
+            IconButton(
+              tooltip: '重新测试',
+              onPressed: retest,
+              icon: const Icon(Icons.refresh),
+            ),
+          if (showClose)
+            IconButton(
+              tooltip: '关闭',
+              onPressed: widget.onClose,
+              icon: const Icon(Icons.close),
+            ),
+        ],
+      ),
     );
   }
 
