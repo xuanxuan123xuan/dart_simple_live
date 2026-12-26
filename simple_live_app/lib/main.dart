@@ -56,6 +56,7 @@ import 'package:simple_live_app/services/windows_fullscreen_service.dart';
 import 'package:simple_live_app/widgets/guide_overlay.dart';
 import 'package:simple_live_app/widgets/mobile_page_insets.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/glass/glass_route_background.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
 import 'package:simple_live_app/widgets/status/ios_toast.dart';
@@ -756,6 +757,7 @@ class MyApp extends StatelessWidget {
         //debugShowCheckedModeBanner: false,
         navigatorObservers: [
           FlutterSmartDialog.observer,
+          if (Platform.isIOS) IosPanel.observer,
           if (Platform.isIOS || Platform.isMacOS) _appleMenu,
           _RouteDiagObserver(),
         ],

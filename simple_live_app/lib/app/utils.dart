@@ -17,6 +17,7 @@ import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 typedef TextValidate = bool Function(String text);
 
@@ -63,6 +64,18 @@ class Utils {
     bool selectable = false,
     List<Widget>? actions,
   }) async {
+    if (IosPanel.available && (actions == null || actions.isEmpty)) {
+      final panel = await IosPanel.show(
+        title: title,
+        kind: selectable || content.length > 500 ? 'form' : 'alert',
+        message: content,
+        cancel: cancel.isEmpty ? '取消' : cancel,
+        actions: [
+          {'id': 'confirm', 'label': confirm.isEmpty ? '确定' : confirm}
+        ],
+      );
+      if (panel.handled) return panel.action == 'confirm';
+    }
     var result = await showDialogSafe<bool>(
       context: Get.context!,
       builder: (dialogContext) => AlertDialog(
@@ -104,6 +117,18 @@ class Utils {
   /// - `confirm` 确认按钮内容，留空为确定
   static Future<bool> showMessageDialog(String content,
       {String title = '', String confirm = '', bool selectable = false}) async {
+    if (IosPanel.available) {
+      final panel = await IosPanel.show(
+        title: title,
+        kind: selectable || content.length > 500 ? 'form' : 'alert',
+        message: content,
+        cancel: '',
+        actions: [
+          {'id': 'confirm', 'label': confirm.isEmpty ? '确定' : confirm}
+        ],
+      );
+      if (panel.handled) return panel.action == 'confirm';
+    }
     var result = await showDialogSafe<bool>(
       context: Get.context!,
       builder: (_) => AlertDialog(
@@ -258,6 +283,7 @@ class Utils {
   }
 
   static void hideRightDialog() {
+    unawaited(IosPanel.dismiss('playerSide'));
     _rightDialogRequest += 1;
     Log.d(
         'RightSideDialogRoute: hideRightDialog called\n${StackTrace.current}');
@@ -279,6 +305,7 @@ class Utils {
     FutureOr<void> Function() openNext,
   ) async {
     _rightDialogRequest += 1;
+    await IosPanel.dismiss('playerSide');
     Log.d(
         'RightSideDialogRoute: switchRightDialog called\n${StackTrace.current}');
     await _dismissRightDialog();
@@ -391,6 +418,31 @@ class Utils {
     String cancel = '',
     TextValidate? validate,
   }) async {
+    if (IosPanel.available) {
+      final panel = await IosPanel.show(
+        title: title,
+        kind: 'form',
+        cancel: cancel.isEmpty ? '取消' : cancel,
+        items: [
+          {
+            'id': 'text',
+            'kind': 'text',
+            'label': title,
+            'value': content,
+            'placeholder': hintText ?? title
+          }
+        ],
+        actions: [
+          {'id': 'save', 'label': confirm.isEmpty ? '确定' : confirm}
+        ],
+        validate: validate == null
+            ? null
+            : (values) => validate(values['text'] as String) ? null : '请检查输入内容',
+      );
+      if (panel.handled) {
+        return panel.action == 'save' ? panel.values['text'] as String? : null;
+      }
+    }
     var text = content;
     void submit() {
       if (validate == null || validate(text)) Get.back(result: text);
@@ -439,6 +491,11 @@ class Utils {
     T value, {
     String title = '',
   }) async {
+    if (IosPanel.available && contents.isNotEmpty) {
+      return showMapOptionDialog<T>(
+          {for (final item in contents) item: item.toString()}, value,
+          title: title);
+    }
     var result = await showDialogSafe<T>(
       context: Get.context!,
       builder: (_) => SimpleDialog(
@@ -512,6 +569,23 @@ class Utils {
     T value, {
     String title = '',
   }) async {
+    if (IosPanel.available && contents.isNotEmpty) {
+      final entries = contents.entries.toList();
+      final panel = await IosPanel.show(title: title, items: [
+        for (final (i, entry) in entries.indexed)
+          {
+            'id': i.toString(),
+            'label': entry.value.tr,
+            'selected': entry.key == value
+          },
+      ]);
+      if (panel.handled) {
+        final index = int.tryParse(panel.action ?? '');
+        return index == null || index < 0 || index >= entries.length
+            ? null
+            : entries[index].key;
+      }
+    }
     var result = await showDialogSafe<T>(
       context: Get.context!,
       builder: (_) => SimpleDialog(

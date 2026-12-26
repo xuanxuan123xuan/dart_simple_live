@@ -8,6 +8,9 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/app/app_glass_mode.dart';
+import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/modules/follow_user/follow_group_bar.dart';
@@ -81,7 +84,11 @@ void main() {
       return call.method != 'applyState' || !failUpdate;
     });
     await tester.pumpWidget(GetMaterialApp(
-      navigatorObservers: [menu, FlutterSmartDialog.observer],
+      navigatorObservers: [
+        menu,
+        FlutterSmartDialog.observer,
+        IosPanel.observer
+      ],
       builder: FlutterSmartDialog.init(toastBuilder: IosToast.new),
       home: const IndexedPage(glassEnabled: false),
     ));
@@ -124,7 +131,8 @@ void main() {
     expect(find.text('page-2'), findsOneWidget);
   });
 
-  testWidgets('foreground retries a failed handshake once and ignores stale replies',
+  testWidgets(
+      'foreground retries a failed handshake once and ignores stale replies',
       (tester) async {
     supported = false;
     await mount(tester);
@@ -137,8 +145,8 @@ void main() {
     expect(session, isNot(old));
     expect(bar, findsNothing);
     expect(tester.element(find.byType(IndexedStack)), same(stack));
-    await send(tester, 'selectIntent',
-        {'session': old, 'request': 1, 'id': 'follow'});
+    await send(
+        tester, 'selectIntent', {'session': old, 'request': 1, 'id': 'follow'});
     expect(getState()['selected'], 'category');
     expect(calls.where((c) => c.method == 'configure'), hasLength(2));
   });
@@ -156,6 +164,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.where((c) => c.method == 'configure'), hasLength(1));
     expect(bar, findsOneWidget);
+  });
+
+  testWidgets('native preference is independent of all Flutter glass modes',
+      (tester) async {
+    await mount(tester, enabled: false);
+    for (final mode in AppGlassMode.values) {
+      settings.glassMode.value = mode;
+      for (final enabled in [true, false]) {
+        settings.iosNativeTabs.value = enabled;
+        await tester.pumpAndSettle();
+        expect(IosPanel.available, enabled);
+        expect(settings.glassMode.value, mode);
+        expect(bar, enabled ? findsNothing : findsOneWidget);
+      }
+    }
+  });
+
+  const panels = MethodChannel('simple_live/ios_panel');
+  Future<Object?> reply(WidgetTester tester, Map args,
+      {String event = 'finish'}) async {
+    Object? response;
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        panels.name, codec.encodeMethodCall(MethodCall(event, args)), (data) {
+      if (data != null) response = codec.decodeEnvelope(data);
+    });
+    await tester.pump();
+    return response;
+  }
+
+  testWidgets('native confirmation completes once and ignores stale sessions',
+      (tester) async {
+    await mount(tester);
+    final shown = <Map>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(panels,
+        (call) async {
+      if (call.method == 'present') shown.add(call.arguments as Map);
+      return true;
+    });
+    var clears = 0;
+    Future<void> clear() async {
+      if (await Utils.showAlertDialog('清空观看记录？')) clears++;
+    }
+
+    final pending = clear();
+    await tester.pump();
+    await clear();
+    expect(shown, hasLength(1));
+    final key = shown.single;
+    expect(key['kind'], 'alert');
+    await reply(tester, {...key, 'session': 'old', 'action': 'confirm'});
+    expect(clears, 0);
+    await reply(tester, {...key, 'action': 'confirm'});
+    await pending;
+    final second = clear();
+    await tester.pump();
+    await reply(tester, {...key, 'action': 'confirm'});
+    await reply(tester, shown.last);
+    await second;
+    expect(clears, 1);
+  });
+
+  testWidgets('form validation, tagged updates and route cleanup',
+      (tester) async {
+    await mount(tester);
+    final messages = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(panels,
+        (call) async {
+      messages.add(call);
+      return true;
+    });
+    final panel = IosPanel.show(
+        title: '上限',
+        tag: 'form',
+        kind: 'form',
+        validate: (values) => values['n'] == '0' ? null : '错误');
+    await tester.pump();
+    final key = messages.single.arguments as Map;
+    for (final value in ['-1', '0']) {
+      expect(
+          await reply(
+              tester,
+              {
+                ...key,
+                'values': {'n': value}
+              },
+              event: 'validate'),
+          value == '0' ? isNull : '错误');
+    }
+    await IosPanel.update('other', title: '忽略');
+    await IosPanel.update('form', title: '变化');
+    await IosPanel.dismiss('other');
+    Get.key.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('next'))));
+    await tester.pumpAndSettle();
+    expect((await panel).action, isNull);
+    expect(messages.map((m) => m.method), ['present', 'update', 'dismiss']);
+  });
+
+  testWidgets('only a refused presentation falls back to Flutter',
+      (tester) async {
+    await mount(tester);
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(panels, (call) async => false);
+    final answer = Utils.showAlertDialog('清空观看记录？');
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(await answer, false);
   });
 
   testWidgets('native search syncs text and submits on a pushed route',
