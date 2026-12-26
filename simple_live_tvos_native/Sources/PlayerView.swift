@@ -275,12 +275,15 @@ struct PlayerView: View {
                 .accessibilityIdentifier("player-danmaku-reconnect")
             }
             let isFavorite = library.isFavorite(session.libraryRoom)
+            let conflict = library.hasFavoriteHostConflict(session.libraryRoom)
             Button {
                 library.toggleFavorite(session.libraryRoom)
                 controlsActivity += 1
             } label: {
-                Label(isFavorite ? "取消收藏" : "收藏", systemImage: isFavorite ? "star.fill" : "star")
+                Label(conflict ? "主播身份冲突" : (isFavorite ? "取消收藏" : "收藏"),
+                      systemImage: isFavorite ? "star.fill" : "star")
             }
+            .disabled(conflict)
             .focused($focusedControl, equals: .favorite)
             .accessibilityIdentifier("player-favorite")
             Button("收藏列表") { activeSheet = .favorites }

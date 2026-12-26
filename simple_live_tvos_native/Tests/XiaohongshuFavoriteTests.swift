@@ -7,6 +7,52 @@ final class XiaohongshuFavoriteTests: XCTestCase {
     private let host = "0123456789abcdef01234567"
     private let other = "abcdefabcdefabcdefabcdef"
 
+    private final class ExpiredBroadcast: URLProtocol, @unchecked Sendable {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            guard let url = request.url else { return }
+            let status: Int
+            let body: String
+            switch url.path {
+            case "/livestream/11111111": (status, body) = (404, "")
+            case "/livestream/11111112": (status, body) = (410, "")
+            case "/api/sns/web/v1/user/hover_card":
+                status = 200
+                body = #"{"data":{"basic_info":{"user_id":"0123456789abcdef01234567","live":{"live_status":2,"room_id":"22222222"}}}}"#
+            case "/livestream/22222222":
+                status = 200
+                body = #"window.__INITIAL_STATE__={"roomData":{"roomInfo":{"roomId":"22222222","hostId":"0123456789abcdef01234567","status":2},"liveStatus":"success"}}"#
+            default: (status, body) = (503, "")
+            }
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    func testExpiredHTTPPageCanMoveOnlyWithSavedAnchor() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ExpiredBroadcast.self]
+        let service = XiaohongshuService(configuration: config)
+        for id in ["11111111", "11111112"] {
+            let result = try await service.resolveFavorite(room(id, host: host, live: false))
+            XCTAssertEqual(result.roomId, "22222222")
+            XCTAssertEqual(result.xiaohongshuHostId, host)
+            XCTAssertEqual(result.isLive, true)
+        }
+        do {
+            _ = try await service.resolveFavorite(room("11111111", host: nil, live: false))
+            XCTFail("Missing host must not infer a new broadcast")
+        } catch LiveProviderError.invalidResponse {}
+        do {
+            _ = try await service.resolveFavorite(room("11111113", host: host, live: false))
+            XCTFail("Transport errors must not be treated as expired pages")
+        } catch LiveProviderError.serviceUnavailable {}
+    }
+
     private func room(_ id: String, host: String?, live: Bool?) -> RoomDescriptor {
         RoomDescriptor(provider: "xiaohongshu", roomId: id, title: "测试", cover: "", userName: "甲",
                        isLive: live, xiaohongshuHostId: host)
@@ -55,6 +101,24 @@ final class XiaohongshuFavoriteTests: XCTestCase {
                                                                host: JSONObject(["userId": host]), data: JSONObject(["liveStatus": "end"])))
         XCTAssertThrowsError(try XiaohongshuService.descriptor(id: saved.roomId, room: JSONObject(["hostId": other]),
                                                                host: JSONObject(["userId": host]), data: JSONObject()))
+    }
+
+    @MainActor
+    func testReusedRoomNumberCannotUnfollowOrReplaceAnotherHost() throws {
+        let suite = "XiaohongshuFavorite.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = LibraryStore(defaults: defaults)
+        let saved = room("11111111", host: host, live: false)
+        let conflicting = room(saved.roomId, host: other, live: true)
+        library.toggleFavorite(saved)
+        XCTAssertTrue(library.hasFavoriteHostConflict(conflicting))
+        XCTAssertFalse(library.isFavorite(conflicting))
+        library.toggleFavorite(conflicting)
+        XCTAssertEqual(library.favorites, [saved])
+        XCTAssertTrue(library.isFavorite(room("22222222", host: host, live: true)))
+        library.toggleFavorite(saved)
+        XCTAssertTrue(library.favorites.isEmpty)
     }
 
     @MainActor

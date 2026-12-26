@@ -10,13 +10,14 @@ actor XiaohongshuService: LiveProviderService, DanmakuService {
         "Referer": web + "/",
         "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
     ]
-    private let http = ProviderHTTP(redirectHosts: roomHosts.union(shortLinkHosts))
+    private let http: ProviderHTTP
     private let accounts: AccountRequestCredentials
     private let phone: XiaohongshuPhoneDiscovery?
     private var categorySessions: [String: UUID] = [:]
 
     init(accounts: AccountRequestCredentials = AccountRequestCredentials(),
-         phone: XiaohongshuPhoneDiscovery? = nil) {
+         phone: XiaohongshuPhoneDiscovery? = nil, configuration: URLSessionConfiguration = .ephemeral) {
+        http = ProviderHTTP(redirectHosts: Self.roomHosts.union(Self.shortLinkHosts), configuration: configuration)
         self.accounts = accounts
         self.phone = phone
     }

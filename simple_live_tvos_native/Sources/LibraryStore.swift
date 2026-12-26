@@ -82,12 +82,20 @@ final class LibraryStore: ObservableObject {
         favoriteIndex(room) != nil
     }
 
+    func hasFavoriteHostConflict(_ room: RoomDescriptor) -> Bool {
+        guard room.provider == "xiaohongshu", let host = room.xiaohongshuHostId else { return false }
+        return favoriteEntries.contains {
+            $0.id == room.key && $0.room.xiaohongshuHostId != nil && $0.room.xiaohongshuHostId != host
+        }
+    }
+
     private func favoriteIndex(_ room: RoomDescriptor) -> Int? {
         favoriteEntries.firstIndex { item in
-            if item.id == room.key { return true }
-            guard room.provider == "xiaohongshu", item.room.provider == room.provider,
-                  let host = room.xiaohongshuHostId else { return false }
-            return item.room.xiaohongshuHostId == host
+            if room.provider == "xiaohongshu", item.room.provider == room.provider,
+               let host = room.xiaohongshuHostId, let savedHost = item.room.xiaohongshuHostId {
+                return host == savedHost
+            }
+            return item.id == room.key
         }
     }
 
@@ -112,6 +120,7 @@ final class LibraryStore: ObservableObject {
     }
 
     func toggleFavorite(_ room: RoomDescriptor) {
+        guard !hasFavoriteHostConflict(room) else { return }
         if let index = favoriteIndex(room) {
             favoriteEntries.remove(at: index)
         } else {

@@ -162,6 +162,9 @@ final class NativeCoreClient: ObservableObject {
         let resolved = try await xiaohongshu.resolveFavorite(room)
         try Task.checkCancellation()
         guard account == xiaohongshuSession else { throw CancellationError() }
+        guard !library.hasFavoriteHostConflict(resolved) else {
+            throw LiveProviderError.remote("暂无法确认主播当前场次")
+        }
         library.updateXiaohongshuFavorite(room, with: resolved)
         return resolved
     }

@@ -37,6 +37,27 @@ final class FavoriteStatusStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifiedBroadcastIsLiveWhetherFavoriteKeysPublishBeforeOrAfterResult() async {
+        let host = "0123456789abcdef01234567"
+        let saved = RoomDescriptor(provider: "xiaohongshu", roomId: "11111111", title: "", cover: "",
+                                   userName: "甲", xiaohongshuHostId: host)
+        let current = RoomDescriptor(provider: "xiaohongshu", roomId: "22222222", title: "", cover: "new",
+                                     userName: "甲", isLive: true, xiaohongshuHostId: host)
+        for publishEarly in [true, false] {
+            let store = FavoriteStatusStore()
+            store.keepOnly([saved])
+            await store.refresh([saved]) { _ in
+                if publishEarly { await store.keepOnly([current]) }
+                return current
+            }
+            if !publishEarly { store.keepOnly([current]) }
+            XCTAssertEqual(store.presence(for: current), .live)
+            XCTAssertEqual(store.snapshots[current.key]?.cover, current.cover)
+            XCTAssertNil(store.snapshots[saved.key])
+        }
+    }
+
+    @MainActor
     func testRemovingAnEntryDoesNotRestoreItsSnapshotAfterAnInflightRefresh() async {
         let live = room("101", provider: "bilibili", isLive: true)
         let store = FavoriteStatusStore()
