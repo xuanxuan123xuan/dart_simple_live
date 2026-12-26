@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/modules/settings/settings_duration_picker.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
@@ -100,27 +101,13 @@ class FollowSettingsPage extends GetView<AppSettingsController> {
   }
 
   void setTimer(BuildContext context) async {
-    var value = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: controller.autoUpdateFollowDuration.value ~/ 60,
-        minute: controller.autoUpdateFollowDuration.value % 60,
-      ),
-      initialEntryMode: TimePickerEntryMode.inputOnly,
-      builder: (_, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            alwaysUse24HourFormat: true,
-          ),
-          child: child!,
-        );
-      },
+    final minutes = await pickSettingsDuration(
+      context,
+      title: '自动更新间隔',
+      minutes: controller.autoUpdateFollowDuration.value,
     );
-    if (value == null || (value.hour == 0 && value.minute == 0)) {
-      return;
-    }
-    var duration = Duration(hours: value.hour, minutes: value.minute);
-    controller.setAutoUpdateFollowDuration(duration.inMinutes);
+    if (minutes == null) return;
+    controller.setAutoUpdateFollowDuration(minutes);
     FollowService.instance.initTimer();
   }
 }

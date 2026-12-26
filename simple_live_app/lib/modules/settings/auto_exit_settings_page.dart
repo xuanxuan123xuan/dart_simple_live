@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/modules/settings/settings_duration_picker.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -61,26 +62,11 @@ class AutoExitSettingsPage extends GetView<AppSettingsController> {
   }
 
   void setTimer(BuildContext context) async {
-    var value = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: controller.autoExitDuration.value ~/ 60,
-        minute: controller.autoExitDuration.value % 60,
-      ),
-      initialEntryMode: TimePickerEntryMode.inputOnly,
-      builder: (_, child) {
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            alwaysUse24HourFormat: true,
-          ),
-          child: child!,
-        );
-      },
+    final minutes = await pickSettingsDuration(
+      context,
+      title: '自动关闭时间',
+      minutes: controller.autoExitDuration.value,
     );
-    if (value == null || (value.hour == 0 && value.minute == 0)) {
-      return;
-    }
-    var duration = Duration(hours: value.hour, minutes: value.minute);
-    controller.setAutoExitDuration(duration.inMinutes);
+    if (minutes != null) controller.setAutoExitDuration(minutes);
   }
 }
