@@ -202,20 +202,24 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     // 这里不拦截 pop：点击遮罩走的是 Navigator.maybePop，与系统返回同一条路径，
     // 一旦拦截就会被吞成“退回快捷入口”而关不掉容器。返回快捷入口只保留头部箭头
     // 这一个显式入口，pop 一律直接关闭整个面板。
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      child: switch (_activeItem) {
-        null => _buildQuickAccessPage(),
-        "network_diagnostics" => _buildDiagnosticsPage(),
-        final key => Column(
-            key: ValueKey(key),
-            children: [
-              _buildPanelHeader(),
-              Expanded(
-                  child: PrimaryScrollController.none(child: _selectionBody!)),
-            ],
+    return Column(
+      children: [
+        const SizedBox(height: 12),
+        _buildPanelHeader(),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            child: switch (_activeItem) {
+              null => _buildQuickAccessPage(),
+              "network_diagnostics" => _buildDiagnosticsPage(),
+              final key => PrimaryScrollController.none(
+                  key: ValueKey(key),
+                  child: _selectionBody!,
+                ),
+            },
           ),
-      },
+        ),
+      ],
     );
   }
 
@@ -224,9 +228,9 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     if (keys.isEmpty) {
       return ListView(
         key: const ValueKey("quick_access_empty"),
-        children: [
-          _buildPanelHeader(),
-          const Padding(
+        padding: EdgeInsets.zero,
+        children: const [
+          Padding(
             padding: EdgeInsets.all(24),
             child: Center(child: Text("没有已启用的快捷入口")),
           ),
@@ -235,11 +239,8 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     }
     return ListView(
       key: const ValueKey("quick_access_list"),
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      children: [
-        _buildPanelHeader(),
-        ...keys.map(_buildQuickAccessTile),
-      ],
+      padding: const EdgeInsets.only(bottom: 12),
+      children: keys.map(_buildQuickAccessTile).toList(),
     );
   }
 
@@ -269,7 +270,6 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
       key: const ValueKey("quick_access_diagnostics"),
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
       children: [
-        _buildPanelHeader(),
         if (_diagnosticsRunning)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
@@ -310,6 +310,9 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
             _activeItem == null
                 ? "快捷入口"
                 : widget.controller.quickAccessTitle(_activeItem!),
+            key: const ValueKey("quick_access_title"),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),

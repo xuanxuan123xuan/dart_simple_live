@@ -36,10 +36,30 @@ void main() {
       final panel = find.byType(LiveRoomQuickAccessPanel);
       final route = ModalRoute.of(tester.element(panel))!;
       final bounds = tester.getRect(panel);
+      final arrow = find.byIcon(Icons.arrow_back);
+      final heading = find.byKey(const ValueKey('quick_access_title'));
+      final arrowBounds = tester.getRect(arrow);
+      final titleOrigin = tester.getTopLeft(heading);
+      final titleStyle = tester.widget<Text>(heading).style;
+      expect(titleStyle?.fontSize, 16);
+      expect(titleStyle?.fontWeight, FontWeight.w600);
+
+      void checkHeader(String expected) {
+        expect(tester.getRect(arrow), arrowBounds);
+        expect(tester.getTopLeft(heading), titleOrigin);
+        final text = tester.widget<Text>(heading);
+        expect(text.data, expected);
+        expect(text.style, titleStyle);
+      }
+
       for (final key in controller.keys) {
         final title = controller.quickAccessTitle(key);
         await tester.tap(find.text(title));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        checkHeader(title);
         await tester.pumpAndSettle();
+        checkHeader(title);
         expect(ModalRoute.of(tester.element(panel)), same(route));
         expect(route.isCurrent, isTrue);
         expect(tester.getRect(panel), bounds);
@@ -56,7 +76,7 @@ void main() {
         }
         await tester.tap(find.byTooltip('返回快捷入口'));
         await tester.pumpAndSettle();
-        expect(find.text('快捷入口'), findsOneWidget);
+        checkHeader('快捷入口');
         expect(controller.diagnosticsActive, isFalse);
       }
       expect(controller.prepareCalls, 1);
