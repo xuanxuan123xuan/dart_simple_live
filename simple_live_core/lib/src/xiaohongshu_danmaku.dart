@@ -176,10 +176,10 @@ class XiaohongshuDanmakuArgs {
 }
 
 class XiaohongshuDanmaku implements LiveDanmaku {
-  XiaohongshuDanmaku() : _limit = _RateLimit();
-  XiaohongshuDanmaku._(this._limit);
+  XiaohongshuDanmaku() : _limits = {};
+  XiaohongshuDanmaku._(this._limits);
 
-  final _RateLimit _limit;
+  final Map<String, _RateLimit> _limits;
   static const int _maxAttempts = 3;
 
   Timer? _timer;
@@ -258,7 +258,7 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     Object? lastError;
     for (var attempt = 0; attempt < _maxAttempts; attempt++) {
       if (!_isCurrent(generation)) return null;
-      if (_limit.remainingSeconds > 0) {
+      if ((_limits[args.roomId]?.remainingSeconds ?? 0) > 0) {
         _finishWithError(CoreError('限流', statusCode: 429), generation);
         return null;
       }
@@ -272,7 +272,8 @@ class XiaohongshuDanmaku implements LiveDanmaku {
           continue;
         }
         if (error is CoreError && error.statusCode == 429) {
-          _limit.pause(error.retryAfter);
+          _limits.removeWhere((_, limit) => limit.remainingSeconds == 0);
+          _limits[args.roomId] = _RateLimit()..pause(error.retryAfter);
         }
         if (error is CoreError &&
             (error.kind == CoreErrorKind.cancelled ||
@@ -298,10 +299,11 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     _stopped = true;
     _cancelTimer();
     _generation++;
+    final message = _messageForError(error);
     final onStop = _activeArgs?.onStop;
     _activeArgs = null;
     unawaited(_notifyStopped(onStop));
-    onClose?.call(_messageForError(error));
+    onClose?.call(message);
   }
 
   void _consume(XiaohongshuInteractionPage page, int generation) {
@@ -348,7 +350,8 @@ class XiaohongshuDanmaku implements LiveDanmaku {
       case 404:
         return '小红书直播间评论不可用';
       case 429:
-        return '小红书评论请求过于频繁，请在${_limit.remainingSeconds}秒后重连';
+        final seconds = _limits[_activeArgs?.roomId]?.remainingSeconds ?? 0;
+        return '小红书评论请求过于频繁，请在$seconds秒后重连';
     }
 
     return switch (error.kind) {
@@ -443,7 +446,7 @@ class _RateLimit {
 /// One polling loop per room, even if a full-screen view and a tile coexist.
 class XiaohongshuDanmakuPool {
   final _rooms = <String, _RoomFeed>{};
-  final _limit = _RateLimit();
+  final _limits = <String, _RateLimit>{};
 
   LiveDanmaku subscribe() => _Subscription(this);
 
@@ -455,7 +458,8 @@ class XiaohongshuDanmakuPool {
 }
 
 class _RoomFeed {
-  _RoomFeed(this.pool, this.id) : receiver = XiaohongshuDanmaku._(pool._limit) {
+  _RoomFeed(this.pool, this.id)
+      : receiver = XiaohongshuDanmaku._(pool._limits) {
     receiver.onMessage = (message) {
       for (final listener in listeners.toList()) {
         if (listener.feed == this) listener.onMessage?.call(message);

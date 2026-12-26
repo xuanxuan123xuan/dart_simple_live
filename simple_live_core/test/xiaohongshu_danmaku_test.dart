@@ -73,6 +73,15 @@ void main() {
       expect(errors.single, matches(RegExp('1[12][0-9]秒')));
     }
     expect(calls, 1);
+    final other = site.getDanmaku();
+    var ready = false;
+    other.onReady = () => ready = true;
+    await other.start(XiaohongshuDanmakuArgs(
+      roomId: 'b',
+      fetchPage: (_) async => _page(),
+    ));
+    expect(ready, isTrue);
+    await other.stop();
   });
 
   test(
