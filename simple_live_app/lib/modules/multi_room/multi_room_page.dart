@@ -875,6 +875,16 @@ class _ChatPanelState extends State<_ChatPanel> {
                 }),
               ),
             ),
+          Obx(() {
+            final count = chatController.viewerCount.value;
+            if (count == null || !chatController.liveStatus.value) {
+              return const SizedBox.shrink();
+            }
+            return Text(
+              '当前在线 $count',
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
+            );
+          }),
             // 竖向弹幕列表
             Expanded(
               child: Obx(() {
@@ -1053,7 +1063,8 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                     return _CenterText(controller.errorText.value);
                   }
                   if (!controller.liveStatus.value) {
-                    return const _CenterText("未开播");
+                    return _CenterText(
+                        controller.statusUnconfirmed ? "暂无法确认开播状态" : "未开播");
                   }
                   return const SizedBox.shrink();
                 },
@@ -1065,6 +1076,22 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
               // 状态徽标：断流重试 / 弹幕重连
               child: Obx(() {
                 final status = controller.streamStatus.value;
+                final failure = controller.danmakuError.value;
+                if (status.isEmpty && failure.isNotEmpty) {
+                  return Tooltip(
+                    message: failure,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        backgroundColor: Colors.black87,
+                        foregroundColor: Colors.white,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: controller.reconnectDanmaku,
+                      icon: const Icon(Icons.refresh, size: 16),
+                      label: const Text('重连弹幕'),
+                    ),
+                  );
+                }
                 if (status.isEmpty) {
                   return const SizedBox.shrink();
                 }

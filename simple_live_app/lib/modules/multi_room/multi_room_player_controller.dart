@@ -252,6 +252,12 @@ class MultiRoomPlayerController extends GetxController {
 
   /// 本格弹幕开关。多开只收不发，不提供发送入口。
   final showDanmaku = true.obs;
+  final danmakuError = ''.obs;
+  final viewerCount = RxnInt();
+
+  bool get _isXiaohongshu => item.site.id == Constant.kXiaohongshu;
+  bool get statusUnconfirmed => _isXiaohongshu &&
+      detail.value?.resolvedLiveStatus == LiveStatusState.unknown;
 
   /// 本格独立音量（0-100），互不影响。
   final volume = 100.0.obs;
@@ -1074,6 +1080,7 @@ class MultiRoomPlayerController extends GetxController {
         return;
       }
       detail.value = roomDetail;
+      if (_isXiaohongshu) viewerCount.value = roomDetail.online;
       liveStatus.value = roomDetail.status || roomDetail.isRecord;
       if (!liveStatus.value) {
         return;
@@ -1472,6 +1479,7 @@ class MultiRoomPlayerController extends GetxController {
         if (!_operationCancelled &&
             configuration.enableDanmaku &&
             liveStatus.value &&
+            danmakuError.value.isEmpty &&
             !_danmakuActive) {
           unawaited(_startDanmaku(roomDetail));
         }
@@ -1533,6 +1541,11 @@ class MultiRoomPlayerController extends GetxController {
     await _startDanmaku(roomDetail);
   }
 
+  Future<void> reconnectDanmaku() async {
+    if (!_isXiaohongshu || danmakuError.value.isEmpty) return;
+    await restoreDanmaku();
+  }
+
   /// 低内存降级：切到最低清晰度（若当前不是最低）。
   Future<void> degradeQuality() async {
     if (_qualities.length <= 1 || _qualityIndex == _qualities.length - 1) {
@@ -1564,21 +1577,35 @@ class MultiRoomPlayerController extends GetxController {
     if (pendingStop != null) {
       await pendingStop;
     }
-    if (_disposed || _danmakuActive) return;
+    if (_operationCancelled ||
+        _routeTransitionClosed ||
+        _danmakuActive ||
+        !liveStatus.value ||
+        !identical(roomDetail, detail.value)) {
+      return;
+    }
+    if (_isXiaohongshu &&
+        roomDetail.resolvedLiveStatus != LiveStatusState.live) return;
     _danmakuActive = true;
     _danmakuManuallyStopped = false;
+    danmakuError.value = '';
     liveDanmaku.onMessage = _onDanmakuMessage;
     liveDanmaku.onClose = (msg) {
       _danmakuActive = false;
       Log.d("多开弹幕关闭：${item.site.id}/${item.roomId} $msg");
       _addSysMessage(msg);
+      if (_isXiaohongshu) {
+        // The Xiaohongshu receiver already exhausted its retry budget.
+        danmakuError.value = msg.isEmpty ? '弹幕连接失败' : msg;
+        return;
+      }
       _scheduleDanmakuReconnect();
     };
     liveDanmaku.onReady = () {
       Log.d("多开弹幕已连接：${item.site.id}/${item.roomId}");
       _danmakuReconnectCount = 0;
       _danmakuReconnectTimer?.cancel();
-      streamStatus.value = "";
+      if (!_isXiaohongshu) streamStatus.value = "";
     };
     try {
       await liveDanmaku.start(roomDetail.danmakuData);
@@ -1588,6 +1615,7 @@ class MultiRoomPlayerController extends GetxController {
         // 弹幕连不上不影响看画面，只记日志。
         Log.e("多开弹幕启动失败：${item.site.id}/${item.roomId} $e", StackTrace.current);
         _addSysMessage("弹幕连接失败");
+        if (_isXiaohongshu) danmakuError.value = '弹幕连接失败';
       }
     }
   }
@@ -1670,6 +1698,14 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   void _onDanmakuMessage(LiveMessage msg) {
+    if (_isXiaohongshu &&
+        !_disposed &&
+        liveStatus.value &&
+        msg.type == LiveMessageType.online &&
+        msg.data is int) {
+      viewerCount.value = msg.data as int;
+      return;
+    }
     if (_disposed || msg.type != LiveMessageType.chat || !liveStatus.value) {
       return;
     }
@@ -1715,6 +1751,7 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   Future<void> _stopDanmakuInternal() async {
+    danmakuError.value = '';
     _danmakuManuallyStopped = true;
     _danmakuActive = false;
     _danmakuReconnectTimer?.cancel();
