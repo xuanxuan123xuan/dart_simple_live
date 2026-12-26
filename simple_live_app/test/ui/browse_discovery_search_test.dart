@@ -22,7 +22,8 @@ import 'package:simple_live_core/simple_live_core.dart';
 void main() {
   tearDown(Get.reset);
 
-  testWidgets('single-site search centers the query and opens modes below it',
+  testWidgets(
+      'single-site search keeps the query left aligned and opens modes below it',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -41,7 +42,7 @@ void main() {
 
     final centerY = tester.getCenter(find.byIcon(Icons.search)).dy;
     final field = find.byType(EditableText);
-    expect(tester.widget<EditableText>(field).textAlign, TextAlign.center);
+    expect(tester.widget<EditableText>(field).textAlign, TextAlign.start);
     expect(tester.getCenter(field).dy, closeTo(centerY, 1));
     await tester.tap(find.text('房间'));
     await tester.pumpAndSettle();
