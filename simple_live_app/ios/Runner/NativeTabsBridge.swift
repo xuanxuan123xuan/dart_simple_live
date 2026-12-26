@@ -37,6 +37,12 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   private var lastInsets: [Double]?
   private var pendingConfiguration: FlutterResult?
 
+  private static var isSupported: Bool {
+    guard #available(iOS 26.0, *) else { return false }
+    let idiom = UIDevice.current.userInterfaceIdiom
+    return idiom == .phone || idiom == .pad
+  }
+
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
     channel = FlutterMethodChannel(
@@ -48,14 +54,18 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
                          withId: "simple_live/ios_top_bar")
     }
     channel.setMethodCallHandler { [weak self] call, result in
+      // The settings switch must be discoverable before a session exists.
+      if call.method == "isSupported" {
+        result(NativeTabsBridge.isSupported)
+        return
+      }
       guard let self, let args = call.arguments as? [String: Any],
             let token = args["session"] as? String else { result(false); return }
       switch call.method {
       case "configure":
         self.remove()
         guard #available(iOS 26.0, *),
-              (UIDevice.current.userInterfaceIdiom == .phone ||
-               UIDevice.current.userInterfaceIdiom == .pad),
+              NativeTabsBridge.isSupported,
               let items = args["items"] as? [[String: String]],
               let selected = args["selected"] as? String,
               self.install(token, items, selected, result) else {

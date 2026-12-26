@@ -1,10 +1,10 @@
-import 'dart:io';
-
 import 'package:floating/floating.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/settings/background_playback_guide_page.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
@@ -45,8 +45,8 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     },
                   ),
                 ),
-                if (Platform.isIOS) AppStyle.divider,
-                if (Platform.isIOS)
+                if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                  AppStyle.divider,
                   Obx(
                     () => SettingsSwitch(
                       title: "原画省电优化",
@@ -55,11 +55,11 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                       onChanged: controller.setIosOriginalQualityPowerSaving,
                     ),
                   ),
-                if (Platform.isAndroid) AppStyle.divider,
-                Obx(
-                  () => Visibility(
-                    visible: Platform.isAndroid,
-                    child: SettingsSwitch(
+                ],
+                if (defaultTargetPlatform == TargetPlatform.android) ...[
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsSwitch(
                       title: "播放器兼容模式",
                       subtitle:
                           "适用于部分设备出现黑屏、无画面、播放卡顿等问题。启用后使用 MediaCodec 嵌入式渲染。",
@@ -69,7 +69,7 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                       },
                     ),
                   ),
-                ),
+                ],
                 // AppStyle.divider,
                 // Obx(
                 //   () => SettingsNumber(
@@ -126,17 +126,19 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     },
                   ),
                 ),
-                AppStyle.divider,
-                Obx(
-                  () => SettingsSwitch(
-                    title: "滑动调节音量/亮度",
-                    subtitle: "播放页左右两侧上下滑动调节亮度和音量",
-                    value: controller.playerGestureControlEnable.value,
-                    onChanged: (e) {
-                      controller.setPlayerGestureControlEnable(e);
-                    },
+                if (PlatformUtils.supportsPlayerGestures) ...[
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsSwitch(
+                      title: "滑动调节音量/亮度",
+                      subtitle: "播放页左右两侧上下滑动调节亮度和音量",
+                      value: controller.playerGestureControlEnable.value,
+                      onChanged: (e) {
+                        controller.setPlayerGestureControlEnable(e);
+                      },
+                    ),
                   ),
-                ),
+                ],
                 AppStyle.divider,
                 Obx(
                   () => SettingsSwitch(
@@ -229,23 +231,25 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
               ],
             ),
           ),
-          Padding(
-            padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
-            child: Text(
-              "关注列表长按预览",
-              style: Get.textTheme.titleSmall,
-            ),
-          ),
-          SettingsCard(
-            child: Obx(
-              () => SettingsSwitch(
-                title: "长按预览时播放声音",
-                subtitle: "关闭时预览小窗保持静音，不影响正在观看的直播",
-                value: controller.liveRoomHoldPreviewAudio.value,
-                onChanged: controller.setLiveRoomHoldPreviewAudio,
+          if (PlatformUtils.supportsHoldPreview) ...[
+            Padding(
+              padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
+              child: Text(
+                "关注列表长按预览",
+                style: Get.textTheme.titleSmall,
               ),
             ),
-          ),
+            SettingsCard(
+              child: Obx(
+                () => SettingsSwitch(
+                  title: "长按预览时播放声音",
+                  subtitle: "关闭时预览小窗保持静音，不影响正在观看的直播",
+                  value: controller.liveRoomHoldPreviewAudio.value,
+                  onChanged: controller.setLiveRoomHoldPreviewAudio,
+                ),
+              ),
+            ),
+          ],
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
             child: Text(
@@ -270,21 +274,24 @@ class PlaySettingsPage extends GetView<AppSettingsController> {
                     },
                   ),
                 ),
-                AppStyle.divider,
-                Obx(
-                  () => SettingsMenu<int>(
-                    title: "数据网络清晰度",
-                    value: controller.qualityLevelCellular.value,
-                    valueMap: const {
-                      0: "最低",
-                      1: "中等",
-                      2: "最高",
-                    },
-                    onChanged: (e) {
-                      controller.setQualityLevelCellular(e);
-                    },
+                // 当前 Windows 网络插件只能识别 Wi-Fi 和以太网。
+                if (defaultTargetPlatform != TargetPlatform.windows) ...[
+                  AppStyle.divider,
+                  Obx(
+                    () => SettingsMenu<int>(
+                      title: "数据网络清晰度",
+                      value: controller.qualityLevelCellular.value,
+                      valueMap: const {
+                        0: "最低",
+                        1: "中等",
+                        2: "最高",
+                      },
+                      onChanged: (e) {
+                        controller.setQualityLevelCellular(e);
+                      },
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -354,7 +361,7 @@ class _PipSettingsSectionState extends State<_PipSettingsSection> {
   late final Future<bool> _available = _isPipAvailable();
 
   Future<bool> _isPipAvailable() async {
-    if (Platform.isAndroid) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
       try {
         return await Floating().isPipAvailable;
       } catch (_) {

@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -20,20 +22,8 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
-          if (GetPlatform.isIOS) ...[
-            SettingsCard(
-              child: Obx(
-                () => SettingsSwitch(
-                  title: "iOS 原生标签栏（实验性）",
-                  subtitle:
-                      "在 iOS 26 及以上使用系统标签栏、顶部导航、平台选择器、搜索框和播放器顶部操作。不可用时自动恢复 Flutter 界面。",
-                  value: AppSettingsController.instance.iosNativeTabs.value,
-                  onChanged: AppSettingsController.instance.setIosNativeTabs,
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-          ],
+          if (defaultTargetPlatform == TargetPlatform.iOS)
+            const _NativeTabsSetting(),
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 0),
             child: Text(
@@ -135,6 +125,40 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _NativeTabsSetting extends StatefulWidget {
+  const _NativeTabsSetting();
+
+  @override
+  State<_NativeTabsSetting> createState() => _NativeTabsSettingState();
+}
+
+class _NativeTabsSettingState extends State<_NativeTabsSetting> {
+  late final _supported = IosNativeTabs.isSupported();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _supported,
+      builder: (_, snapshot) {
+        if (snapshot.data != true) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: SettingsCard(
+            child: Obx(
+              () => SettingsSwitch(
+                title: "iOS 原生标签栏（实验性）",
+                subtitle: "使用系统标签栏、顶部导航、平台选择器、搜索框和播放器顶部操作。不可用时自动恢复 Flutter 界面。",
+                value: AppSettingsController.instance.iosNativeTabs.value,
+                onChanged: AppSettingsController.instance.setIosNativeTabs,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -40,12 +40,15 @@ class SettingsMenu<T> extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            valueMap[value]!.tr,
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium!
-                .copyWith(color: Colors.grey),
+          Flexible(
+            child: Text(
+              valueMap[value]?.tr ?? "当前平台不可用",
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium!
+                  .copyWith(color: Colors.grey),
+            ),
           ),
           AppStyle.hGap4,
           const Icon(
@@ -69,7 +72,7 @@ class SettingsMenu<T> extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               RadioGroup<T>(
-                groupValue: value,
+                groupValue: valueMap.containsKey(value) ? value : null,
                 onChanged: (selected) {
                   Get.back();
                   if (selected != null) onChanged?.call(selected as T);

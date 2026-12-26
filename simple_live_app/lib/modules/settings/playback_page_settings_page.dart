@@ -1,10 +1,9 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -17,7 +16,7 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: const PageBar("直播间界面与快捷键"),
+      appBar: PageBar(PlatformUtils.isDesktop ? "直播间界面与快捷键" : "直播间界面"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
@@ -96,7 +95,7 @@ class PlaybackPageSettingsPage extends GetView<IndexedSettingsController> {
               ),
             ),
           ),
-          if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) ...[
+          if (PlatformUtils.isDesktop) ...[
             Padding(
               padding: AppStyle.edgeInsetsA12.copyWith(top: 24),
               child: Text(

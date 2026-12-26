@@ -1,8 +1,10 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/modules/multi_room/desktop_multi_room_dialog.dart';
+import 'package:simple_live_app/modules/settings/multi_room_settings_visibility.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
@@ -15,7 +17,28 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = DesktopMultiWindowService.isSupported;
+    return MultiRoomSettingsVisibility(builder: _buildPage);
+  }
+
+  Widget _buildPage(BuildContext context, bool visible) {
+    if (!visible) {
+      // 分屏时只退出本页，避免误关上层弹窗或刚打开的其他页面。
+      if (ModalRoute.isCurrentOf(context) == true &&
+          Navigator.canPop(context)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+            Navigator.maybePop(context);
+          }
+        });
+      }
+      return const Scaffold(
+        appBar: PageBar("多开设置"),
+        body: Center(child: Text("当前窗口太小，请扩大窗口后使用多开")),
+      );
+    }
+    final platform = defaultTargetPlatform.name.toLowerCase();
+    final supportsIndependentWindows =
+        DesktopMultiWindowService.supportsPlatform(platform);
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("多开设置"),
@@ -26,7 +49,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isDesktop) ...[
+                if (supportsIndependentWindows) ...[
                   Obx(
                     () => SettingsAction(
                       title: "默认多开方式",
@@ -89,8 +112,8 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsNumber(
                     title: "布局间距",
-                    subtitle: isDesktop
-                        ? "影响独立窗口铺排、桌面同屏多开和 TV 多屏同播"
+                    subtitle: supportsIndependentWindows
+                        ? "影响独立窗口铺排和同屏多开间距"
                         : "多开同屏时每格画面之间的间距",
                     value: controller.effectiveMultiRoomGap,
                     min: AppSettingsController.kMultiRoomMinGap,
@@ -102,7 +125,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
               ],
             ),
           ),
-          if (isDesktop) ...[
+          if (supportsIndependentWindows) ...[
             AppStyle.vGap12,
             const SettingsCard(
               child: SettingsAction(

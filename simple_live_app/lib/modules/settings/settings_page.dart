@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/app/dynamic_color_availability.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
+import 'package:simple_live_app/modules/settings/multi_room_settings_visibility.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -24,7 +27,9 @@ class SettingsPage extends StatelessWidget {
                 _entry(
                   icon: Remix.moon_line,
                   title: "外观设置",
-                  subtitle: "主题、动态取色与主题颜色",
+                  subtitle: DynamicColorAvailability.of(context)
+                      ? "主题、动态取色与主题颜色"
+                      : "主题、液态玻璃与主题颜色",
                   route: RoutePath.kAppstyleSetting,
                 ),
                 AppStyle.divider,
@@ -37,7 +42,7 @@ class SettingsPage extends StatelessWidget {
                 AppStyle.divider,
                 _entry(
                   icon: Icons.tune,
-                  title: "直播间界面与快捷键",
+                  title: PlatformUtils.isDesktop ? "直播间界面与快捷键" : "直播间界面",
                   subtitle: "直播间标签、快捷入口和页面显示项",
                   route: RoutePath.kSettingsPlaybackPage,
                 ),
@@ -51,15 +56,23 @@ class SettingsPage extends StatelessWidget {
                 _entry(
                   icon: Remix.play_circle_line,
                   title: "播放与网络",
-                  subtitle: "画质、播放行为、网络与小窗播放",
+                  subtitle: "清晰度、播放行为与网络设置",
                   route: RoutePath.kSettingsPlay,
                 ),
-                AppStyle.divider,
-                _entry(
-                  icon: Remix.layout_grid_line,
-                  title: "多开设置",
-                  subtitle: "布局、声音和性能策略",
-                  route: RoutePath.kSettingsMultiRoom,
+                MultiRoomSettingsVisibility(
+                  builder: (_, visible) => visible
+                      ? Column(
+                          children: [
+                            AppStyle.divider,
+                            _entry(
+                              icon: Remix.layout_grid_line,
+                              title: "多开设置",
+                              subtitle: "布局、声音和性能策略",
+                              route: RoutePath.kSettingsMultiRoom,
+                            ),
+                          ],
+                        )
+                      : const SizedBox.shrink(),
                 ),
                 AppStyle.divider,
                 _entry(
@@ -72,7 +85,7 @@ class SettingsPage extends StatelessWidget {
                 _entry(
                   icon: Remix.heart_line,
                   title: "关注设置",
-                  subtitle: "自动刷新、开播通知和列表显示",
+                  subtitle: "自动刷新、更新线程数与每页数量",
                   route: RoutePath.kSettingsFollow,
                 ),
               ],
@@ -92,7 +105,8 @@ class SettingsPage extends StatelessWidget {
                 _entry(
                   icon: Remix.settings_4_line,
                   title: "高级设置",
-                  subtitle: "桌面窗口和播放器高级参数",
+                  subtitle:
+                      PlatformUtils.isDesktop ? "桌面窗口和播放器高级参数" : "播放器高级参数",
                   route: RoutePath.kSettingsOther,
                 ),
               ],

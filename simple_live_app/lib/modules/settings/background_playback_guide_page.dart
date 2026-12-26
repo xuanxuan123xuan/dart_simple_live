@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/services/background_playback_guide_service.dart';
@@ -198,4 +197,5 @@ class _ActionTile extends StatelessWidget {
   }
 }
 
-bool get supportsBackgroundPlaybackGuide => Platform.isAndroid;
+bool get supportsBackgroundPlaybackGuide =>
+    defaultTargetPlatform == TargetPlatform.android;

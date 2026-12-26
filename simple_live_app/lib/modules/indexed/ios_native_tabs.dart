@@ -13,6 +13,19 @@ import 'indexed_controller.dart';
 
 /// Null insets keep the original Flutter bar, including during the handshake.
 class IosNativeTabs extends StatefulWidget {
+  static Future<bool> isSupported() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return false;
+    try {
+      return await _IosNativeTabsState._channel
+              .invokeMethod<bool>('isSupported') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   // SmartDialog's overlay is outside the indexed page's MediaQuery.
   static final _visibleInsets = ValueNotifier<EdgeInsets?>(null);
   static ValueListenable<EdgeInsets?> get visibleInsets => _visibleInsets;

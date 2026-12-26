@@ -11,6 +11,7 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
   private var notificationTokens: [NSObjectProtocol] = []
   private var hingeStatus = "unknown"
   private var hingeAngle: Double?
+  private var largestPanelShortSide: CGFloat = 0
 
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
@@ -91,6 +92,21 @@ final class IphoneDuoPostureBridge: NSObject, FlutterStreamHandler {
   }
 
   private func currentState() -> [String: Any] {
+    var state = layoutState()
+    // Split View changes the window bounds, not the size of the inner display.
+    // Retain its measurement when the scene moves back to the cover display.
+    let split = state["divisionFrame"] != nil
+    if (hingeStatus == "fullyOpen" || split),
+       let bounds = host?.viewIfLoaded?.window?.windowScene?.screen.bounds {
+      largestPanelShortSide = max(largestPanelShortSide, min(bounds.width, bounds.height))
+    }
+    if largestPanelShortSide > 0 {
+      state["largestPanelShortSide"] = Double(largestPanelShortSide)
+    }
+    return state
+  }
+
+  private func layoutState() -> [String: Any] {
     guard #available(iOS 27.1, *),
           let view = host?.viewIfLoaded,
           view.window != nil else {

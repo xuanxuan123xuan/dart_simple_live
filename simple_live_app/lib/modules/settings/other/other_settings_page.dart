@@ -1,9 +1,9 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/modules/settings/other/other_settings_controller.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
@@ -16,18 +16,17 @@ import 'package:url_launcher/url_launcher_string.dart';
 class OtherSettingsPage extends GetView<OtherSettingsController> {
   const OtherSettingsPage({super.key});
 
-  bool get _isDesktop =>
-      Platform.isWindows || Platform.isMacOS || Platform.isLinux;
-
   @override
   Widget build(BuildContext context) {
+    final settings = AppSettingsController.instance;
+    final isIos = defaultTargetPlatform == TargetPlatform.iOS;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("高级设置"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
-          if (_isDesktop) ...[
+          if (PlatformUtils.isDesktop) ...[
             _sectionTitle("桌面窗口"),
             SettingsCard(
               child: Obx(
@@ -42,7 +41,7 @@ class OtherSettingsPage extends GetView<OtherSettingsController> {
               ),
             ),
           ],
-          _sectionTitle("播放器高级设置", top: _isDesktop ? 24 : 0),
+          _sectionTitle("播放器高级设置", top: PlatformUtils.isDesktop ? 24 : 0),
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 0),
             child: Text.rich(
@@ -72,20 +71,24 @@ class OtherSettingsPage extends GetView<OtherSettingsController> {
           SettingsCard(
             child: Column(
               children: [
-                Obx(
-                  () => SettingsMenu(
-                    title: "mpv 性能档位",
-                    subtitle: "流畅适合核显/低功耗，均衡为默认，画质适合高性能显卡",
-                    value: AppSettingsController.instance.mpvProfile.value,
-                    valueMap: MpvOptionsService.profileLabels,
-                    onChanged: AppSettingsController.instance.setMpvProfile,
+                if (!isIos) ...[
+                  Obx(
+                    () => SettingsMenu(
+                      title: "mpv 性能档位",
+                      subtitle: "流畅适合核显/低功耗，均衡为默认，画质适合高性能显卡",
+                      value: AppSettingsController.instance.mpvProfile.value,
+                      valueMap: MpvOptionsService.profileLabels,
+                      onChanged: AppSettingsController.instance.setMpvProfile,
+                    ),
                   ),
-                ),
-                AppStyle.divider,
+                  AppStyle.divider,
+                ],
                 Obx(
                   () => SettingsMenu(
                     title: "直播延迟档位",
-                    subtitle: "自动按协议使用不同缓冲策略，重开直播间后生效",
+                    subtitle: isIos
+                        ? "按直播协议自动调整播放速度，降低延迟，重开直播间后生效"
+                        : "自动按协议使用不同缓冲策略，重开直播间后生效",
                     value:
                         AppSettingsController.instance.mpvLiveLatencyMode.value,
                     valueMap: MpvOptionsService.liveLatencyModeLabels,
@@ -103,7 +106,46 @@ class OtherSettingsPage extends GetView<OtherSettingsController> {
                         AppSettingsController.instance.setCustomPlayerOutput,
                   ),
                 ),
-                if (Platform.isWindows) ...[
+                Obx(() {
+                  if (!settings.customPlayerOutput.value) {
+                    return const SizedBox.shrink();
+                  }
+                  final android =
+                      defaultTargetPlatform == TargetPlatform.android;
+                  final compatibility =
+                      android && settings.playerCompatMode.value;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (android && !compatibility) ...[
+                        AppStyle.divider,
+                        SettingsMenu(
+                          title: "视频输出驱动(--vo)",
+                          value: settings.videoOutputDriver.value,
+                          valueMap: controller.videoOutputDrivers,
+                          onChanged: settings.setVideoOutputDriver,
+                        ),
+                      ],
+                      AppStyle.divider,
+                      SettingsMenu(
+                        title: "音频输出驱动(--ao)",
+                        value: settings.audioOutputDriver.value,
+                        valueMap: controller.audioOutputDrivers,
+                        onChanged: settings.setAudioOutputDriver,
+                      ),
+                      if (!compatibility) ...[
+                        AppStyle.divider,
+                        SettingsMenu(
+                          title: "硬件解码器(--hwdec)",
+                          value: settings.videoHardwareDecoder.value,
+                          valueMap: controller.hardwareDecoder,
+                          onChanged: settings.setVideoHardwareDecoder,
+                        ),
+                      ],
+                    ],
+                  );
+                }),
+                if (defaultTargetPlatform == TargetPlatform.windows) ...[
                   AppStyle.divider,
                   Obx(
                     () => SettingsSwitch(
@@ -138,39 +180,6 @@ class OtherSettingsPage extends GetView<OtherSettingsController> {
                         ? "未导入"
                         : "已导入",
                     onTap: controller.importMpvConf,
-                  ),
-                ),
-                AppStyle.divider,
-                Obx(
-                  () => SettingsMenu(
-                    title: "视频输出驱动(--vo)",
-                    value:
-                        AppSettingsController.instance.videoOutputDriver.value,
-                    valueMap: controller.videoOutputDrivers,
-                    onChanged:
-                        AppSettingsController.instance.setVideoOutputDriver,
-                  ),
-                ),
-                AppStyle.divider,
-                Obx(
-                  () => SettingsMenu(
-                    title: "音频输出驱动(--ao)",
-                    value:
-                        AppSettingsController.instance.audioOutputDriver.value,
-                    valueMap: controller.audioOutputDrivers,
-                    onChanged:
-                        AppSettingsController.instance.setAudioOutputDriver,
-                  ),
-                ),
-                AppStyle.divider,
-                Obx(
-                  () => SettingsMenu(
-                    title: "硬件解码器(--hwdec)",
-                    value: AppSettingsController
-                        .instance.videoHardwareDecoder.value,
-                    valueMap: controller.hardwareDecoder,
-                    onChanged:
-                        AppSettingsController.instance.setVideoHardwareDecoder,
                   ),
                 ),
               ],

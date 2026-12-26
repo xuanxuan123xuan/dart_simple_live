@@ -14,7 +14,10 @@ class DesktopMultiWindowService {
 
   static final Set<int> _openedProcessIds = <int>{};
 
-  static bool get isSupported => Platform.isWindows || Platform.isMacOS;
+  static bool supportsPlatform(String platform) =>
+      platform == 'windows' || platform == 'macos';
+
+  static bool get isSupported => supportsPlatform(Platform.operatingSystem);
 
   static bool get hasOpenedRooms => _openedProcessIds.isNotEmpty;
 

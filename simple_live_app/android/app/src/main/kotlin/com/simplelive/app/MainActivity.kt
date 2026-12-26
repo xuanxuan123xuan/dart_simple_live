@@ -11,9 +11,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Display
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -41,6 +44,9 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getWindowState" -> result.success(buildWindowState())
+                    "getFoldableShortSide" -> result.success(
+                        foldableShortSide(call.argument<Boolean>("hasFold") == true)
+                    )
                     "exitPip" -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
                             isInPictureInPictureMode) {
@@ -55,6 +61,7 @@ class MainActivity : FlutterActivity() {
             }
         }
         emitWindowState(force = true)
+        foldableShortSide()
         backgroundPlaybackChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "simple_live/background_playback",
@@ -188,8 +195,39 @@ class MainActivity : FlutterActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        foldableShortSide()
         emitWindowState()
     }
+
+    // Remember the inner panel even if settings are opened only after folding.
+    // Never count monitors, a virtual display or the current split-screen window.
+    @Suppress("DEPRECATION")
+    private fun foldableShortSide(hasFold: Boolean = false): Double? = runCatching {
+        val manager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        // DISPLAY_CATEGORY_BUILT_IN_DISPLAYS is named in SDK 36.1.
+        val panels = if (Build.VERSION.SDK_INT >= 36) {
+            manager.getDisplays("android.hardware.display.category.BUILT_IN_DISPLAYS")
+        } else emptyArray<Display>()
+        val prefs = getPreferences(Context.MODE_PRIVATE)
+        val key = "foldableShortSide.${Build.DEVICE}"
+        val hasHinge = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+        if (panels.size < 2 && !hasFold && !hasHinge && !prefs.contains(key)) {
+            return@runCatching null
+        }
+        val displays = if (panels.size >= 2) panels.toList()
+            else listOfNotNull(manager.getDisplay(Display.DEFAULT_DISPLAY))
+        val measured = displays.mapNotNull { panel ->
+            val metrics = DisplayMetrics()
+            panel.getRealMetrics(metrics)
+            if (metrics.density <= 0f) null
+            else minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density
+        }.maxOrNull() ?: 0f
+        val previous = prefs.getFloat(key, 0f)
+        val largest = maxOf(previous, measured)
+        if (largest != previous) prefs.edit().putFloat(key, largest).apply()
+        largest.toDouble()
+    }.getOrNull()
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
         super.onMultiWindowModeChanged(isInMultiWindowMode)

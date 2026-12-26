@@ -21,6 +21,7 @@ class IphoneDuoLayoutState {
     this.primaryPane,
     this.secondaryPane,
     this.hingeAngle,
+    this.largestPanelShortSide,
     this.hingeStatus = 'unknown',
     this.supported = false,
   });
@@ -35,6 +36,7 @@ class IphoneDuoLayoutState {
   final Rect? primaryPane;
   final Rect? secondaryPane;
   final double? hingeAngle;
+  final double? largestPanelShortSide;
   final String hingeStatus;
   final bool supported;
 
@@ -56,6 +58,7 @@ class IphoneDuoLayoutState {
       primaryPane: _parseRect(raw['primaryPane']),
       secondaryPane: _parseRect(raw['secondaryPane']),
       hingeAngle: _parseDouble(raw['hingeAngle']),
+      largestPanelShortSide: _parseDouble(raw['largestPanelShortSide']),
       hingeStatus: raw['hingeStatus']?.toString() ?? 'unknown',
       supported: raw['supported'] == true,
     );
@@ -69,6 +72,8 @@ class IphoneDuoLayoutState {
         'primaryPane': _rectToList(primaryPane),
         'secondaryPane': _rectToList(secondaryPane),
         'hingeAngle': hingeAngle,
+        if (largestPanelShortSide != null)
+          'largestPanelShortSide': largestPanelShortSide,
         'hingeStatus': hingeStatus,
         'supported': supported,
       };

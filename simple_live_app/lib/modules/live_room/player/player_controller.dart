@@ -19,6 +19,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/custom_throttle.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_session.dart';
@@ -2669,10 +2670,7 @@ mixin PlayerGestureControlMixin
       return;
     }
     if (verticalDragging == false) return;
-    if (!Platform.isAndroid &&
-        !Platform.isIOS &&
-        !Platform.isWindows &&
-        !Platform.isLinux) {
+    if (!PlatformUtils.supportsPlayerGestures) {
       return;
     }
     //String text = "";
