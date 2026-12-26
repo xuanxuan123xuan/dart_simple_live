@@ -113,7 +113,9 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
             child: Obx(
               () => SettingsMenu<AppGlassMode>(
                 title: "显示效果",
-                subtitle: "档位越高越清透，同时提升折射与模糊质量；部分平台仅回退渲染质量",
+                subtitle: Theme.of(context).platform == TargetPlatform.iOS
+                    ? "仅调整应用自绘的玻璃效果，不影响主页设置中的 iOS 原生液态玻璃。"
+                    : "档位越高越清透，同时提升折射与模糊质量；部分平台仅回退渲染质量",
                 value: controller.glassMode.value,
                 valueMap: {
                   for (final mode in AppGlassMode.values) mode: mode.label,

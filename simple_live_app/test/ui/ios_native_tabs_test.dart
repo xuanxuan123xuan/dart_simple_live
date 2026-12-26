@@ -124,6 +124,40 @@ void main() {
     expect(find.text('page-2'), findsOneWidget);
   });
 
+  testWidgets('foreground retries a failed handshake once and ignores stale replies',
+      (tester) async {
+    supported = false;
+    await mount(tester);
+    final old = session;
+    final stack = tester.element(find.byType(IndexedStack));
+    supported = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(session, isNot(old));
+    expect(bar, findsNothing);
+    expect(tester.element(find.byType(IndexedStack)), same(stack));
+    await send(tester, 'selectIntent',
+        {'session': old, 'request': 1, 'id': 'follow'});
+    expect(getState()['selected'], 'category');
+    expect(calls.where((c) => c.method == 'configure'), hasLength(2));
+  });
+
+  testWidgets('turning native controls off cancels pending recovery',
+      (tester) async {
+    await mount(tester);
+    failUpdate = true;
+    await send(tester, 'selectIntent', {'request': 1, 'id': 'follow'});
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    failUpdate = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(calls.where((c) => c.method == 'configure'), hasLength(1));
+    expect(bar, findsOneWidget);
+  });
+
   testWidgets('native search syncs text and submits on a pushed route',
       (tester) async {
     await mount(tester);

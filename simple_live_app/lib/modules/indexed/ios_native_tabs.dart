@@ -76,6 +76,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   List<String> _ids = const [];
   EdgeInsets? _insets;
   bool _ready = false;
+  bool _retryOnResume = false;
   int _request = 0;
   int _version = 0;
   ({String selected, bool visible, bool badge, int request})? _last;
@@ -106,6 +107,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   }
 
   void _start() {
+    _retryOnResume = false;
     final session = '${DateTime.now().microsecondsSinceEpoch}-${++_nextId}';
     _session = session;
     _owner = this;
@@ -130,7 +132,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       if (!_owns(session)) return;
       final initial = _parseInsets(initialLayout);
       if (initial == null) {
-        _stop();
+        _failed();
         return;
       }
       _insets ??= initial;
@@ -140,6 +142,8 @@ class _IosNativeTabsState extends State<IosNativeTabs>
           ever(AppUpdateService.instance.updateAvailable, (_) => _sync());
       _watchFrame(session);
     });
+    // A lifecycle callback may run when no new frame is scheduled.
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   bool _owns(String token) => mounted && token == _session && _owner == this;
@@ -190,7 +194,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       'selected': state.selected,
       'badge': state.badge,
     });
-    if (ok != true && revision == _version && _owns(session)) setState(_stop);
+    if (ok != true && revision == _version && _owns(session)) setState(_failed);
   }
 
   EdgeInsets? _parseInsets(Object? values) {
@@ -249,7 +253,13 @@ class _IosNativeTabsState extends State<IosNativeTabs>
     }
   }
 
+  void _failed() {
+    _stop();
+    _retryOnResume = true;
+  }
+
   void _stop() {
+    _retryOnResume = false;
     _badgeWorker?.dispose();
     _badgeWorker = null;
     final session = _session;
@@ -276,6 +286,12 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // At most one new handshake per foreground transition. Never retry
+      // during configure, or re-enable a session disabled in settings.
+      if (widget.enabled && _retryOnResume && _session == null) {
+        _start();
+        return;
+      }
       _last = null;
       _sync();
     }
