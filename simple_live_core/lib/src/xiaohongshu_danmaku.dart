@@ -338,6 +338,7 @@ class XiaohongshuDanmaku implements LiveDanmaku {
   }
 
   String _messageForError(Object error) {
+    if (error is XiaohongshuWebSessionUnavailableError) return error.message;
     if (error is! CoreError) return '小红书评论连接失败，请稍后重试';
 
     switch (error.statusCode) {

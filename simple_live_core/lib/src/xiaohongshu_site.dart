@@ -17,6 +17,8 @@ import 'xiaohongshu_category_cache.dart';
 import 'xiaohongshu_danmaku.dart';
 import 'xiaohongshu_discovery_client.dart';
 
+export 'common/core_error.dart' show XiaohongshuWebSessionUnavailableError;
+
 abstract interface class XiaohongshuSessionLifecycle {
   Future<void> releaseRoom(String roomId);
 }
@@ -35,21 +37,6 @@ abstract interface class XiaohongshuHostRequestBridge {
     required String hostId,
     required String roomId,
   });
-}
-
-/// A local WebView prerequisite failure with a safe, app-authored message.
-class XiaohongshuWebSessionUnavailableError extends CoreError {
-  XiaohongshuWebSessionUnavailableError.linuxRuntime()
-      : super(
-          '未检测到可用的 Linux WebKitGTK 运行库，请安装后重试',
-          kind: CoreErrorKind.response,
-        );
-
-  XiaohongshuWebSessionUnavailableError.webView2Runtime()
-      : super(
-          '未检测到 Microsoft Edge WebView2 Runtime，请安装后重试',
-          kind: CoreErrorKind.response,
-        );
 }
 
 class XiaohongshuStreamVariant {

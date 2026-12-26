@@ -56,6 +56,21 @@ void main() {
     }
   });
 
+  test('missing desktop runtime reports the installation hint once', () async {
+    final errors = <String>[];
+    final receiver = XiaohongshuDanmaku()..onClose = errors.add;
+    var attempts = 0;
+    await receiver.start(XiaohongshuDanmakuArgs(
+      roomId: 'desktop',
+      fetchPage: (_) async {
+        attempts++;
+        throw XiaohongshuWebSessionUnavailableError.webView2Runtime();
+      },
+    ));
+    expect(errors.single, contains('WebView2 Runtime'));
+    expect(attempts, 1);
+  });
+
   test('429 pauses manual reconnect including a newly created receiver',
       () async {
     final site = XiaohongshuSite();
