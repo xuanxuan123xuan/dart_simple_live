@@ -1,6 +1,14 @@
 import 'package:flutter/material.dart';
 
 class XiaohongshuLinkOnlyNotice extends StatelessWidget {
+  static String searchTitle({
+    required bool anchors,
+    required bool available,
+  }) {
+    if (available) return anchors ? '未找到相关主播' : '未找到相关直播间';
+    return anchors ? '小红书主播搜索暂不可用' : '小红书直播搜索暂不可用';
+  }
+
   const XiaohongshuLinkOnlyNotice({
     this.title = '小红书直播搜索暂不可用',
     this.errorMessage,

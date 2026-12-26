@@ -25,9 +25,6 @@ class SearchListView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (controller.site.id == "xiaohongshu") {
-      return const Center(child: XiaohongshuLinkOnlyNotice());
-    }
     // Masonry 自适应高度，mainAxisExtent 仅 useFixedGrid 预留。
     final roomLayout = LiveRoomGridLayout.resolve(
       MediaQuery.sizeOf(context).width,
@@ -39,6 +36,28 @@ class SearchListView extends StatelessWidget {
     return KeepAliveWrapper(
       child: Obx(
         () {
+          if (controller.site.id == 'xiaohongshu' &&
+              !controller.pageLoadding.value &&
+              controller.list.isEmpty) {
+            final failed = controller.pageError.value;
+            final anchors = controller.searchMode.value == 1;
+            return Center(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.only(top: topClearance),
+                child: XiaohongshuLinkOnlyNotice(
+                  title: failed
+                      ? '小红书搜索失败'
+                      : XiaohongshuLinkOnlyNotice.searchTitle(
+                          anchors: anchors,
+                          available: controller.searchMetadata?.origin ==
+                              SearchOrigin.native,
+                        ),
+                  errorMessage: failed ? controller.errorMsg.value : null,
+                  onRetry: failed ? controller.refreshData : null,
+                ),
+              ),
+            );
+          }
           final headerSlivers = <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topClearance)),
             if (controller.site.id == "douyin" &&

@@ -122,6 +122,7 @@ class _SiteSection extends StatelessWidget {
           )
         else if (state.hasError && state.site.id == "xiaohongshu")
           XiaohongshuLinkOnlyNotice(
+            title: '小红书搜索失败',
             errorMessage: SearchAggregateErrorPresentation.message(state.error),
           )
         else if (state.hasError)
@@ -133,8 +134,13 @@ class _SiteSection extends StatelessWidget {
                 ? AppNavigator.toDouyinCookieConfig
                 : null,
           )
-        else if (state.site.id == "xiaohongshu")
-          const XiaohongshuLinkOnlyNotice()
+        else if (state.site.id == "xiaohongshu" && state.isEmpty)
+          XiaohongshuLinkOnlyNotice(
+            title: XiaohongshuLinkOnlyNotice.searchTitle(
+              anchors: query.searchMode == 1,
+              available: state.metadata?.origin == SearchOrigin.native,
+            ),
+          )
         else if (state.site.id == "douyin" &&
             query.searchMode == 1 &&
             state.isEmpty)
