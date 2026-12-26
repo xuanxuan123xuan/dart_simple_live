@@ -66,7 +66,24 @@ class AccountController extends GetxController {
     }
   }
 
-  void bilibiliLogin() {
+  Future<void> bilibiliLogin() async {
+    final native = await IosPanel.show(title: '登录哔哩哔哩', items: [
+      if (Platform.isAndroid || Platform.isIOS)
+        {'id': 'web', 'label': 'Web登录', 'subtitle': '填写用户名密码登录'},
+      {'id': 'qr', 'label': '扫码登录', 'subtitle': '使用哔哩哔哩APP扫描二维码登录'},
+      {'id': 'cookie', 'label': 'Cookie登录', 'subtitle': '手动输入Cookie登录'},
+    ]);
+    if (native.handled) {
+      switch (native.action) {
+        case 'web':
+          Get.toNamed(RoutePath.kBiliBiliWebLogin);
+        case 'qr':
+          Get.toNamed(RoutePath.kBiliBiliQRLogin);
+        case 'cookie':
+          doBiliBiliCookieLogin();
+      }
+      return;
+    }
     Utils.showBottomSheet(
       title: "登录哔哩哔哩",
       child: ListView(
@@ -135,8 +152,38 @@ class AccountController extends GetxController {
   String getHuyaCookieSummaryText() =>
       HuyaAccountService.instance.hasCookie.value ? '已配置账号' : '未登录';
 
-  void huyaTap() {
+  Future<void> huyaTap() async {
     final account = HuyaAccountService.instance;
+    final native = await IosPanel.show(title: '虎牙账号', items: [
+      {'id': 'qr', 'label': '扫码登录'},
+      if (Platform.isAndroid ||
+          Platform.isIOS ||
+          Platform.isWindows ||
+          Platform.isMacOS)
+        {'id': 'web', 'label': '网页登录'},
+      {'id': 'cookie', 'label': '手动粘贴 Cookie'},
+      if (account.hasCookie.value) {'id': 'clear', 'label': '清除 Cookie'},
+    ]);
+    if (native.handled) {
+      switch (native.action) {
+        case 'qr':
+          Get.toNamed(RoutePath.kHuyaQRLogin);
+        case 'web':
+          Get.toNamed(RoutePath.kHuyaWebLogin);
+        case 'cookie':
+          final cookie = await Utils.showEditTextDialog('',
+              title: '虎牙 Cookie', hintText: '粘贴完整 Cookie');
+          if (cookie != null && cookie.trim().isNotEmpty) {
+            account.setCookie(cookie);
+          }
+        case 'clear':
+          if (await Utils.showAlertDialog('确定清除虎牙账号 Cookie 吗？',
+              title: '清除配置')) {
+            account.clearCookie();
+          }
+      }
+      return;
+    }
     Utils.showBottomSheet(
         title: '虎牙账号',
         child: ListView(shrinkWrap: true, children: [
@@ -183,10 +230,60 @@ class AccountController extends GetxController {
         ]));
   }
 
-  void douyuLogin() {
+  Future<void> douyuLogin() async {
     final account = DouyuAccountService.instance;
     final hasCookie = account.hasCookie.value;
     final supportsInAppLogin = douyuInAppLoginAvailable(defaultTargetPlatform);
+    final native = await IosPanel.show(title: '斗鱼账号', items: [
+      if (supportsInAppLogin)
+        {'id': 'web', 'label': '网页登录', 'subtitle': '在应用内登录斗鱼并自动保存 Cookie'},
+      if (supportsInAppLogin)
+        {'id': 'qr', 'label': '扫码登录', 'subtitle': '使用斗鱼手机客户端扫码确认'},
+      if (!supportsInAppLogin)
+        {
+          'id': 'browser',
+          'label': '浏览器登录后粘贴 Cookie',
+          'subtitle': '系统浏览器登录斗鱼，再粘贴同一会话的完整 Cookie'
+        },
+      {
+        'id': 'edit',
+        'label': '手动粘贴 Cookie',
+        'subtitle': '在同一输入框粘贴 www 与 passport 域的 Cookie'
+      },
+      if (hasCookie)
+        {'id': 'view', 'label': '查看当前 Cookie', 'subtitle': '查看已保存的完整 Cookie'},
+      if (hasCookie)
+        {'id': 'copy', 'label': '复制当前 Cookie', 'subtitle': '复制到剪贴板'},
+      if (supportsInAppLogin)
+        {
+          'id': 'import',
+          'label': '从文件导入 Cookie',
+          'subtitle': '选择电脑传到手机上的 Cookie 文件'
+        },
+      if (hasCookie)
+        {'id': 'clear', 'label': '清除 Cookie', 'subtitle': '清除已保存的斗鱼 Cookie'},
+    ]);
+    if (native.handled) {
+      switch (native.action) {
+        case 'web':
+          Get.toNamed(RoutePath.kDouyuWebLogin);
+        case 'qr':
+          Get.toNamed(RoutePath.kDouyuQRLogin);
+        case 'browser':
+          await openDouyuInBrowserThenConfigCookie();
+        case 'edit':
+          await doDouyuCookieConfig();
+        case 'view':
+          showCurrentDouyuCookie();
+        case 'copy':
+          exportDouyuCookieToClipboard();
+        case 'import':
+          await importDouyuCookieFromFile();
+        case 'clear':
+          await clearDouyuCookie();
+      }
+      return;
+    }
     Utils.showBottomSheet(
       title: "斗鱼账号",
       child: ListView(
@@ -477,9 +574,47 @@ class AccountController extends GetxController {
     return DouyuAccountService.instance.summary;
   }
 
-  void xiaohongshuTap() {
+  Future<void> xiaohongshuTap() async {
     final account = XiaohongshuAccountService.instance;
-    final cookieController = TextEditingController(text: account.cookie);
+    var cookie = account.cookie;
+    while (IosPanel.available) {
+      final native = await IosPanel.show(
+        title: '配置小红书 Cookie',
+        message: '从已登录的小红书网页复制 Cookie，粘贴后保存。',
+        kind: 'form',
+        items: [
+          {
+            'id': 'cookie',
+            'label': 'Cookie',
+            'kind': 'text',
+            'value': cookie,
+            'placeholder': '粘贴 Cookie 或包含 Cookie 请求头的文本',
+            'multiline': true
+          },
+        ],
+        actions: [
+          if (account.hasCookie.value)
+            {'id': 'clear', 'label': '清除', 'destructive': true},
+          {'id': 'save', 'label': '保存'},
+        ],
+      );
+      if (!native.handled) break;
+      if (native.action == 'clear') {
+        await account.clearCookie();
+        SmartDialog.showToast('已清除小红书 Cookie');
+        return;
+      }
+      if (native.action != 'save') return;
+      cookie = native.values['cookie'] as String? ?? '';
+      if (!await account.setCookie(cookie)) {
+        SmartDialog.showToast('没有识别到有效 Cookie，请检查粘贴内容');
+        continue;
+      }
+      SmartDialog.showToast(
+          account.hasCookie.value ? '小红书 Cookie 已保存' : '已清除小红书 Cookie');
+      return;
+    }
+    final cookieController = TextEditingController(text: cookie);
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (_) => AlertDialog(
@@ -541,8 +676,57 @@ class AccountController extends GetxController {
     Get.toNamed(RoutePath.kKuaishouAccount);
   }
 
-  void douyinLogin() {
+  Future<void> douyinLogin() async {
     final hasCookie = DouyinAccountService.instance.hasCookie.value;
+    final native = await IosPanel.show(
+      title: '抖音账号',
+      items: [
+        if (Platform.isAndroid || Platform.isIOS)
+          {'id': 'web', 'label': '网页登录', 'subtitle': '在应用内登录抖音并自动保存 Cookie'},
+        if (!Platform.isAndroid && !Platform.isIOS)
+          {
+            'id': 'browser',
+            'label': '浏览器登录后粘贴 Cookie',
+            'subtitle': '使用系统浏览器打开抖音，登录后回到这里粘贴完整 Cookie'
+          },
+        {
+          'id': 'edit',
+          'label': 'Cookie登录',
+          'subtitle': '手动粘贴自己的 www.douyin.com 完整 Cookie'
+        },
+        if (hasCookie)
+          {'id': 'view', 'label': '查看当前 Cookie', 'subtitle': '可直接查看当前保存内容'},
+        if (hasCookie)
+          {'id': 'copy', 'label': '导出到剪贴板', 'subtitle': '复制当前 Cookie 文本'},
+        if (Platform.isAndroid || Platform.isIOS)
+          {
+            'id': 'import',
+            'label': '从文件导入 Cookie',
+            'subtitle': '选择电脑传到手机上的 txt/cookie 文件'
+          },
+        if (hasCookie)
+          {'id': 'clear', 'label': '清除 Cookie', 'subtitle': '清除后恢复默认 ttwid'},
+      ],
+    );
+    if (native.handled) {
+      switch (native.action) {
+        case 'web':
+          await Get.toNamed(RoutePath.kDouyinWebLogin);
+        case 'browser':
+          await openDouyinInBrowserThenConfigCookie();
+        case 'edit':
+          doDouyinCookieConfig();
+        case 'view':
+          showCurrentDouyinCookie();
+        case 'copy':
+          exportDouyinCookieToClipboard();
+        case 'import':
+          await importDouyinCookieFromFile();
+        case 'clear':
+          await clearDouyinCookie();
+      }
+      return;
+    }
     Utils.showBottomSheet(
       title: "抖音账号",
       child: ListView(
@@ -642,9 +826,63 @@ class AccountController extends GetxController {
     }
   }
 
-  void kuaishouSlotLogin(KuaishouAccountSlot slot) {
+  Future<void> kuaishouSlotLogin(KuaishouAccountSlot slot) async {
     final session = KuaishouAccountService.instance.sessionFor(slot);
     final hasCookie = session.isConfigured;
+    final native = await IosPanel.show(
+      title: '快手${getKuaishouSlotName(slot)}',
+      items: [
+        {'id': 'qr', 'label': '扫码登录', 'subtitle': '使用快手手机客户端扫码确认'},
+        if (Platform.isAndroid || Platform.isIOS)
+          {'id': 'web', 'label': 'Web登录', 'subtitle': '登录快手网页后自动读取 Cookie'},
+        if (!Platform.isAndroid && !Platform.isIOS)
+          {
+            'id': 'browser',
+            'label': '浏览器登录后粘贴 Cookie',
+            'subtitle': slot == KuaishouAccountSlot.secondary
+                ? '使用新的无痕浏览器窗口登录备用账号，再回来粘贴完整 Cookie'
+                : '使用系统浏览器打开快手直播，登录后回到这里粘贴完整 Cookie'
+          },
+        {
+          'id': 'edit',
+          'label': 'Cookie登录',
+          'subtitle': '手动粘贴 live.kuaishou.com 完整 Cookie'
+        },
+        if (hasCookie)
+          {'id': 'view', 'label': '查看当前 Cookie', 'subtitle': '可直接查看当前保存内容'},
+        if (hasCookie)
+          {'id': 'copy', 'label': '导出到剪贴板', 'subtitle': '复制当前 Cookie 文本'},
+        if (Platform.isAndroid || Platform.isIOS)
+          {
+            'id': 'import',
+            'label': '从文件导入 Cookie',
+            'subtitle': '选择电脑传到手机上的 txt/cookie 文件'
+          },
+        if (hasCookie)
+          {'id': 'clear', 'label': '清除 Cookie', 'subtitle': '清除后快手搜索和弹幕可能受限'},
+      ],
+    );
+    if (native.handled) {
+      switch (native.action) {
+        case 'qr':
+          Get.toNamed(RoutePath.kKuaishouQRLogin, arguments: slot);
+        case 'web':
+          kuaishouWebLogin(slot);
+        case 'browser':
+          await openKuaishouInBrowserThenConfigCookie(slot);
+        case 'edit':
+          await doKuaishouCookieConfig(slot);
+        case 'view':
+          showCurrentKuaishouCookie(slot);
+        case 'copy':
+          exportKuaishouCookieToClipboard(slot);
+        case 'import':
+          await importKuaishouCookieFromFile(slot);
+        case 'clear':
+          await clearKuaishouCookie(slot);
+      }
+      return;
+    }
     Utils.showBottomSheet(
       title: "快手${getKuaishouSlotName(slot)}",
       child: ListView(
@@ -767,11 +1005,36 @@ class AccountController extends GetxController {
     }
   }
 
-  void doKuaishouCookieConfig([
+  Future<void> doKuaishouCookieConfig([
     KuaishouAccountSlot slot = KuaishouAccountSlot.primary,
-  ]) {
+  ]) async {
     final account = KuaishouAccountService.instance;
     final session = account.sessionFor(slot);
+    final native = await IosPanel.show(
+      title: '配置快手${getKuaishouSlotName(slot)} Cookie',
+      message:
+          '只需粘贴完整 Cookie 或 Request Headers，不需要填写 Kww。应用会优先使用 Cookie 中的 kwfv1 自动生成弹幕签名。',
+      kind: 'form',
+      items: [
+        {
+          'id': 'cookie',
+          'label': 'Cookie',
+          'kind': 'text',
+          'value': session.cookie,
+          'placeholder': '粘贴 live.kuaishou.com 的完整 Cookie',
+          'multiline': true
+        },
+      ],
+      actions: [
+        {'id': 'save', 'label': '确定'},
+      ],
+    );
+    if (native.handled) {
+      if (native.action == 'save') {
+        _saveKuaishouCookie(slot, native.values['cookie'] as String? ?? '');
+      }
+      return;
+    }
     final cookieController = TextEditingController(text: session.cookie);
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
@@ -803,38 +1066,34 @@ class AccountController extends GetxController {
           TextButton(onPressed: () => Get.back(), child: const Text("取消")),
           TextButton(
             onPressed: () {
-              final rawInput = cookieController.text;
-              final cookie = _normalizeCookieInput(rawInput);
-              final pastedKww = _extractKuaishouKww(rawInput);
               Get.back();
-              if (cookie.isEmpty) {
-                account.clearCookieForSlot(slot);
-                SmartDialog.showToast(
-                  "已清除快手${getKuaishouSlotName(slot)} Cookie",
-                );
-              } else {
-                final saved = account.setCookieForSlot(
-                  slot,
-                  cookie,
-                  kww: pastedKww,
-                );
-                if (!saved) {
-                  SmartDialog.showToast("主账号和备用账号不能使用相同 Cookie 或 UID");
-                  return;
-                }
-                final hasKwfv1 = _parseCookieMap(cookie).containsKey("kwfv1");
-                SmartDialog.showToast(
-                  hasKwfv1 || pastedKww.isNotEmpty
-                      ? "快手 Cookie 已保存"
-                      : "Cookie 已保存，但缺少 kwfv1，弹幕可能需要重新网页登录",
-                );
-              }
+              _saveKuaishouCookie(slot, cookieController.text);
             },
             child: const Text("确定"),
           ),
         ],
       ),
     ).whenComplete(cookieController.dispose);
+  }
+
+  void _saveKuaishouCookie(KuaishouAccountSlot slot, String rawInput) {
+    final account = KuaishouAccountService.instance;
+    final cookie = _normalizeCookieInput(rawInput);
+    final pastedKww = _extractKuaishouKww(rawInput);
+    if (cookie.isEmpty) {
+      account.clearCookieForSlot(slot);
+      SmartDialog.showToast('已清除快手${getKuaishouSlotName(slot)} Cookie');
+    } else {
+      final saved = account.setCookieForSlot(slot, cookie, kww: pastedKww);
+      if (!saved) {
+        SmartDialog.showToast('主账号和备用账号不能使用相同 Cookie 或 UID');
+        return;
+      }
+      final hasKwfv1 = _parseCookieMap(cookie).containsKey('kwfv1');
+      SmartDialog.showToast(hasKwfv1 || pastedKww.isNotEmpty
+          ? '快手 Cookie 已保存'
+          : 'Cookie 已保存，但缺少 kwfv1，弹幕可能需要重新网页登录');
+    }
   }
 
   void showCurrentKuaishouCookie([
