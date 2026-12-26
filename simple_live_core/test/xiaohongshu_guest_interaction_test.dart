@@ -133,6 +133,22 @@ void main() {
     expect(page.releases, 2);
   });
 
+  test('dedicated viewing page skips H5 and owns room cleanup', () async {
+    final viewingPage = _GuestPage();
+    site.interactionBridge = viewingPage;
+    await receiver.start(args);
+    await receiver.stop();
+    expect(viewingPage.cursors, [0]);
+    expect(viewingPage.releases, 1);
+    expect(page.cursors, isEmpty);
+    expect(page.releases, 0);
+    expect(direct, 0);
+    site.interactionBridge = null;
+    await site.getInteractionPage(_room, 9);
+    expect(direct, 1);
+    expect(page.cursors, [9]);
+  });
+
   test('one-shot interaction still falls back to the guest page', () async {
     final batch = await site.getInteractionPage(_room, 9);
     expect(batch.endTimestamp, 10);

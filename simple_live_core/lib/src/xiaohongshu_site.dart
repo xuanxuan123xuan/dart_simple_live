@@ -115,6 +115,7 @@ class XiaohongshuRoomSnapshot {
 class XiaohongshuSite implements RefreshableCategories {
   XiaohongshuSite({
     this.requestBridge,
+    this.interactionBridge,
     CategorySnapshotStore? categorySnapshotStore,
     DateTime Function()? now,
   }) {
@@ -149,6 +150,10 @@ class XiaohongshuSite implements RefreshableCategories {
   static const stopInfoPath = '/api/sns/red/live/h5/v1/room/stop_info_2c';
 
   XiaohongshuRequestBridge? requestBridge;
+
+  /// A dedicated viewing page can supply comments independently of H5 room
+  /// requests, including on devices without a general-purpose web session.
+  XiaohongshuRequestBridge? interactionBridge;
   XiaohongshuDiscoveryRequestBridge? _discoveryRequestBridge;
 
   XiaohongshuDiscoveryRequestBridge? get discoveryRequestBridge =>
@@ -422,16 +427,20 @@ class XiaohongshuSite implements RefreshableCategories {
     int startTimestamp,
     CoreCancellation? cancellation,
   ) async {
-    final response = await _requestH5(
-        interactionPath,
-        {
-          'roomId': roomId,
-          'startTimestamp': startTimestamp,
-          'size': 10,
-          'needPraise': true,
-          'needViewer': true,
-        },
-        cancellation: cancellation);
+    final query = <String, dynamic>{
+      'roomId': roomId,
+      'startTimestamp': startTimestamp,
+      'size': 10,
+      'needPraise': true,
+      'needViewer': true,
+    };
+    final bridge = interactionBridge;
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
+    final response = bridge == null
+        ? await _requestH5(interactionPath, query, cancellation: cancellation)
+        : await bridge.request(
+            method: 'GET', path: interactionPath, query: query);
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
     return XiaohongshuInteractionPage.fromResponse(response);
   }
 
@@ -513,7 +522,7 @@ class XiaohongshuSite implements RefreshableCategories {
       onStop: () async {
         token?.cancel();
         token = null;
-        final bridge = requestBridge;
+        final bridge = interactionBridge ?? requestBridge;
         if (bridge is XiaohongshuSessionLifecycle) {
           await (bridge as XiaohongshuSessionLifecycle).releaseRoom(roomId);
         }
