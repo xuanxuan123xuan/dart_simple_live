@@ -41,7 +41,7 @@ class WebviewWindow {
   void CreateAndShow(const std::wstring &title, int height, int width,
                      const std::wstring &userDataFolder,
                      int windowPosX, int windowPosY, bool useWindowPositionAndSize,
-                     bool openMaximized, bool openHidden,
+                     bool openMaximized, bool openHidden, bool renderWhileHidden,
                      bool denyCameraAndMicrophone, CreateCallback callback);
 
 

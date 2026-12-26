@@ -30,6 +30,10 @@ class CreateConfiguration {
   /// WebView2 startup, so hiding after `create` returns is too late there.
   final bool openHidden;
 
+  /// Windows only. Keep layout and live updates running in the WebView2
+  /// controller even though its parent HWND starts hidden.
+  final bool renderWhileHidden;
+
   /// Windows only. Deny every camera and microphone permission request the
   /// page (or any frame in it) makes, instead of handing it to Windows, which
   /// prompts the user on the app's behalf.
@@ -51,6 +55,7 @@ class CreateConfiguration {
     this.useWindowPositionAndSize = false,
     this.openMaximized = false,
     this.openHidden = false,
+    this.renderWhileHidden = false,
     this.denyCameraAndMicrophone = false,
   });
 
@@ -73,6 +78,7 @@ class CreateConfiguration {
         "useWindowPositionAndSize": useWindowPositionAndSize,
         "openMaximized": openMaximized,
         "openHidden": openHidden,
+        "renderWhileHidden": renderWhileHidden,
         "denyCameraAndMicrophone": denyCameraAndMicrophone,
       };
 }

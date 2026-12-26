@@ -53,7 +53,7 @@ WebviewWindow::~WebviewWindow() {
 void WebviewWindow::CreateAndShow(const std::wstring &title, int height, int width,
                                   const std::wstring &userDataFolder,
                                   int windowPosX, int windowPosY, bool useWindowPositionAndSize,
-                                  bool openMaximized, bool openHidden,
+                                  bool openMaximized, bool openHidden, bool renderWhileHidden,
                                   bool denyCameraAndMicrophone,
                                   CreateCallback callback) {
 
@@ -116,7 +116,7 @@ void WebviewWindow::CreateAndShow(const std::wstring &title, int height, int wid
         }
       });
 
-  if (openHidden) {
+  if (openHidden && !renderWhileHidden) {
     web_view_->SetVisible(false);
   }
 

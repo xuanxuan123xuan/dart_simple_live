@@ -97,6 +97,7 @@ void WebviewWindowPlugin::HandleMethodCall(
         utf8_to_wide(title), int(height), int(width),
         utf8_to_wide(userDataFolder), int(windowPosX), int(windowPosY),
         useWindowPositionAndSize, openMaximized, openHidden,
+        optional_bool("renderWhileHidden"),
         denyCameraAndMicrophone,
         [this, window_id, result(result2), failed](bool succeed) mutable {
           if (!succeed) {
