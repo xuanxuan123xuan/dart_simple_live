@@ -86,6 +86,29 @@ void main() {
     expect(service.pageUrl.value, isNull);
   });
 
+  test('room status returned during account replacement is discarded', () async {
+    final service = XiaohongshuWebSessionService(platformSupported: () => true);
+    final status = service.request(
+      method: 'GET',
+      path: XiaohongshuSite.statusPath,
+      query: {'roomId': room},
+    );
+    final cancelled = expectLater(status, throwsA(isA<CoreCancelledError>()));
+    await Future<void>.delayed(Duration.zero);
+    service.evaluate = (script) async {
+      service.receive({
+        'id': args(script)['id'],
+        'ok': true,
+        'status': 200,
+        'data': {'success': true},
+      });
+      await service.cookieChanged('');
+    };
+    service.loaded();
+    await cancelled;
+    expect(service.pageUrl.value, isNull);
+  });
+
   test('write methods and unknown paths are rejected before page creation',
       () async {
     final service = XiaohongshuWebSessionService(platformSupported: () => true);

@@ -86,7 +86,9 @@ class XiaohongshuWebSessionService extends GetxService
     if (uri == null ||
         uri.scheme != 'https' ||
         uri.userInfo.isNotEmpty ||
-        uri.port != 443) return false;
+        uri.port != 443) {
+      return false;
+    }
     final host = uri.host.toLowerCase();
     final path = uri.path.isEmpty ? '/' : uri.path;
     if (host == 'edith.xiaohongshu.com') return path == '/';
@@ -157,7 +159,9 @@ class XiaohongshuWebSessionService extends GetxService
 
   void loadedHost({String? url, int? sessionRevision}) {
     if ((url != null && url != hostPageUrl.value) ||
-        (sessionRevision != null && sessionRevision != hostRevision.value)) return;
+        (sessionRevision != null && sessionRevision != hostRevision.value)) {
+      return;
+    }
     if (_hostReady?.isCompleted == false) _hostReady!.complete();
   }
 
@@ -506,7 +510,9 @@ class XiaohongshuWebSessionService extends GetxService
       await _cookieChange;
       if (_closed ||
           (roomId != null && (_roomEpoch[roomId] ?? 0) != epoch) ||
-          _roomSessionEpoch != sessionEpoch) throw CoreCancelledError();
+          _roomSessionEpoch != sessionEpoch) {
+        throw CoreCancelledError();
+      }
       return _request(method, path, query, body, epoch);
     });
     _queue = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
@@ -556,32 +562,37 @@ class XiaohongshuWebSessionService extends GetxService
       pageUrl.value = url;
     }
     final sessionEpoch = _roomSessionEpoch;
+    void checkCurrent() {
+      _checkRoom(roomId, epoch);
+      if (sessionEpoch != _roomSessionEpoch) throw CoreCancelledError();
+    }
+
     for (var attempt = 0; attempt < 2; attempt++) {
       final id = '${++_sequence}';
       final completer = Completer<dynamic>();
       try {
         final ready = _ready!;
         await ready.future.timeout(requestTimeout);
-        if (sessionEpoch != _roomSessionEpoch) throw CoreCancelledError();
-        _checkRoom(roomId, epoch);
+        checkCurrent();
         final run = evaluate;
         if (run == null) throw CoreError('此设备无法建立小红书网页会话');
         completer.future.ignore();
         _pending[id] = completer;
         _pendingRooms[id] = roomId;
         await run(buildRequestScript(id: id, path: path, query: parameters));
-        return await completer.future.timeout(requestTimeout);
+        final data = await completer.future.timeout(requestTimeout);
+        checkCurrent();
+        return data;
       } on CoreError catch (error) {
+        checkCurrent();
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
           if (path == XiaohongshuSite.interactionPath) rethrow;
           continue;
         }
-        if (error is CoreCancelledError) rethrow;
-        await releaseRoom(roomId);
         rethrow;
       } on TimeoutException {
-        await releaseRoom(roomId);
+        checkCurrent();
         throw CoreError('小红书网页会话超时', kind: CoreErrorKind.network);
       } finally {
         _pending.remove(id);
