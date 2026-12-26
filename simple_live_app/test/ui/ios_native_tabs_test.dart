@@ -29,6 +29,8 @@ import 'package:simple_live_app/modules/multi_room/multi_room_page.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
+import 'package:simple_live_app/services/profile_backup_service.dart';
+import 'package:simple_live_app/modules/sync/profile_backup/profile_import_dialog.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
@@ -273,6 +275,69 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(await answer, false);
+  });
+
+  testWidgets(
+      'native import requires an explicit selection and excludes accounts by default',
+      (tester) async {
+    await mount(tester);
+    late Map request;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(panels,
+        (call) async {
+      request = call.arguments as Map;
+      return true;
+    });
+    const detail = ProfileCategoryInfo(count: 1, detail: '1 项');
+    final pending = ProfileImportDialog.show(ProfileInspection(
+      kind: ProfilePackageKind.profile,
+      payload: const {},
+      categories: const {
+        ProfileCategory.settings: detail,
+        ProfileCategory.accounts: detail,
+      },
+    ));
+    await tester.pump();
+    final items = (request['items'] as List).cast<Map>();
+    expect(items.singleWhere((i) => i['id'] == 'accounts')['value'], isFalse);
+    expect(items.singleWhere((i) => i['id'] == 'overwrite')['value'], isFalse);
+    expect(
+        await reply(
+            tester,
+            {
+              ...request,
+              'values': {'unknown': true}
+            },
+            event: 'validate'),
+        '请至少选择一项');
+    await reply(tester, {
+      ...request,
+      'action': 'import',
+      'values': {'settings': true, 'follows': true, 'overwrite': false}
+    });
+    final decision = await pending;
+    expect(decision!.categories, {ProfileCategory.settings});
+    expect(decision.overwrite, isFalse);
+  });
+
+  testWidgets(
+      'missing acknowledgement closes the native request without a second dialog',
+      (tester) async {
+    await mount(tester);
+    final delayed = Completer<bool>();
+    final methods = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(panels,
+        (call) async {
+      methods.add(call.method);
+      if (call.method == 'present') return delayed.future;
+      return true;
+    });
+    final pending = Utils.showAlertDialog('确认删除？');
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    delayed.complete(true);
+    expect(await pending, isFalse);
+    expect(methods, ['present', 'dismiss']);
+    expect(find.byType(AlertDialog), findsNothing);
   });
 
   testWidgets('native search syncs text and submits on a pushed route',

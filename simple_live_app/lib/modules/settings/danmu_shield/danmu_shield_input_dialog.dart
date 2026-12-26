@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class DanmuShieldInputDialog extends StatefulWidget {
   const DanmuShieldInputDialog({
@@ -23,6 +26,58 @@ class DanmuShieldInputDialog extends StatefulWidget {
   final String? description;
   final String submitLabel;
   final bool multiline;
+
+  Future<void> show() async {
+    var draft = initialValue;
+    var message = description ?? '';
+    while (IosPanel.available) {
+      final panel = await IosPanel.show(
+        kind: 'form',
+        title: title,
+        message: message,
+        items: [
+          {
+            'id': 'draft',
+            'kind': 'text',
+            'label': hintText,
+            'value': draft,
+            'placeholder': hintText,
+            'multiline': multiline
+          },
+        ],
+        actions: [
+          {'id': 'save', 'label': submitLabel}
+        ],
+        validate: (values) => (values['draft'] as String? ?? '').trim().isEmpty
+            ? emptyMessage
+            : null,
+      );
+      if (!panel.handled) break;
+      if (panel.action != 'save') return;
+      draft = panel.values['draft'] as String? ?? draft;
+      // A duplicate preset can open its own confirmation. Close this panel
+      // first, and restore the draft if that confirmation is cancelled.
+      try {
+        if (await onSubmit(draft.trim())) return;
+      } catch (_) {
+        message = failureMessage;
+      }
+    }
+    await Utils.showDialogSafe<void>(
+      context: Get.context!,
+      builder: (_) => DanmuShieldInputDialog(
+        title: title,
+        initialValue: draft,
+        description: description,
+        hintText: hintText,
+        emptyMessage: emptyMessage,
+        failureMessage: failureMessage,
+        submitLabel: submitLabel,
+        multiline: multiline,
+        onSubmit: onSubmit,
+      ),
+    );
+  }
 
   @override
   State<DanmuShieldInputDialog> createState() => _DanmuShieldInputDialogState();

@@ -28,6 +28,10 @@ class SyncProgressDialog {
       ];
 
   static void show(SyncProgress progress) {
+    if (_native) {
+      update(progress);
+      return;
+    }
     _progress.value = progress;
     final generation = ++_generation;
     if (IosPanel.available) {
@@ -39,9 +43,9 @@ class SyncProgressDialog {
         dismissible: false,
         items: _items(progress),
       ).then((result) {
-        if (!result.handled && generation == _generation) {
+        if (generation == _generation) {
           _native = false;
-          _showFlutter();
+          if (!result.handled) _showFlutter();
         }
       }));
       return;

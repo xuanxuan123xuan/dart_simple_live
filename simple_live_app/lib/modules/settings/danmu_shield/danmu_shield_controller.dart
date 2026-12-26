@@ -9,6 +9,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_input_dialog.dart';
 
 class DanmuShieldController extends BaseController {
@@ -222,8 +223,23 @@ class DanmuShieldController extends BaseController {
     }
   }
 
-  void exportPresetText() {
+  Future<void> exportPresetText() async {
     final content = settingsController.generateShieldPresetJson();
+    if (IosPanel.available) {
+      final panel = await IosPanel.show(
+        title: '导出屏蔽预设',
+        kind: 'form',
+        message: content,
+        cancel: '关闭',
+        actions: [
+          {'id': 'copy', 'label': '复制'}
+        ],
+      );
+      if (panel.handled) {
+        if (panel.action == 'copy') Utils.copyToClipboard(content);
+        return;
+      }
+    }
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (dialogContext) => AlertDialog(
@@ -278,22 +294,19 @@ class DanmuShieldController extends BaseController {
   }
 
   Future<void> importPresetText() async {
-    await Utils.showDialogSafe<void>(
-      context: Get.context!,
-      builder: (_) => DanmuShieldInputDialog(
-        title: "导入屏蔽预设",
-        hintText: "粘贴导出的 JSON 内容",
-        emptyMessage: "内容为空",
-        failureMessage: "导入失败，请检查内容是否正确",
-        submitLabel: "导入",
-        multiline: true,
-        onSubmit: (value) async {
-          await settingsController.importShieldPresetJson(value);
-          SmartDialog.showToast("导入成功，当前配置和预设已更新");
-          return true;
-        },
-      ),
-    );
+    await DanmuShieldInputDialog(
+      title: "导入屏蔽预设",
+      hintText: "粘贴导出的 JSON 内容",
+      emptyMessage: "内容为空",
+      failureMessage: "导入失败，请检查内容是否正确",
+      submitLabel: "导入",
+      multiline: true,
+      onSubmit: (value) async {
+        await settingsController.importShieldPresetJson(value);
+        SmartDialog.showToast("导入成功，当前配置和预设已更新");
+        return true;
+      },
+    ).show();
   }
 
   @override

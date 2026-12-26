@@ -437,17 +437,14 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     required String failureMessage,
     required Future<bool> Function(String) onConfirm,
   }) {
-    Utils.showDialogSafe<void>(
-      context: Get.context!,
-      builder: (_) => DanmuShieldInputDialog(
-        title: title,
-        initialValue: initialValue,
-        hintText: hintText,
-        emptyMessage: emptyMessage,
-        failureMessage: failureMessage,
-        onSubmit: onConfirm,
-      ),
-    );
+    DanmuShieldInputDialog(
+      title: title,
+      initialValue: initialValue,
+      hintText: hintText,
+      emptyMessage: emptyMessage,
+      failureMessage: failureMessage,
+      onSubmit: onConfirm,
+    ).show();
   }
 
   Widget _buildEmptyBox(String text) {
@@ -466,41 +463,24 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
 
   void _showSavePresetDialog([String? originalName]) {
     final editing = originalName != null;
-    Utils.showDialogSafe<void>(
-      context: Get.context!,
-      builder: (_) => DanmuShieldInputDialog(
-        title: editing ? "编辑屏蔽预设" : "保存屏蔽预设",
-        description: editing ? "保存后，预设会使用当前的关键词和用户分组。" : null,
-        initialValue: originalName ?? '',
-        hintText: "输入一个预设名称",
-        emptyMessage: "请输入预设名称",
-        failureMessage: editing ? "更新屏蔽预设失败" : "保存屏蔽预设失败",
-        onSubmit: (name) =>
-            controller.savePreset(name, originalName: originalName),
-      ),
-    );
+    DanmuShieldInputDialog(
+      title: editing ? "编辑屏蔽预设" : "保存屏蔽预设",
+      description: editing ? "保存后，预设会使用当前的关键词和用户分组。" : null,
+      initialValue: originalName ?? '',
+      hintText: "输入一个预设名称",
+      emptyMessage: "请输入预设名称",
+      failureMessage: editing ? "更新屏蔽预设失败" : "保存屏蔽预设失败",
+      onSubmit: (name) =>
+          controller.savePreset(name, originalName: originalName),
+    ).show();
   }
 
-  void _showDeletePresetDialog(String name) {
-    Utils.showDialogSafe<dynamic>(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("删除屏蔽预设"),
-        content: Text('确定要删除“$name”吗？'),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: const Text("取消"),
-          ),
-          FilledButton(
-            onPressed: () async {
-              Get.back();
-              await controller.deletePreset(name);
-            },
-            child: const Text("删除"),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showDeletePresetDialog(String name) async {
+    final owner = controller;
+    if (await Utils.showAlertDialog('确定要删除“$name”吗？',
+            title: '删除屏蔽预设', confirm: '删除') &&
+        !owner.isClosed) {
+      await owner.deletePreset(name);
+    }
   }
 }

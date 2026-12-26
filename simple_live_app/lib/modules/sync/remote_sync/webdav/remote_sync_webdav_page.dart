@@ -5,6 +5,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
@@ -75,6 +76,36 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
   }
 
   Future<void> _showUploadOptions() async {
+    if (IosPanel.available) {
+      final owner = controller;
+      final accounts = WebDAVRestoreItem.values.where((e) => e.siteId != null);
+      final result = await IosPanel.show(
+        title: '选择要备份的账号',
+        message: '默认仅备份设置、关注、历史和屏蔽数据。勾选后将同时上传对应账号。',
+        items: [
+          for (final item in accounts)
+            {
+              'id': item.name,
+              'label': item.label,
+              'kind': 'toggle',
+              'value': false
+            }
+        ],
+        actions: [
+          {'id': 'upload', 'label': '继续上传'}
+        ],
+      );
+      if (owner.isClosed) return;
+      if (result.handled) {
+        if (result.action == 'upload') {
+          await owner.doWebDAVUpload(accountSites: {
+            for (final item in accounts)
+              if (result.values[item.name] == true) item.siteId!
+          });
+        }
+        return;
+      }
+    }
     final sites = <String>{}.obs;
     final proceed = await Utils.showBottomSheet<bool>(
       title: '选择要备份的账号',
@@ -114,6 +145,74 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
   Future<void> _showRestoreOptions() async {
     final webDAVController = controller;
     final selection = webDAVController.restoreItems;
+    if (IosPanel.available) {
+      final draft = selection.toSet();
+      var overwrite = webDAVController.overwriteFollows.value;
+      const all = WebDAVRestoreItem.values;
+      List<Map<String, Object>> rows() => [
+            {
+              'id': 'all',
+              'label': '全选',
+              'kind': 'toggle',
+              'value': draft.length == all.length
+            },
+            if (draft.contains(WebDAVRestoreItem.follows))
+              {
+                'id': 'overwrite',
+                'kind': 'toggle',
+                'label': '覆盖本地关注和标签',
+                'subtitle': '默认合并标签增删，保留本地新增关注。开启后用备份替换。',
+                'value': overwrite
+              },
+            for (final item in all)
+              {
+                'id': item.name,
+                'label': item.label,
+                'kind': 'toggle',
+                'value': draft.contains(item)
+              }
+          ];
+      final result = await IosPanel.show(
+        title: '选择恢复范围',
+        tag: 'webdavRestore',
+        items: rows(),
+        actions: [
+          {'id': 'restore', 'label': '继续恢复'}
+        ],
+        validate: (values) =>
+            all.any((item) => values[item.name] == true) ? null : '请至少选择一项',
+        onChange: (id, value) {
+          if (id == 'overwrite') {
+            overwrite = value == true;
+            return;
+          }
+          if (id == 'all') {
+            draft.clear();
+            if (value == true) draft.addAll(all);
+          } else {
+            final item = all.byName(id);
+            if (value == true) {
+              draft.add(item);
+            } else {
+              draft.remove(item);
+            }
+          }
+          IosPanel.update('webdavRestore', items: rows());
+        },
+      );
+      if (webDAVController.isClosed) return;
+      if (result.handled) {
+        final chosen =
+            all.where((item) => result.values[item.name] == true).toSet();
+        if (result.action != 'restore' || chosen.isEmpty) return;
+        selection.assignAll(chosen);
+        webDAVController.overwriteFollows.value =
+            chosen.contains(WebDAVRestoreItem.follows) &&
+                result.values['overwrite'] == true;
+        await webDAVController.doWebDAVRecovery();
+        return;
+      }
+    }
     final proceed = await Utils.showBottomSheet<bool>(
       title: '选择恢复范围',
       child: Builder(

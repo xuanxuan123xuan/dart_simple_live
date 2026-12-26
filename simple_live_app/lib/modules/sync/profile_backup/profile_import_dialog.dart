@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 /// 导入前的确认结果：勾选了哪些分类、是否覆盖本地数据。
 class ProfileImportDecision {
@@ -37,7 +38,49 @@ class ProfileImportDialog extends StatefulWidget {
   static Future<ProfileImportDecision?> show(
     ProfileInspection inspection, {
     Set<ProfileCategory>? preselected,
-  }) {
+  }) async {
+    if (IosPanel.available) {
+      final available = inspection.availableCategories;
+      final initial = initialSelection(inspection, preselected);
+      Set<ProfileCategory> selected(Map<String, dynamic> values) =>
+          available.where((c) => values[c.name] == true).toSet();
+      final panel = await IosPanel.show(
+        title: '导入配置包',
+        message: _headerText(inspection),
+        kind: 'form',
+        items: [
+          for (final c in available)
+            {
+              'id': c.name,
+              'label': c.title,
+              'kind': 'toggle',
+              'subtitle': [
+                c.subtitle,
+                if (inspection.categories[c] case final info?) info.detail
+              ].join(' · '),
+              'value': initial.contains(c),
+            },
+          {
+            'id': 'overwrite',
+            'label': '覆盖本地数据',
+            'kind': 'toggle',
+            'subtitle': '默认合并。开启后先清空本机对应数据再导入。',
+            'value': false
+          },
+        ],
+        actions: [
+          {'id': 'import', 'label': '确认导入'}
+        ],
+        validate: (values) => selected(values).isEmpty ? '请至少选择一项' : null,
+      );
+      if (panel.handled) {
+        final categories = selected(panel.values);
+        if (panel.action != 'import' || categories.isEmpty) return null;
+        return ProfileImportDecision(
+            categories: categories,
+            overwrite: panel.values['overwrite'] == true);
+      }
+    }
     return Utils.showDialogSafe<ProfileImportDecision>(
       context: Get.context!,
       builder: (_) => ProfileImportDialog(
@@ -49,6 +92,15 @@ class ProfileImportDialog extends StatefulWidget {
 
   @override
   State<ProfileImportDialog> createState() => _ProfileImportDialogState();
+
+  static Set<ProfileCategory> initialSelection(
+      ProfileInspection inspection, Set<ProfileCategory>? preselected) {
+    final available = inspection.availableCategories;
+    final selected =
+        available.where((c) => preselected?.contains(c) == true).toSet();
+    if (selected.isNotEmpty) return selected;
+    return available.where((c) => c != ProfileCategory.accounts).toSet();
+  }
 }
 
 class _ProfileImportDialogState extends State<ProfileImportDialog> {
@@ -60,16 +112,8 @@ class _ProfileImportDialogState extends State<ProfileImportDialog> {
   void initState() {
     super.initState();
     _available = widget.inspection.availableCategories;
-    final preselected = widget.preselected;
-    if (preselected != null) {
-      _selected.addAll(_available.where(preselected.contains));
-    }
-    if (_selected.isEmpty) {
-      // 默认全选，但账号登录信息涉及 Cookie，需要用户自己确认。
-      _selected.addAll(
-        _available.where((category) => category != ProfileCategory.accounts),
-      );
-    }
+    _selected.addAll(ProfileImportDialog.initialSelection(
+        widget.inspection, widget.preselected));
   }
 
   @override
@@ -89,7 +133,7 @@ class _ProfileImportDialogState extends State<ProfileImportDialog> {
               Padding(
                 padding: AppStyle.edgeInsetsV12,
                 child: Text(
-                  _headerText(),
+                  _headerText(widget.inspection),
                   style: Get.textTheme.bodySmall,
                 ),
               ),
@@ -136,7 +180,9 @@ class _ProfileImportDialogState extends State<ProfileImportDialog> {
       dense: true,
       title: Text(category.title),
       subtitle: Text(
-        info == null ? category.subtitle : "${category.subtitle} · ${info.detail}",
+        info == null
+            ? category.subtitle
+            : "${category.subtitle} · ${info.detail}",
         style: Get.textTheme.bodySmall,
       ),
       value: _selected.contains(category),
@@ -150,29 +196,28 @@ class _ProfileImportDialogState extends State<ProfileImportDialog> {
       controlAffinity: ListTileControlAffinity.trailing,
     );
   }
+}
 
-  String _headerText() {
-    final inspection = widget.inspection;
-    final parts = <String>[];
-    switch (inspection.kind) {
-      case ProfilePackageKind.profile:
-        parts.add("Simple Live 配置包");
-        break;
-      case ProfilePackageKind.legacyProfile:
-        parts.add("旧版配置包");
-        break;
-      case ProfilePackageKind.legacyDataFile:
-        parts.add("旧版数据文件");
-        break;
-    }
-    final appVersion = inspection.appVersion;
-    if (appVersion != null && appVersion.isNotEmpty) {
-      parts.add("v$appVersion");
-    }
-    final exportedAt = DateTime.tryParse(inspection.exportedAt ?? "");
-    if (exportedAt != null) {
-      parts.add("导出于 ${Utils.dateFormatWithYear.format(exportedAt.toLocal())}");
-    }
-    return "${parts.join(" · ")}\n已识别到以下内容，勾选后确认导入。";
+String _headerText(ProfileInspection inspection) {
+  final parts = <String>[];
+  switch (inspection.kind) {
+    case ProfilePackageKind.profile:
+      parts.add("Simple Live 配置包");
+      break;
+    case ProfilePackageKind.legacyProfile:
+      parts.add("旧版配置包");
+      break;
+    case ProfilePackageKind.legacyDataFile:
+      parts.add("旧版数据文件");
+      break;
   }
+  final appVersion = inspection.appVersion;
+  if (appVersion != null && appVersion.isNotEmpty) {
+    parts.add("v$appVersion");
+  }
+  final exportedAt = DateTime.tryParse(inspection.exportedAt ?? "");
+  if (exportedAt != null) {
+    parts.add("导出于 ${Utils.dateFormatWithYear.format(exportedAt.toLocal())}");
+  }
+  return "${parts.join(" · ")}\n已识别到以下内容，勾选后确认导入。";
 }
