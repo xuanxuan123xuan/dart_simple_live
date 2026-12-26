@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
@@ -215,7 +216,7 @@ class FollowUserItem extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
-                          child: item.liveStatus.value == 2
+                          child: item.displayLiveStatus == 2
                               ? Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -324,7 +325,7 @@ class FollowUserItem extends StatelessWidget {
                         _buildStatusDot(),
                         const SizedBox(width: 4),
                         Text(
-                          getStatus(item.liveStatus.value),
+                          getStatus(item.displayLiveStatus),
                           style: subtitleStyle,
                         ),
                       ],
@@ -401,7 +402,7 @@ class FollowUserItem extends StatelessWidget {
     const avatarOverlap = 16.0;
     const contentInset = 12.0;
     const avatarNameOffset = avatarSize + 8;
-    final showHeaderUserName = item.liveStatus.value == 2;
+    final showHeaderUserName = item.displayLiveStatus == 2;
     final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
       color: Colors.grey.shade600,
       height: 1.15,
@@ -677,8 +678,8 @@ class FollowUserItem extends StatelessWidget {
                   ),
                   _buildInfoChip(
                     context,
-                    label: getStatus(item.liveStatus.value),
-                    active: item.liveStatus.value == 2,
+                    label: getStatus(item.displayLiveStatus),
+                    active: item.displayLiveStatus == 2,
                   ),
                   if (playing)
                     _buildInfoChip(
@@ -731,14 +732,14 @@ class FollowUserItem extends StatelessWidget {
     bool compact = false,
   }) {
     final theme = Theme.of(context);
-    if (item.liveStatus.value != 2) {
-      final isUnconfirmed = item.liveStatus.value == 0;
+    if (item.displayLiveStatus != 2) {
+      final isUnconfirmed = item.displayLiveStatus == 0;
       return Container(
         color: theme.colorScheme.surfaceContainerHighest,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Text(
-          isUnconfirmed ? "未确认" : "未直播",
+          isUnconfirmed ? getStatus(0) : "未直播",
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: (compact
@@ -804,7 +805,7 @@ class FollowUserItem extends StatelessWidget {
   }
 
   Widget _buildStatusDot({double size = 8}) {
-    final active = item.liveStatus.value == 2;
+    final active = item.displayLiveStatus == 2;
     return Container(
       width: size,
       height: size,
@@ -916,7 +917,7 @@ class FollowUserItem extends StatelessWidget {
   Site get _site => Sites.allSites[item.siteId]!;
 
   String get _coverImage {
-    if (item.liveStatus.value != 2) {
+    if (item.displayLiveStatus != 2) {
       return "";
     }
     return item.roomCover.trim();
@@ -924,7 +925,7 @@ class FollowUserItem extends StatelessWidget {
 
   String _displayRoomTitle() {
     final title = item.roomTitle.trim();
-    if (item.liveStatus.value == 2) {
+    if (item.displayLiveStatus == 2) {
       if (title.isNotEmpty) {
         return title;
       }
@@ -934,7 +935,7 @@ class FollowUserItem extends StatelessWidget {
   }
 
   String _cardRoomText() {
-    return item.liveStatus.value == 2 ? _displayRoomTitle() : item.userName;
+    return item.displayLiveStatus == 2 ? _displayRoomTitle() : item.userName;
   }
 
   String getStatus(int status) {
@@ -942,7 +943,7 @@ class FollowUserItem extends StatelessWidget {
       return "直播中";
     }
     if (status == 0) {
-      return "未确认";
+      return item.siteId == Constant.kXiaohongshu ? "暂无法确认" : "未确认";
     }
     return "未开播";
   }

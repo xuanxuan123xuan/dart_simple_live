@@ -95,11 +95,16 @@ class LiveRoomDetailLoader {
       final resolvedHostId = snapshot is XiaohongshuRoomSnapshot
           ? normalizeXiaohongshuHostId(snapshot.hostId)
           : null;
-      final hostMatches =
-          hostId == null || resolvedHostId == null || hostId == resolvedHostId;
+      final hostMatches = hostId == null || hostId == resolvedHostId;
+      final verifiedRoom = detail.roomId == roomId ||
+          (detail.resolvedLiveStatus == LiveStatusState.live &&
+              resolvedHostId != null &&
+              snapshot is XiaohongshuRoomSnapshot &&
+              snapshot.live &&
+              snapshot.roomId == detail.roomId);
       final retainedHostId =
           resolvedHostId?.isNotEmpty == true ? resolvedHostId : hostId;
-      if (hostMatches) {
+      if (hostMatches && verifiedRoom) {
         _xiaohongshuSite = site;
         _xiaohongshuRoomId = detail.roomId;
         _xiaohongshuHostId = retainedHostId;

@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:hive/hive.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart'
     show FollowPin, FollowTagState;
@@ -65,7 +66,7 @@ class FollowUser with FollowPin {
   bool? pinOverride;
 
   @override
-  bool get isLiveForPin => liveStatus.value == 2;
+  bool get isLiveForPin => displayLiveStatus == 2;
 
   @HiveField(8)
   String roomTitle;
@@ -108,6 +109,14 @@ class FollowUser with FollowPin {
 
   /// 本次网络核验状态，仅存在于运行时，不持久化。
   Rx<FollowLiveCheckState> liveCheckState = FollowLiveCheckState.unknown.obs;
+
+  // Retain the last confirmed status for start notifications, but never show
+  // it as current after a failed host/room check.
+  int get displayLiveStatus =>
+      siteId == Constant.kXiaohongshu &&
+              liveCheckState.value == FollowLiveCheckState.unknown
+          ? 0
+          : liveStatus.value;
 
   /// 开播时间戳
   String? liveStartTime;

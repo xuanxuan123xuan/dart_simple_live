@@ -14,6 +14,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/services/current_room_service.dart';
 import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
+import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 const _hostId = '5eafa4cc0000000001005613';
@@ -291,6 +292,63 @@ void main() {
     expect(db.followBox.get('xiaohongshu_B'), isNull);
     expect(old.liveStatus.value, 2);
     expect(old.liveCheckState.value, FollowLiveCheckState.unknown);
+    expect(old.displayLiveStatus, 0);
+    expect(FollowUserItem(item: old).getStatus(old.displayLiveStatus), '暂无法确认');
+  });
+
+  test('offline response for another room cannot roll a follow back', () async {
+    final current = _follow('B', hostId: _hostId)
+      ..liveStatus.value = 2
+      ..liveCheckState.value = FollowLiveCheckState.fresh;
+    await db.followBox.put(current.id, current);
+    follows.followList.add(current);
+    await follows.syncFollowStatusFromRoomDetail(
+      _detail('A', hostId: _hostId, state: LiveStatusState.offline),
+      siteId: Constant.kXiaohongshu,
+      requestedRoomId: 'A',
+    );
+    expect(db.followBox.keys, ['xiaohongshu_B']);
+    expect(current.liveStatus.value, 2);
+    expect(current.displayLiveStatus, 0);
+    follows.filterData();
+    expect(follows.unknownList.single, current);
+    expect(follows.notLiveList, isEmpty);
+    expect(follows.liveList, isEmpty);
+    await follows.syncFollowStatusFromRoomDetail(
+      _detail('B', hostId: _hostId, state: LiveStatusState.offline),
+      siteId: Constant.kXiaohongshu,
+      requestedRoomId: 'B',
+    );
+    expect(current.displayLiveStatus, 1);
+  });
+
+  test(
+      'local unfollow removes old duplicates and tag links, ignoring late detail',
+      () async {
+    final old = _follow('A', hostId: _hostId);
+    final duplicate = _follow('B', hostId: _hostId);
+    final other = _follow('C', hostId: _otherHostId);
+    await db.followBox.putAll({
+      for (final item in [old, duplicate, other]) item.id: item,
+    });
+    await db.tagBox.put(
+      'tag',
+      FollowUserTag(
+          id: 'tag', tag: '常看', userId: [old.id, duplicate.id, other.id]),
+    );
+    final requestId = follows.beginXiaohongshuIdentityRequest(
+      roomId: 'A',
+      hostId: _hostId,
+    );
+    await follows.removeXiaohongshuFollow(roomId: 'B', hostId: _hostId);
+    await follows.syncFollowStatusFromRoomDetail(
+      _detail('D', hostId: _hostId),
+      siteId: Constant.kXiaohongshu,
+      requestedRoomId: 'A',
+      xiaohongshuRequestId: requestId,
+    );
+    expect(db.followBox.keys, [other.id]);
+    expect(db.tagBox.get('tag')!.userId, [other.id]);
   });
 
   test('older completion for same host cannot migrate current B back to A',

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
@@ -409,7 +410,7 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (liveStatus != null) {
       return FollowService.instance.sortFollowUsers(
         _distinctFollowUsers(
-          source.where((item) => item.liveStatus.value == liveStatus),
+          source.where((item) => item.displayLiveStatus == liveStatus),
         ),
       );
     }
@@ -427,7 +428,7 @@ class FollowUserController extends BasePageController<FollowUser> {
   List<FollowUser> _buildFilteredList() {
     Iterable<FollowUser> items = _filterBySelectedGroup();
     if (AppSettingsController.instance.followOnlyLive.value) {
-      items = items.where((item) => item.liveStatus.value == 2);
+      items = items.where((item) => item.displayLiveStatus == 2);
     }
     final keyword = searchKeyword.value.trim().toLowerCase();
     if (keyword.isNotEmpty) {
@@ -459,7 +460,7 @@ class FollowUserController extends BasePageController<FollowUser> {
         FollowSort.platform => textOrder.compare(
             Sites.allSites[a.siteId]?.name ?? a.siteId,
             Sites.allSites[b.siteId]?.name ?? b.siteId),
-        FollowSort.live => b.liveStatus.value.compareTo(a.liveStatus.value),
+        FollowSort.live => b.displayLiveStatus.compareTo(a.displayLiveStatus),
         FollowSort.watched => (history[b.id] ?? DateTime(1970))
             .compareTo(history[a.id] ?? DateTime(1970)),
       };
@@ -544,8 +545,15 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (!result) {
       return;
     }
-    await _detachTag(item);
-    await DBService.instance.followBox.delete(item.id);
+    if (item.siteId == Constant.kXiaohongshu) {
+      await FollowService.instance.removeXiaohongshuFollow(
+        roomId: item.roomId,
+        hostId: item.xiaohongshuHostId,
+      );
+    } else {
+      await _detachTag(item);
+      await DBService.instance.followBox.delete(item.id);
+    }
     await refreshData(forceStatus: false);
   }
 
@@ -570,7 +578,7 @@ class FollowUserController extends BasePageController<FollowUser> {
     if (!PlatformUtils.supportsInlineMultiRoom) {
       return;
     }
-    if (item.liveStatus.value != 2) {
+    if (item.displayLiveStatus != 2) {
       SmartDialog.showToast("只能选择直播中的关注");
       return;
     }
@@ -597,7 +605,7 @@ class FollowUserController extends BasePageController<FollowUser> {
     final selected = list
         .where((item) =>
             selectedMultiRoomKeys.contains(item.id) &&
-            item.liveStatus.value == 2 &&
+            item.displayLiveStatus == 2 &&
             Sites.allSites.containsKey(item.siteId))
         .map(MultiRoomItem.fromFollow)
         .toList();
