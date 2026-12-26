@@ -1,8 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/mine/history/history_controller.dart';
+import 'package:simple_live_app/modules/mine/history/history_page.dart';
 import 'package:simple_live_app/services/db_service.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 class _HistoryDB extends DBService {
   @override
@@ -24,6 +27,26 @@ class _HistoryDB extends DBService {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('观看记录排序使用玻璃菜单并标记当前选项', (tester) async {
+    addTearDown(Get.reset);
+    Get.put<DBService>(_HistoryDB());
+    final controller = Get.put(HistoryController());
+    await tester.pumpWidget(const GetMaterialApp(home: HistoryPage()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('排序'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    await tester.tap(find.text('按名称'));
+    await tester.pumpAndSettle();
+    expect(controller.list.map((item) => item.userName), ['阿明', 'Bob', '张三']);
+
+    await tester.tap(find.byTooltip('排序'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.byIcon(Icons.check_rounded)).dy,
+        closeTo(tester.getCenter(find.text('按名称')).dy, 0.5));
+  });
+
   test('仅对当前筛选结果反选和删除，切换筛选后移除隐藏项', () {
     Get.put<DBService>(_HistoryDB());
     addTearDown(Get.reset);

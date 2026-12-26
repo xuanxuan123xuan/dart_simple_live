@@ -148,7 +148,9 @@ void main() {
       getPages: AppPages.routes,
     ));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('管理置顶序列'));
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('置顶管理'));
     await tester.pumpAndSettle();
     expect(find.text('特别主播'), findsOneWidget);
     await tester.tap(find.byTooltip('添加主播'));

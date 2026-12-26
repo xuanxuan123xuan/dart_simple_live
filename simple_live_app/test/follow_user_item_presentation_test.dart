@@ -449,6 +449,14 @@ void main() {
 
         // 名字行与标题之间不得再出现大段空白。
         final titleRect = tester.getRect(find.text('直播间'));
+        final avatarRect = tester.getRect(
+          find.byWidgetPredicate(
+            (widget) => widget is NetImage && widget.picUrl == item.face,
+          ),
+        );
+        expect(avatarRect.bottom - nameRect.bottom, inInclusiveRange(0, 4),
+            reason: reason);
+        expect(avatarRect.bottom, lessThan(titleRect.top), reason: reason);
         expect(
           titleRect.top - nameRect.bottom,
           inInclusiveRange(0, 14),

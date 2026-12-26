@@ -181,11 +181,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
             onPressed: () => _showDisplaySheet(context, controller),
             icon: const Icon(Icons.tune),
           ),
-          IconButton(
-            tooltip: "管理置顶序列",
-            onPressed: () => Get.toNamed(RoutePath.kFollowPinManagement),
-            icon: const Icon(Icons.push_pin_outlined),
-          ),
           Obx(
             () => Visibility(
               visible: controller.paginationEnabled.value &&
@@ -288,6 +283,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
             tooltip: "更多",
             icon: const Icon(Icons.more_vert),
             items: const [
+              GlassPopupMenuItem("pins", "置顶管理", icon: Icons.push_pin_outlined),
               GlassPopupMenuItem("data", "数据管理",
                   icon: Remix.file_transfer_line),
               GlassPopupMenuItem("tags", "标签管理", icon: Remix.price_tag_line),
@@ -295,6 +291,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ],
             onSelected: (value) {
               switch (value) {
+                case "pins":
+                  Get.toNamed(RoutePath.kFollowPinManagement);
+                  break;
                 case "data":
                   Get.toNamed(
                     RoutePath.kProfileBackup,

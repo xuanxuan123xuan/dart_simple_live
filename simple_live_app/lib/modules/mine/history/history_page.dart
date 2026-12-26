@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/history/history_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
+import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
@@ -61,22 +62,29 @@ class HistoryPage extends GetView<HistoryController> {
                             controller.applyFilters();
                           }, selected: order == controller.sort.value),
                       ]),
-                  fallback: PopupMenuButton<HistorySort>(
-                    icon: const Icon(Icons.sort),
-                    onSelected: (value) {
-                      controller.sort.value = value;
-                      controller.applyFilters();
-                    },
-                    itemBuilder: (_) => HistorySort.values
-                        .map((value) => PopupMenuItem(
-                              value: value,
-                              child: Text(switch (value) {
-                                HistorySort.time => '按时间',
-                                HistorySort.name => '按名称',
-                                HistorySort.platform => '按平台'
-                              }),
-                            ))
-                        .toList(),
+                  fallback: Obx(
+                    () => GlassPopupMenu<HistorySort>(
+                      tooltip: '排序',
+                      selectedValue: controller.sort.value,
+                      icon: Icon(
+                        Icons.sort,
+                        color: controller.sort.value == HistorySort.time
+                            ? Theme.of(context).colorScheme.onSurfaceVariant
+                            : Theme.of(context).colorScheme.primary,
+                      ),
+                      items: const [
+                        GlassPopupMenuItem(HistorySort.time, '按时间',
+                            icon: Icons.schedule),
+                        GlassPopupMenuItem(HistorySort.name, '按名称',
+                            icon: Icons.sort_by_alpha),
+                        GlassPopupMenuItem(HistorySort.platform, '按平台',
+                            icon: Icons.grid_view_rounded),
+                      ],
+                      onSelected: (value) {
+                        controller.sort.value = value;
+                        controller.applyFilters();
+                      },
+                    ),
                   ),
                 )),
             Obx(() {

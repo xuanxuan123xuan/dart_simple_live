@@ -337,48 +337,35 @@ class _TagEditorState extends State<_TagEditor> {
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
+    return AlertDialog(
       constraints: const BoxConstraints(maxWidth: 400),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(widget.tag == null ? '新建标签' : '编辑标签',
-                style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 16),
-            TextFormField(
-              autofocus: true,
-              initialValue: _name,
-              maxLength: 8,
-              enabled: !_saving,
-              decoration: InputDecoration(
-                labelText: '标签名称',
-                border: const OutlineInputBorder(),
-                errorText: _error,
-              ),
-              onChanged: (value) {
-                _name = value;
-                if (_error != null) setState(() => _error = null);
-              },
-              onFieldSubmitted: (_) => _save(),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: _saving ? null : () => Navigator.pop(context),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: 8),
-                FilledButton(
-                    onPressed: _saving ? null : _save, child: const Text('保存')),
-              ],
-            ),
-          ],
+      title: Text(widget.tag == null ? '新建标签' : '编辑标签'),
+      content: TextFormField(
+        autofocus: true,
+        initialValue: _name,
+        maxLength: 8,
+        enabled: !_saving,
+        decoration: InputDecoration(
+          labelText: '标签名称',
+          border: const OutlineInputBorder(),
+          errorText: _error,
         ),
+        onChanged: (value) {
+          _name = value;
+          if (_error != null) setState(() => _error = null);
+        },
+        onFieldSubmitted: (_) => _save(),
       ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }

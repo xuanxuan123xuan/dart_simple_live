@@ -96,6 +96,56 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('批量操作使用玻璃菜单，退出多选后清除已选数量', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(340, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Get.put<AppSettingsController>(_Settings());
+    Get.put<FollowUserController>(controller);
+    await tester.pumpWidget(const GetMaterialApp(home: FollowUserPage()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('批量管理'));
+    await tester.pumpAndSettle();
+    controller.batchKeys.add('test');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(Badge), matching: find.text('1')),
+        findsOneWidget);
+    await tester.tap(find.byTooltip('批量操作'));
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(7));
+    await tester.tap(find.text('退出多选'));
+    await tester.pumpAndSettle();
+    expect(controller.batchKeys, isEmpty);
+    expect(find.byTooltip('批量操作'), findsNothing);
+  });
+
+  testWidgets('sort stays aligned on narrow screens and marks the active order',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Get.put<AppSettingsController>(_Settings());
+    Get.put<FollowUserController>(controller);
+    await tester.pumpWidget(const GetMaterialApp(home: FollowUserPage()));
+    await tester.pumpAndSettle();
+    final sort = find.byTooltip('排序');
+    for (final label in ['按状态', '按平台', '按标签']) {
+      expect(tester.getCenter(find.text(label)).dy,
+          closeTo(tester.getCenter(sort).dy, 0.5));
+    }
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassOverlaySurface), findsOneWidget);
+    await tester.tap(find.text('最近观看'));
+    await tester.pumpAndSettle();
+    expect(controller.followSort.value, FollowSort.watched);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.byIcon(Icons.check_rounded)).dy,
+        closeTo(tester.getCenter(find.text('最近观看')).dy, 0.5));
+  });
+
   testWidgets('follow toolbar opens management and exposes tag filters',
       (tester) async {
     Get.put<AppSettingsController>(_Settings());
@@ -122,6 +172,12 @@ void main() {
         tester.getSize(find.byType(GlassOverlaySurface)).height, lessThan(280));
     await tester.tap(find.text('新建标签'));
     await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    final dialogRect = tester.getRect(find.byType(AlertDialog));
+    expect(dialogRect.left, greaterThanOrEqualTo(0));
+    expect(dialogRect.right, lessThanOrEqualTo(340));
+    expect(tester.getRect(find.byType(TextFormField)).bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('取消')).top));
     tester.view.viewInsets = const FakeViewPadding(bottom: 280);
     await tester.pumpAndSettle();
     await tester.tap(find.text('保存'));
