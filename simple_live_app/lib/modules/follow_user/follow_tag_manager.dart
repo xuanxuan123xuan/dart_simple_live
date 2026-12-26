@@ -5,6 +5,7 @@ import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/services/follow_service.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class FollowTagManager extends StatelessWidget {
   const FollowTagManager({super.key, required this.controller});
@@ -19,7 +20,42 @@ class FollowTagManager extends StatelessWidget {
     );
   }
 
-  Future<String?> _edit(BuildContext context, [FollowUserTag? tag]) {
+  Future<String?> _edit(BuildContext context, [FollowUserTag? tag]) async {
+    var draft = tag?.tag ?? '';
+    var message = '';
+    while (IosPanel.available) {
+      final result = await IosPanel.show(
+        title: tag == null ? '新建标签' : '编辑标签',
+        message: message,
+        kind: 'form',
+        items: [
+          {
+            'id': 'name',
+            'kind': 'text',
+            'label': '标签名称',
+            'placeholder': '最多 8 个字符',
+            'value': draft,
+          }
+        ],
+        actions: [
+          {'id': 'save', 'label': '保存'}
+        ],
+        validate: (values) =>
+            controller.validateTagName(values['name'] as String, editing: tag),
+      );
+      if (!context.mounted || controller.isClosed) return null;
+      if (!result.handled) break;
+      if (result.action != 'save') return null;
+      draft = result.values['name'] as String;
+      try {
+        await controller.saveTag(draft, editing: tag);
+        return draft.trim();
+      } catch (_) {
+        if (!context.mounted || controller.isClosed) return null;
+        message = '保存失败，请重试';
+      }
+    }
+    if (!context.mounted) return null;
     return Utils.showDialogSafe<String>(
       context: context,
       builder: (_) => _TagEditor(controller: controller, tag: tag),

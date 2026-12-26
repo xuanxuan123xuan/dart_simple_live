@@ -21,6 +21,7 @@ import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
@@ -584,6 +585,34 @@ class _FollowUserPageState extends State<FollowUserPage> {
     BuildContext context,
     FollowUserController controller,
   ) async {
+    if (IosPanel.available) {
+      final keyword = controller.searchKeyword.value;
+      final result = await IosPanel.show(
+        title: '搜索主播',
+        kind: 'form',
+        items: [
+          {
+            'id': 'query',
+            'kind': 'text',
+            'value': keyword,
+            'label': '主播名字',
+            'placeholder': '只按主播名字本地搜索',
+          }
+        ],
+        actions: [
+          {'id': 'search', 'label': '搜索'},
+          if (keyword.isNotEmpty) {'id': 'clear', 'label': '清空'},
+        ],
+      );
+      if (!context.mounted || controller.isClosed) return;
+      if (result.handled) {
+        if (result.action == 'clear') controller.clearSearchKeyword();
+        if (result.action == 'search') {
+          controller.setSearchKeyword(result.values['query'] as String);
+        }
+        return;
+      }
+    }
     final textController = TextEditingController(
       text: controller.searchKeyword.value,
     );
@@ -636,10 +665,88 @@ class _FollowUserPageState extends State<FollowUserPage> {
     ).whenComplete(textController.dispose);
   }
 
-  void _showDisplaySheet(
+  Future<void> _showDisplaySheet(
     BuildContext context,
     FollowUserController controller,
-  ) {
+  ) async {
+    if (IosPanel.available) {
+      final settings = AppSettingsController.instance;
+      const styles = ['default', 'compact', 'card'];
+      final result = await IosPanel.show(
+        title: '显示与筛选',
+        items: [
+          {
+            'id': 'style',
+            'kind': 'segments',
+            'label': '显示样式',
+            'labels': ['默认', '紧凑', '卡片'],
+            'value': styles.indexOf(settings.followDisplayStyle.value),
+          },
+          {
+            'id': 'cover',
+            'kind': 'toggle',
+            'label': '展示直播封面',
+            'value': settings.followShowLiveCover.value
+          },
+          {
+            'id': 'special',
+            'kind': 'toggle',
+            'label': '显示特别关注',
+            'value': settings.followShowSpecialFollow.value
+          },
+          {
+            'id': 'live',
+            'kind': 'toggle',
+            'label': '仅显示开播',
+            'value': settings.followOnlyLive.value
+          },
+          {
+            'id': 'refresh',
+            'kind': 'toggle',
+            'label': '进入关注页后自动刷新',
+            'value': settings.followRefreshOnEnter.value,
+            'subtitle': '先显示本地列表，再异步全量刷新。关注过多时极易触发抖音限制。'
+          },
+        ],
+        actions: [
+          {'id': 'apply', 'label': '应用'}
+        ],
+      );
+      if (!context.mounted || controller.isClosed) return;
+      if (result.handled) {
+        if (result.action != 'apply') return;
+        final values = result.values;
+        final style = values['style'] as int;
+        if (style >= 0 &&
+            style < styles.length &&
+            styles[style] != settings.followDisplayStyle.value) {
+          controller.setDisplayStyle(styles[style]);
+        }
+        if (values['cover'] != settings.followShowLiveCover.value) {
+          controller.setShowLiveCover(values['cover'] as bool);
+        }
+        if (values['special'] != settings.followShowSpecialFollow.value) {
+          controller.setShowSpecialFollow(values['special'] as bool);
+        }
+        if (values['live'] != settings.followOnlyLive.value) {
+          controller.setOnlyLive(values['live'] as bool);
+        }
+        final refresh = values['refresh'] as bool;
+        if (refresh == settings.followRefreshOnEnter.value) return;
+        if (refresh &&
+            !await Utils.showAlertDialog(
+              '每次进入关注页都会发起全量刷新。关注过多时极易触发抖音限制，尤其是抖音关注较多时。',
+              title: '风险提示',
+              confirm: '继续开启',
+            )) {
+          return;
+        }
+        if (context.mounted && !controller.isClosed) {
+          controller.setRefreshOnEnter(refresh);
+        }
+        return;
+      }
+    }
     Utils.showBottomSheet(
       title: "显示与筛选",
       child: Obx(
