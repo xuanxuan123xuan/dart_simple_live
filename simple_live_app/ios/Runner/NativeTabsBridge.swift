@@ -1,6 +1,33 @@
 import Flutter
 import UIKit
 
+// Limit the appearance override to UIKit surfaces owned by this session.
+// The Flutter host must continue receiving the real system brightness.
+@MainActor
+final class NativeGlassAppearance {
+  static let shared = NativeGlassAppearance()
+  private let controllers = NSHashTable<UIViewController>.weakObjects()
+  private var style: UIUserInterfaceStyle = .unspecified
+  var currentStyle: UIUserInterfaceStyle { style }
+  private(set) var highContrast = false
+  static let changed = Notification.Name("SimpleLiveGlassAppearanceChanged")
+
+  func track(_ controller: UIViewController) {
+    controllers.add(controller)
+    controller.overrideUserInterfaceStyle = style
+  }
+
+  func update(_ state: [String: Any]) {
+    let next: UIUserInterfaceStyle = (state["dark"] as? Bool).map { $0 ? .dark : .light } ?? .unspecified
+    let contrast = state["contrast"] as? Bool == true
+    guard style != next || highContrast != contrast else { return }
+    style = next
+    highContrast = contrast
+    for controller in controllers.allObjects { controller.overrideUserInterfaceStyle = style }
+    NotificationCenter.default.post(name: Self.changed, object: nil)
+  }
+}
+
 // Keep the storyboard FlutterViewController rooted in its original window.
 // Only the transparent tab placeholders participate in UIKit tab transitions.
 private final class TabOverlay: UIView {
@@ -28,6 +55,8 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   private let registrar: FlutterPluginRegistrar
   private var host: FlutterViewController? { registrar.viewController as? FlutterViewController }
   private let channel: FlutterMethodChannel
+  private let feedback: FlutterMethodChannel
+  private var indicators: [String: (id: Int, view: UIView)] = [:]
   private var overlay: TabOverlay?
   private var tabs: RootTabs?
   private var ids: [String] = []
@@ -45,10 +74,40 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
 
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
+    feedback = FlutterMethodChannel(name: "simple_live/ios_feedback", binaryMessenger: registrar.messenger())
     channel = FlutterMethodChannel(
       name: "simple_live/ios_tabs", binaryMessenger: registrar.messenger()
     )
     super.init()
+    feedback.setMethodCallHandler { [weak self] call, result in
+      guard #available(iOS 26.0, *), let self, let data = call.arguments as? [String: Any],
+            let token = data["session"] as? String, self.session == token,
+            let id = data["id"] as? Int, let kind = data["kind"] as? String else {
+        result(false)
+        return
+      }
+      let existing = self.indicators[kind]
+      if call.method == "hide" {
+        if existing?.id == id {
+          self.indicators.removeValue(forKey: kind)?.view.removeFromSuperview()
+        }
+        result(true)
+        return
+      }
+      guard call.method == "show", let window = self.host?.viewIfLoaded?.window,
+            let text = data["message"] as? String else { result(false); return }
+      if let existing, existing.id > id { result(true); return }
+      let bubble: NativeFeedback
+      if existing?.id == id, let view = existing?.view as? NativeFeedback {
+        bubble = view
+      } else {
+        existing?.view.removeFromSuperview()
+        bubble = NativeFeedback(loading: kind == "loading")
+        self.indicators[kind] = (id, bubble)
+      }
+      bubble.show(in: window, message: text, bottom: (data["bottom"] as? NSNumber)?.doubleValue ?? 50)
+      result(true)
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(accessibilityChanged),
       name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil
@@ -68,6 +127,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       switch call.method {
       case "configure":
         self.remove()
+        NativeGlassAppearance.shared.update(args)
         guard #available(iOS 26.0, *),
               NativeTabsBridge.isSupported,
               let items = args["items"] as? [[String: String]],
@@ -106,6 +166,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
           let host, let view = host.viewIfLoaded, view.window != nil else { return false }
 
     let tabs = RootTabs()
+    NativeGlassAppearance.shared.track(tabs)
     if UIDevice.current.userInterfaceIdiom == .pad {
       // Keep the system bar at the bottom, clear of Flutter's platform picker.
       // Only the transparent tab controller should inherit compact width.
@@ -222,6 +283,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     }
     guard overlay.window != nil, tabs.tabBar.window != nil else { return false }
     version = revision
+    NativeGlassAppearance.shared.update(state)
     if acknowledged >= request && tabs.selectedIndex != index {
       tabs.selectedIndex = index
     }
@@ -242,6 +304,9 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   }
 
   private func remove() {
+    for entry in indicators.values { entry.view.removeFromSuperview() }
+    indicators.removeAll()
+    NativeGlassAppearance.shared.update([:])
     let pending = pendingConfiguration
     pendingConfiguration = nil
     tabs?.onLayout = nil
@@ -257,5 +322,81 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
     request = 0
     version = 0
     pending?(false)
+  }
+}
+
+/// SmartDialog owns queueing and dismissal. Draw above presented controllers
+/// in the host scene without creating a key window or moving keyboard focus.
+@available(iOS 26.0, *)
+private final class NativeFeedback: UIView {
+  private let bubble = UIVisualEffectView()
+  private let label = UILabel()
+  private var bottomConstraint: NSLayoutConstraint?
+
+  init(loading: Bool) {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = loading
+    accessibilityViewIsModal = loading
+    bubble.layer.cornerRadius = 24
+    bubble.clipsToBounds = true
+    bubble.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(bubble)
+    let stack = UIStackView()
+    stack.alignment = .center
+    stack.spacing = 10
+    if loading {
+      let spinner = UIActivityIndicatorView(style: .medium)
+      spinner.startAnimating()
+      stack.addArrangedSubview(spinner)
+    }
+    label.font = .preferredFont(forTextStyle: .body)
+    label.adjustsFontForContentSizeCategory = true
+    label.numberOfLines = 5
+    label.textAlignment = .center
+    stack.addArrangedSubview(label)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    bubble.contentView.addSubview(stack)
+    let content = bubble.contentView
+    let position = loading ? bubble.centerYAnchor.constraint(equalTo: centerYAnchor)
+      : bubble.bottomAnchor.constraint(equalTo: bottomAnchor)
+    position.priority = .defaultHigh
+    if !loading { bottomConstraint = position }
+    NSLayoutConstraint.activate([
+      position,
+      bubble.centerXAnchor.constraint(equalTo: safeAreaLayoutGuide.centerXAnchor),
+      bubble.widthAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.widthAnchor, constant: -36),
+      bubble.topAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.topAnchor),
+      bubble.bottomAnchor.constraint(lessThanOrEqualTo: keyboardLayoutGuide.topAnchor, constant: -6),
+      stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+      stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+      stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
+      stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
+    ])
+    for name in [NativeGlassAppearance.changed, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(updateMaterial), name: name, object: nil)
+    }
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  @objc private func updateMaterial() {
+    overrideUserInterfaceStyle = NativeGlassAppearance.shared.currentStyle
+    let opaque = UIAccessibility.isReduceTransparencyEnabled || NativeGlassAppearance.shared.highContrast
+    bubble.effect = opaque ? nil : UIGlassEffect(style: .regular)
+    bubble.backgroundColor = opaque ? .systemBackground : .clear
+  }
+
+  func show(in window: UIWindow, message: String, bottom: Double) {
+    if superview !== window {
+      frame = window.bounds
+      autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      window.addSubview(self)
+      updateMaterial()
+    }
+    bottomConstraint?.constant = -CGFloat(bottom)
+    if label.text != message {
+      label.text = message
+      UIAccessibility.post(notification: .announcement, argument: message)
+    }
   }
 }

@@ -17,6 +17,7 @@
 		A14E36B97D9A4AECB6633142 /* NativeGlassControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14E36B97D9A4AECB6633141 /* NativeGlassControls.swift */; };
 		A14E36B97D9A4AECB6633152 /* NativePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14E36B97D9A4AECB6633151 /* NativePanel.swift */; };
 		A14E36B97D9A4AECB6633162 /* NativeVolume.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14E36B97D9A4AECB6633161 /* NativeVolume.swift */; };
+		A14E36B97D9A4AECB6633172 /* NativeListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14E36B97D9A4AECB6633171 /* NativeListView.swift */; };
 		D3B4D50553A345A3B854100A /* NativeSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B4D50553A345A3B8541009 /* NativeSearchField.swift */; };
 		D3B4D50553A345A3B8541004 /* IphoneDuoPostureBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3B4D50553A345A3B8541003 /* IphoneDuoPostureBridge.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
@@ -55,6 +56,7 @@
 		A14E36B97D9A4AECB6633141 /* NativeGlassControls.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NativeGlassControls.swift; sourceTree = "<group>"; };
 		A14E36B97D9A4AECB6633151 /* NativePanel.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NativePanel.swift; sourceTree = "<group>"; };
 		A14E36B97D9A4AECB6633161 /* NativeVolume.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NativeVolume.swift; sourceTree = "<group>"; };
+		A14E36B97D9A4AECB6633171 /* NativeListView.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NativeListView.swift; sourceTree = "<group>"; };
 		D3B4D50553A345A3B8541009 /* NativeSearchField.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = NativeSearchField.swift; sourceTree = "<group>"; };
 		D3B4D50553A345A3B8541003 /* IphoneDuoPostureBridge.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = IphoneDuoPostureBridge.swift; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
@@ -136,6 +138,7 @@
 				A14E36B97D9A4AECB6633141 /* NativeGlassControls.swift */,
 				A14E36B97D9A4AECB6633151 /* NativePanel.swift */,
 				A14E36B97D9A4AECB6633161 /* NativeVolume.swift */,
+				A14E36B97D9A4AECB6633171 /* NativeListView.swift */,
 				D3B4D50553A345A3B8541009 /* NativeSearchField.swift */,
 				D3B4D50553A345A3B8541003 /* IphoneDuoPostureBridge.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -332,6 +335,7 @@
 				A14E36B97D9A4AECB6633142 /* NativeGlassControls.swift in Sources */,
 				A14E36B97D9A4AECB6633152 /* NativePanel.swift in Sources */,
 				A14E36B97D9A4AECB6633162 /* NativeVolume.swift in Sources */,
+				A14E36B97D9A4AECB6633172 /* NativeListView.swift in Sources */,
 				D3B4D50553A345A3B854100A /* NativeSearchField.swift in Sources */,
 				D3B4D50553A345A3B8541004 /* IphoneDuoPostureBridge.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,

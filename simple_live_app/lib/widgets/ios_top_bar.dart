@@ -380,6 +380,17 @@ class _NativeTopBarState extends State<NativeTopBar>
       }
       return;
     }
+    // UI edits and gesture endings can cross an unrelated table refresh.
+    // These are still scoped to the same view, session, row and event order.
+    final streaming = args is Map &&
+        widget.control?.data['kind'] == 'list' &&
+        args['action'] == 'list' &&
+        args['version'] is int &&
+        args['version'] > 0 &&
+        args['version'] < _version &&
+        (const {'holdEnd', 'holdCancel', 'search'}.contains(args['type']) ||
+            args['type'] == 'change' &&
+                (args['value'] is String || args['value'] is double));
     if (!_allowed ||
         !_active ||
         !_ready ||
@@ -387,7 +398,7 @@ class _NativeTopBarState extends State<NativeTopBar>
         args is! Map ||
         args['session'] != _session ||
         args['page'] != _id ||
-        args['version'] != _version ||
+        (args['version'] != _version && !streaming) ||
         args['event'] is! int ||
         args['event'] <= _lastEvent) {
       return;
@@ -520,7 +531,12 @@ class _NativeTopBarState extends State<NativeTopBar>
       _apply();
     }
     if (!widget.visible) return const SizedBox.shrink();
-    if (!_ready) return _scope.fallback;
+    if (!_ready) {
+      // Building the fallback form would create a platform view for each
+      // individual control just before the native table replaces it.
+      if (control?.data['kind'] == 'list') return const SizedBox.expand();
+      return _scope.fallback;
+    }
     if (control != null) {
       return Padding(
         padding: control.padding,
@@ -531,7 +547,7 @@ class _NativeTopBarState extends State<NativeTopBar>
             excluding: !_active,
             child: IgnorePointer(
               ignoring: !_active,
-              child: widget.search == null
+              child: widget.search == null && control.data['kind'] != 'list'
                   ? _BarSurface(controller: _view!, eager: control.eager)
                   : _focusableSurface(eager: control.eager),
             ),

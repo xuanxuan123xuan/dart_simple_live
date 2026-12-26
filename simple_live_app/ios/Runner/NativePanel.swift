@@ -100,6 +100,7 @@ final class NativePanelBridge: NSObject, UIAdaptivePresentationControllerDelegat
       }
       controller = panel
     }
+    NativeGlassAppearance.shared.track(controller)
     current = controller
     host.present(controller, animated: true)
     controller.presentationController?.delegate = self
@@ -204,6 +205,11 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
 
   override func viewDidLoad() {
     super.viewDidLoad()
+    NotificationCenter.default.addObserver(self, selector: #selector(updateMaterial),
+      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(updateMaterial),
+      name: NativeGlassAppearance.changed, object: nil)
+    updateMaterial()
     if side {
       let mask = UIControl()
       mask.frame = view.bounds
@@ -214,11 +220,8 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         self.submit(nil)
       }, for: .touchUpInside)
       view.addSubview(mask)
-      surface.effect = UIGlassEffect(style: .regular)
       surface.layer.cornerRadius = 28
       surface.clipsToBounds = true
-    } else {
-      view.backgroundColor = .systemBackground
     }
     view.addSubview(surface)
     surface.translatesAutoresizingMaskIntoConstraints = false
@@ -302,6 +305,13 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
       rows.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor)
     ])
     rebuild()
+  }
+
+  @objc private func updateMaterial() {
+    let opaque = UIAccessibility.isReduceTransparencyEnabled || NativeGlassAppearance.shared.highContrast
+    view.backgroundColor = .clear
+    surface.backgroundColor = opaque ? .systemBackground : .clear
+    surface.effect = opaque ? nil : UIGlassEffect(style: .regular)
   }
 
   override func viewWillLayoutSubviews() {
@@ -514,6 +524,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         if item["keyboard"] as? String == "number" { field.keyboardType = .numberPad }
+        if item["keyboard"] as? String == "url" { field.keyboardType = .URL }
         field.isEnabled = enabled
         field.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         field.addAction(UIAction { [weak self] _ in

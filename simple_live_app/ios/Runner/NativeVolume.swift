@@ -39,6 +39,7 @@ final class NativeVolumeBridge: NSObject, UIPopoverPresentationControllerDelegat
     session = args["session"] as? String ?? ""
     keepAlive = args["keepAlive"] as? Bool ?? false
     let content = UIViewController()
+    NativeGlassAppearance.shared.track(content)
     content.view.backgroundColor = .clear
     content.preferredContentSize = CGSize(width: 230, height: 66)
     let mute = UIButton(configuration: .glass())

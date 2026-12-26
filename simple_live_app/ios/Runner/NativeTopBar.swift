@@ -46,6 +46,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
   private let session: String
   private let root = BarContainer()
   private var controls: NativeGlassControls?
+  private var list: NativeListView?
   private lazy var bar = UINavigationBar()
   private lazy var item = UINavigationItem()
   private lazy var tabs = NativeSiteTabs(items: [])
@@ -101,6 +102,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       case "blur":
         self.field.blur()
         self.controls?.blurSearch()
+        self.list?.endEditing(true)
         result(true)
       default:
         result(FlutterMethodNotImplemented)
@@ -197,6 +199,18 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     root.isUserInteractionEnabled = enabled
     root.accessibilityElementsHidden = !enabled
     if let data = state["control"] as? Payload {
+      if data["kind"] as? String == "list" {
+        let view = list ?? NativeListView(registrar: registrar)
+        if list == nil {
+          list = view
+          view.send = { [weak self] action, payload in self?.send(action, payload) }
+          root.addSubview(view)
+        }
+        view.apply(data)
+        if !enabled { view.suspend() }
+        root.setNeedsLayout()
+        return
+      }
       let view = controls ?? NativeGlassControls(frame: root.bounds)
       if controls == nil {
         controls = view
@@ -386,6 +400,10 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
 
   private func layout() {
     let bounds = root.bounds
+    if let list {
+      list.frame = bounds
+      return
+    }
     if let controls {
       controls.frame = bounds
       return

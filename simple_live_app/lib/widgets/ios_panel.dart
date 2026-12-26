@@ -18,6 +18,16 @@ class IosPanel {
   static const _fallback = PanelResult(handled: false);
   static int _serial = 0;
   static IosPanel? _active;
+  static final _lists = <String, Set<PopupRoute<dynamic>>>{};
+
+  static void trackList(String tag, PopupRoute<dynamic> route) {
+    (_lists[tag] ??= {}).add(route);
+    route.popped.whenComplete(() {
+      _lists[tag]?.remove(route);
+      if (_lists[tag]?.isEmpty == true) _lists.remove(tag);
+    });
+  }
+
   static final observer = _PanelObserver();
   static bool get available =>
       IosNativeTabs.isReady && IosNativeTabs.session.value != null;
@@ -136,6 +146,12 @@ class IosPanel {
   }
 
   static Future<void> dismiss(String tag) async {
+    final routes = _lists.remove(tag);
+    if (routes != null) {
+      for (final route in routes.toList().reversed) {
+        if (route.isActive) route.navigator?.removeRoute(route);
+      }
+    }
     final panel = _active;
     if (panel != null && panel.tag == tag) await panel._close();
   }

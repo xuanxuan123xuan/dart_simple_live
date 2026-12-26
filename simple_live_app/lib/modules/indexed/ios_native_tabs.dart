@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Theme;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -79,13 +80,24 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   bool _retryOnResume = false;
   int _request = 0;
   int _version = 0;
-  ({String selected, bool visible, bool badge, int request})? _last;
+  ({
+    String selected,
+    bool visible,
+    bool badge,
+    int request,
+    bool dark,
+    bool contrast
+  })? _last;
+  bool _dark = false;
+  bool _contrast = false;
   Worker? _badgeWorker;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _route = ModalRoute.of(context);
+    _dark = Theme.of(context).brightness == Brightness.dark;
+    _contrast = MediaQuery.highContrastOf(context);
   }
 
   @override
@@ -123,6 +135,8 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       if (!_owns(session)) return;
       final initialLayout = await _send('configure', {
         'session': session,
+        'dark': _dark,
+        'contrast': _contrast,
         'items': [
           for (final id in _ids)
             {'id': id, 'title': Constant.allHomePages[id]!.title},
@@ -179,6 +193,8 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       selected: _selected,
       visible: _visible,
       badge: AppUpdateService.instance.updateAvailable.value,
+      dark: _dark,
+      contrast: _contrast,
       request: _request,
     );
     // Layout can change without changing the selection or visibility.
@@ -193,6 +209,8 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       'visible': state.visible,
       'selected': state.selected,
       'badge': state.badge,
+      'dark': state.dark,
+      'contrast': state.contrast,
     });
     if (ok != true && revision == _version && _owns(session)) setState(_failed);
   }

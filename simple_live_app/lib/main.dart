@@ -763,7 +763,12 @@ class MyApp extends StatelessWidget {
         ],
         builder: FlutterSmartDialog.init(
           toastBuilder: Platform.isIOS ? IosToast.new : null,
-          loadingBuilder: ((msg) => const AppLoaddingWidget()),
+          loadingBuilder: (msg) => Platform.isIOS
+              ? IosFeedback(
+                  message: msg,
+                  loading: true,
+                  fallback: const AppLoaddingWidget())
+              : const AppLoaddingWidget(),
           //字体大小不跟随系统变化
           builder: (context, child) {
             // Fix for HyperOS windowed-mode Flutter bug:
