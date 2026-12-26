@@ -215,6 +215,7 @@ class HttpClient {
       } else if (e is DioException && e.type == DioExceptionType.badResponse) {
         throw CoreError(e.message ?? "",
             statusCode: e.response?.statusCode ?? 0,
+            retryAfter: e.response?.headers['retry-after']?.firstOrNull,
             kind: CoreErrorKind.http,
             cause: e);
       } else {
