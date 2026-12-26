@@ -131,7 +131,7 @@ for (const kind of ['room', 'profile']) {
 await checkRequest('profile', 'invalid-headers');
 await checkRequest('room', 'rate-limited');
 
-const desktopSource = fs.readFileSync(new URL('../lib/services/xiaohongshu_desktop_webview_window_host.dart', import.meta.url), 'utf8');
+const desktopSource = fs.readFileSync(new URL('../../simple_live_desktop/lib/src/xiaohongshu_desktop_webview_window_host.dart', import.meta.url), 'utf8');
 const documentTemplate = scriptTemplate(desktopSource, 'buildDocumentStartScript');
 for (const bridge of ['webview2', 'webkit']) {
   for (const readyState of ['loading', 'complete']) {

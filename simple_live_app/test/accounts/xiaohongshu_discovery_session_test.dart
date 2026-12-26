@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:simple_live_app/services/xiaohongshu_desktop_web_session_host.dart';
+import 'package:simple_live_desktop/simple_live_desktop.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';

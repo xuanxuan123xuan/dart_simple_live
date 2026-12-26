@@ -6,8 +6,7 @@ import 'package:get/get.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/services/xiaohongshu_desktop_web_session_host.dart';
-import 'package:simple_live_app/services/xiaohongshu_desktop_webview_window_host.dart';
+import 'package:simple_live_desktop/simple_live_desktop.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -39,6 +38,11 @@ class XiaohongshuWebSessionService extends GetxService
   final bool _desktopEnabled;
   final String Function() _cookieProvider;
   final Duration requestTimeout;
+  late final _desktopChat = Platform.isWindows &&
+          _desktopEnabled &&
+          _desktopFactory != null
+      ? XiaohongshuDesktopChat(_desktopFactory, _cookieProvider, requestTimeout)
+      : null;
 
   static const javascriptChannelName = 'XiaohongshuBridge';
   static const pcProfileUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -93,10 +97,11 @@ class XiaohongshuWebSessionService extends GetxService
 
   @override
   void onInit() {
-    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-        .requestBridge = this;
-    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-        .discoveryRequestBridge = this;
+    final site =
+        Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;
+    site.requestBridge = this;
+    if (_desktopChat != null) site.interactionBridge = this;
+    site.discoveryRequestBridge = this;
     super.onInit();
   }
 
@@ -182,18 +187,8 @@ class XiaohongshuWebSessionService extends GetxService
     );
   }
 
-  static bool isAllowedNavigation(String url) {
-    final uri = Uri.tryParse(url);
-    return uri != null &&
-        uri.scheme == 'https' &&
-        uri.userInfo.isEmpty &&
-        uri.port == 443 &&
-        const {
-          'www.xiaohongshu.com',
-          'xiaohongshu.com',
-          'live-room.xiaohongshu.com',
-        }.contains(uri.host.toLowerCase());
-  }
+  static bool isAllowedNavigation(String url) =>
+      XiaohongshuDesktopWebviewWindowFactory.isAllowedNavigation(url);
 
   void loaded({String? url, int? sessionRevision}) {
     if ((url != null && url != pageUrl.value) ||
@@ -258,6 +253,7 @@ class XiaohongshuWebSessionService extends GetxService
       }
     }
     if (_profileRoomId == roomId) _closeProfileContext();
+    await _desktopChat?.release(roomId);
     await _closeRoomSessionIfUnused();
   }
 
@@ -275,6 +271,7 @@ class XiaohongshuWebSessionService extends GetxService
     if (_ready?.isCompleted == false) _ready!.complete();
     _closeProfileContext();
     final cleanup = _cookieChange.then((_) async {
+      await _desktopChat?.reset();
       await discoverySession.reset();
       (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
           .discovery
@@ -344,6 +341,16 @@ class XiaohongshuWebSessionService extends GetxService
     final eligible =
         method == 'GET' && body == null && knownPath && roomId != null;
     final isInteraction = eligible && path == XiaohongshuSite.interactionPath;
+    final chat = _desktopChat;
+    if (isInteraction && _platformSupported() && chat != null) {
+      final epoch = _epochFor(roomId);
+      return _cookieChange.then((_) async {
+        _checkRoom(roomId, epoch);
+        final data = await chat.read(roomId);
+        _checkRoom(roomId, epoch);
+        return data;
+      });
+    }
     if (eligible) {
       if (isInteraction) {
         _activeRooms.add(roomId);
@@ -731,13 +738,14 @@ class XiaohongshuWebSessionService extends GetxService
   @override
   void onClose() {
     _closed = true;
+    _desktopChat?.reset().ignore();
     discoverySession.close().ignore();
-    if (identical(
-        (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-            .discoveryRequestBridge,
-        this)) {
-      (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-          .discoveryRequestBridge = null;
+    final site =
+        Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;
+    if (identical(site.requestBridge, this)) site.requestBridge = null;
+    if (identical(site.interactionBridge, this)) site.interactionBridge = null;
+    if (identical(site.discoveryRequestBridge, this)) {
+      site.discoveryRequestBridge = null;
     }
     pageUrl.value = null;
     evaluate = null;

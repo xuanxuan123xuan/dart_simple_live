@@ -3,7 +3,7 @@
 ///
 /// The production implementation lives in
 /// `xiaohongshu_desktop_webview_window_host.dart`; keeping this seam small lets
-/// session lifecycle and signing behavior be tested without native WebViews.
+/// session lifecycle and chat behavior be tested without native WebViews.
 abstract interface class XiaohongshuDesktopWebSession {
   Future<void> evaluateJavaScript(String script);
 

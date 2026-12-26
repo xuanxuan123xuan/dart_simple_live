@@ -8,7 +8,6 @@ import 'package:path/path.dart' as p;
 import 'package:simple_live_core/simple_live_core.dart';
 
 import 'xiaohongshu_desktop_web_session_host.dart';
-import 'xiaohongshu_web_session_service.dart';
 
 /// Creates a fresh native WebView and browser data directory per context.
 ///
@@ -18,6 +17,19 @@ import 'xiaohongshu_web_session_service.dart';
 class XiaohongshuDesktopWebviewWindowFactory
     implements XiaohongshuDesktopWebSessionFactory {
   const XiaohongshuDesktopWebviewWindowFactory();
+
+  static bool isAllowedNavigation(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.scheme == 'https' &&
+        uri.userInfo.isEmpty &&
+        uri.port == 443 &&
+        const {
+          'www.xiaohongshu.com',
+          'xiaohongshu.com',
+          'live-room.xiaohongshu.com',
+        }.contains(uri.host.toLowerCase());
+  }
 
   @override
   Future<XiaohongshuDesktopWebSession> create({
@@ -40,6 +52,9 @@ class XiaohongshuDesktopWebviewWindowFactory
     try {
       final ready = Completer<void>();
       final expected = Uri.parse(initialUrl);
+      final renderChat = Platform.isWindows &&
+          expected.host == 'www.xiaohongshu.com' &&
+          expected.path.startsWith('/livestream/');
       void handleMessage(dynamic message) {
         try {
           final decoded = message is String ? jsonDecode(message) : message;
@@ -48,7 +63,7 @@ class XiaohongshuDesktopWebviewWindowFactory
             if (loaded != null &&
                 loaded.scheme == 'https' &&
                 loaded.host == expected.host &&
-                XiaohongshuWebSessionService.isAllowedNavigation('$loaded') &&
+                isAllowedNavigation('$loaded') &&
                 !ready.isCompleted) {
               ready.complete();
             }
@@ -63,10 +78,12 @@ class XiaohongshuDesktopWebviewWindowFactory
       webview = await WebviewWindow.create(
         configuration: CreateConfiguration(
           title: 'Simple Live · 小红书网页会话',
-          windowWidth: 1,
-          windowHeight: 1,
+          // The PC live page virtualizes the chat list using its viewport.
+          windowWidth: renderChat ? 1280 : 1,
+          windowHeight: renderChat ? 800 : 1,
           titleBarHeight: 0,
           openHidden: true,
+          renderWhileHidden: renderChat,
           denyCameraAndMicrophone: Platform.isWindows,
           userDataFolderWindows: p.join(directory.path, 'webview2'),
           userDataFolderLinux: p.join(directory.path, 'webkitgtk'),
@@ -75,14 +92,13 @@ class XiaohongshuDesktopWebviewWindowFactory
       final session = _DesktopWebviewWindowSession(webview, directory);
       if (Platform.isLinux) {
         await webview.registerJavaScriptMessageHandler(
-          XiaohongshuWebSessionService.javascriptChannelName,
+          'XiaohongshuBridge',
           (_, body) => handleMessage(body),
         );
       } else {
         webview.addOnWebMessageReceivedCallback(handleMessage);
       }
-      webview.setOnUrlRequestCallback(
-          XiaohongshuWebSessionService.isAllowedNavigation);
+      webview.setOnUrlRequestCallback(isAllowedNavigation);
       await webview.addScriptToExecuteOnDocumentCreated(
           buildDocumentStartScript(cookie));
       await webview.launch(initialUrl);

@@ -1,0 +1,14 @@
+name: simple_live_desktop
+description: Shared desktop WebView support for Simple Live and Simple Live TV.
+publish_to: none
+version: 1.0.0
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  simple_live_core:
+    path: ../simple_live_core
+  desktop_webview_window:
+    path: ../simple_live_app/third_party/desktop_webview_window
+  path: ^1.8.0
