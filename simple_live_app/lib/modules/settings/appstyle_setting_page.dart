@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/dynamic_color_availability.dart';
 import 'package:simple_live_app/services/app_icon_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
@@ -18,6 +19,7 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
 
   @override
   Widget build(BuildContext context) {
+    final hasDynamicColor = DynamicColorAvailability.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text("外观设置"),
@@ -115,16 +117,18 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
               () => Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  SettingsSwitch(
-                    value: controller.isDynamic.value,
-                    title: "动态取色",
-                    onChanged: (e) {
-                      controller.setIsDynamic(e);
-                      Get.forceAppUpdate();
-                    },
-                  ),
-                  if (!controller.isDynamic.value) AppStyle.divider,
-                  if (!controller.isDynamic.value)
+                  if (hasDynamicColor) ...[
+                    SettingsSwitch(
+                      value: controller.isDynamic.value,
+                      title: "动态取色",
+                      onChanged: (e) {
+                        controller.setIsDynamic(e);
+                        Get.forceAppUpdate();
+                      },
+                    ),
+                    if (!controller.isDynamic.value) AppStyle.divider,
+                  ],
+                  if (!controller.isDynamic.value || !hasDynamicColor)
                     Padding(
                       padding: AppStyle.edgeInsetsA12,
                       child: Wrap(

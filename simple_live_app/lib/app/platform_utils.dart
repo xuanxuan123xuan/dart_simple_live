@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 class PlatformUtils {
@@ -11,6 +12,26 @@ class PlatformUtils {
   static bool get isOhos => Platform.operatingSystem == 'ohos';
 
   static bool get isMobileApp => Platform.isAndroid || Platform.isIOS || isOhos;
+
+  static bool get isDesktop =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  static bool get supportsAdvancedSettings =>
+      defaultTargetPlatform != TargetPlatform.ohos;
+
+  static bool get supportsHoldPreview =>
+      defaultTargetPlatform != TargetPlatform.iOS ||
+      const bool.fromEnvironment('SL_ENABLE_IOS_HOLD_PREVIEW',
+          defaultValue: true);
+
+  static bool get supportsPlayerGestures =>
+      defaultTargetPlatform == TargetPlatform.ohos ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux;
 
   /// 多开同屏所需的最小屏幕短边（逻辑像素）。
   ///
@@ -40,7 +61,7 @@ class PlatformUtils {
   ///
   /// 通过 `MediaQuery` 读取尺寸，分屏 / 悬浮窗改变窗口大小时会触发重建。
   static bool supportsInlineMultiRoomOf(BuildContext context) {
-    if (!isMobileApp) {
+    if (isDesktop) {
       return true;
     }
     return supportsMultiRoomSize(MediaQuery.sizeOf(context).shortestSide);

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -7,44 +8,52 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
 
 class OtherSettingsController extends BaseController {
-  final videoOutputDrivers = {
+  // Keep manual mpv.conf parsing independent of the curated picker choices.
+  static Map<String, String> _choices(Map<String, String> entries) {
+    final platform = defaultTargetPlatform.name.toLowerCase();
+    return {
+      for (final entry in entries.entries)
+        if (MpvOptionsService.isValueSupportedOn(entry.key, platform))
+          entry.key: entry.value,
+    };
+  }
+
+  // Only the Android video controller accepts an explicit vo.
+  final videoOutputDrivers = _choices(const {
     "gpu": "gpu",
     "gpu-next": "gpu-next",
-    "xv": "xv (X11 only)",
-    "x11": "x11 (X11 only)",
-    "vdpau": "vdpau (X11 only)",
-    "direct3d": "direct3d (Windows only)",
     "sdl": "sdl",
-    "dmabuf-wayland": "dmabuf-wayland",
-    "vaapi": "vaapi",
     "null": "null",
     "libmpv": "libmpv",
-    "mediacodec_embed": "mediacodec_embed (Android only)",
-  };
+    "mediacodec_embed": "mediacodec_embed",
+  });
 
-  final audioOutputDrivers = {
-    "null": "null (No audio output)",
-    "pulse": "pulse (Linux, uses PulseAudio)",
-    "pipewire": "pipewire (Linux, via Pulse compatibility or native)",
-    "alsa": "alsa (Linux only)",
-    "oss": "oss (Linux only)",
-    "jack": "jack (Linux/macOS, low-latency)",
-    "directsound": "directsound (Windows only)",
-    "wasapi": "wasapi (Windows only)",
-    "winmm": "winmm (Windows only, legacy API)",
-    "audiounit": "audiounit (iOS only)",
-    "coreaudio": "coreaudio (macOS only)",
-    "opensles": "opensles (Android only)",
-    "audiotrack": "audiotrack (Android only)",
-    "aaudio": "aaudio (Android only)",
-    "pcm": "pcm (Cross-platform)",
-    "sdl": "sdl (Cross-platform, via SDL library)",
-    "openal": "openal (Cross-platform, OpenAL backend)",
-    "libao": "libao (Cross-platform, uses libao)",
-    "auto": "auto (Not available)",
-  };
+  final audioOutputDrivers = _choices({
+    "null": "null（无音频输出）",
+    "pulse": "pulse",
+    "pipewire": "pipewire",
+    "alsa": "alsa",
+    "oss": "oss",
+    if (defaultTargetPlatform == TargetPlatform.linux ||
+        defaultTargetPlatform == TargetPlatform.macOS)
+      "jack": "jack",
+    if (defaultTargetPlatform == TargetPlatform.windows) ...{
+      "directsound": "directsound",
+      "winmm": "winmm",
+    },
+    "wasapi": "wasapi",
+    if (defaultTargetPlatform == TargetPlatform.iOS) "audiounit": "audiounit",
+    "coreaudio": "coreaudio",
+    "opensles": "opensles",
+    "audiotrack": "audiotrack",
+    if (defaultTargetPlatform == TargetPlatform.android) "aaudio": "aaudio",
+    "pcm": "pcm",
+    "sdl": "sdl",
+    "openal": "openal",
+    "libao": "libao",
+  });
 
-  final hardwareDecoder = {
+  final hardwareDecoder = _choices({
     "no": "no",
     "auto": "auto",
     "auto-safe": "auto-safe",
@@ -56,23 +65,31 @@ class OtherSettingsController extends BaseController {
     "videotoolbox-copy": "videotoolbox-copy",
     "vaapi": "vaapi",
     "vaapi-copy": "vaapi-copy",
-    "nvdec": "nvdec",
-    "nvdec-copy": "nvdec-copy",
-    "drm": "drm",
-    "drm-copy": "drm-copy",
-    "vulkan": "vulkan",
-    "vulkan-copy": "vulkan-copy",
+    if (defaultTargetPlatform == TargetPlatform.windows ||
+        defaultTargetPlatform == TargetPlatform.linux) ...{
+      "nvdec": "nvdec",
+      "nvdec-copy": "nvdec-copy",
+      "cuda": "cuda",
+      "cuda-copy": "cuda-copy",
+      "crystalhd": "crystalhd",
+    },
+    if (defaultTargetPlatform == TargetPlatform.linux) ...{
+      "drm": "drm",
+      "drm-copy": "drm-copy",
+      "rkmpp": "rkmpp",
+    },
+    if (defaultTargetPlatform != TargetPlatform.iOS &&
+        defaultTargetPlatform != TargetPlatform.macOS) ...{
+      "vulkan": "vulkan",
+      "vulkan-copy": "vulkan-copy",
+    },
     "dxva2": "dxva2",
     "dxva2-copy": "dxva2-copy",
     "vdpau": "vdpau",
     "vdpau-copy": "vdpau-copy",
     "mediacodec": "mediacodec",
     "mediacodec-copy": "mediacodec-copy",
-    "cuda": "cuda",
-    "cuda-copy": "cuda-copy",
-    "crystalhd": "crystalhd",
-    "rkmpp": "rkmpp",
-  };
+  });
 
   Future<void> editMpvAdvancedOptions() async {
     final textController = TextEditingController(

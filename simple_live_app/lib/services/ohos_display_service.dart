@@ -1,18 +1,32 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:simple_live_app/app/utils.dart';
 
 class OhosDisplayService {
   OhosDisplayService({
     MethodChannel? channel,
     bool Function()? isOhos,
   })  : _channel = channel ?? const MethodChannel('simple_live/ohos_display'),
-        _isOhos = isOhos ?? (() => Utils.isOhos);
+        _isOhos =
+            isOhos ?? (() => defaultTargetPlatform == TargetPlatform.ohos);
 
   static final OhosDisplayService instance = OhosDisplayService();
 
   final MethodChannel _channel;
   final bool Function() _isOhos;
   bool? _keepScreenOn;
+
+  /// 最大内置折叠屏的逻辑短边。普通设备和查询失败时按当前窗口判断。
+  Future<double?> getFoldableShortSide() async {
+    if (!_isOhos()) return null;
+    try {
+      final side = await _channel.invokeMethod<num>('getFoldableShortSide');
+      return side?.toDouble();
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   Future<void> setKeepScreenOn(bool enabled) async {
     if (!_isOhos() || _keepScreenOn == enabled) {

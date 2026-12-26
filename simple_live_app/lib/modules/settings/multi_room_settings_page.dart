@@ -1,9 +1,9 @@
-import 'dart:io';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/modules/settings/multi_room_settings_visibility.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
@@ -15,7 +15,28 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
 
   @override
   Widget build(BuildContext context) {
-    final isDesktop = Platform.isWindows || Platform.isMacOS;
+    return MultiRoomSettingsVisibility(builder: _buildPage);
+  }
+
+  Widget _buildPage(BuildContext context, bool visible) {
+    if (!visible) {
+      // 分屏时只退出本页，避免误关上层弹窗或刚打开的其他页面。
+      if (ModalRoute.isCurrentOf(context) == true &&
+          Navigator.canPop(context)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+            Navigator.maybePop(context);
+          }
+        });
+      }
+      return Scaffold(
+        appBar: AppBar(title: const Text("多开设置")),
+        body: const Center(child: Text("当前窗口太小，请扩大窗口后使用多开")),
+      );
+    }
+    final platform = defaultTargetPlatform.name.toLowerCase();
+    final supportsIndependentWindows =
+        DesktopMultiWindowService.supportsPlatform(platform);
     return Scaffold(
       appBar: AppBar(
         title: const Text("多开设置"),
@@ -27,7 +48,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (isDesktop)
+                if (supportsIndependentWindows)
                   Obx(
                     () => SettingsSwitch(
                       title: "默认收起聊天区",
@@ -36,7 +57,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
                       onChanged: controller.setMultiRoomCollapseChat,
                     ),
                   ),
-                if (isDesktop) AppStyle.divider,
+                if (supportsIndependentWindows) AppStyle.divider,
                 Obx(
                   () => SettingsSwitch(
                     title: "显示聊天区面板",
@@ -69,7 +90,9 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsSwitch(
                     title: "自动调节多开画质",
-                    subtitle: "主次布局下根据缓冲、内存和设备负载优先保障主画面；普通布局不自动降级",
+                    subtitle: defaultTargetPlatform == TargetPlatform.ohos
+                        ? "根据缓冲、掉帧、内存和设备负载自动调节各路画质"
+                        : "主次布局下根据缓冲、内存和设备负载优先保障主画面；普通布局不自动降级",
                     value: controller.multiRoomAdaptiveQuality.value,
                     onChanged: controller.setMultiRoomAdaptiveQuality,
                   ),
@@ -78,8 +101,8 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
                 Obx(
                   () => SettingsNumber(
                     title: "布局间距",
-                    subtitle: isDesktop
-                        ? "影响独立窗口铺排、桌面同屏多开和 TV 多屏同播"
+                    subtitle: supportsIndependentWindows
+                        ? "影响独立窗口铺排和同屏多开间距"
                         : "多开同屏时每格画面之间的间距",
                     value: controller.effectiveMultiRoomGap,
                     min: AppSettingsController.kMultiRoomMinGap,
@@ -91,7 +114,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
               ],
             ),
           ),
-          if (isDesktop) ...[
+          if (supportsIndependentWindows) ...[
             AppStyle.vGap12,
             const SettingsCard(
               child: SettingsAction(

@@ -772,10 +772,6 @@ class LiveRoomController extends PlayerController
 
   static const Duration _holdPreviewLingerDuration = Duration(seconds: 3);
   static const Duration _holdPreviewLoadTimeout = Duration(seconds: 10);
-  static const bool _holdPreviewEnabledOnIos = bool.fromEnvironment(
-    "SL_ENABLE_IOS_HOLD_PREVIEW",
-    defaultValue: true,
-  );
   final PlayerMutationQueue _holdPreviewMutations = PlayerMutationQueue();
   final MultiRoomPlaybackRecoveryCoordinator _holdPreviewRecovery =
       const MultiRoomPlaybackRecoveryCoordinator();
@@ -6594,7 +6590,7 @@ class LiveRoomController extends PlayerController
             isPlayerClosing)) {
       return;
     }
-    if (Platform.isIOS && !_holdPreviewEnabledOnIos) {
+    if (!PlatformUtils.supportsHoldPreview) {
       SmartDialog.showToast("当前 iOS 版本暂未开放长按预览");
       return;
     }

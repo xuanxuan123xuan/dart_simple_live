@@ -18,6 +18,7 @@ import 'package:screen_retriever/screen_retriever.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/desktop_startup_args.dart';
+import 'package:simple_live_app/app/dynamic_color_availability.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
@@ -832,9 +833,12 @@ class MyApp extends StatelessWidget {
             );
             return MediaQuery(
               data: fixedMediaQueryData,
-              child: Utils.isOhos
-                  ? appContent
-                  : GlassRouteBackground(child: appContent),
+              child: DynamicColorAvailability(
+                available: lightDynamic != null && darkDynamic != null,
+                child: Utils.isOhos
+                    ? appContent
+                    : GlassRouteBackground(child: appContent),
+              ),
             );
           },
         ),

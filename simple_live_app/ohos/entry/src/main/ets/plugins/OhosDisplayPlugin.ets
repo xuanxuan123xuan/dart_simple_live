@@ -10,6 +10,7 @@ import {
 import AbilityAware from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/ability/AbilityAware';
 import { AbilityPluginBinding } from '@ohos/flutter_ohos/src/main/ets/embedding/engine/plugins/ability/AbilityPluginBinding';
 import { common } from '@kit.AbilityKit';
+import display from '@ohos.display';
 import window from '@ohos.window';
 
 const TAG = 'OhosDisplayPlugin';
@@ -48,6 +49,9 @@ export default class OhosDisplayPlugin implements FlutterPlugin, MethodCallHandl
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
     switch (call.method) {
+      case 'getFoldableShortSide':
+        this.getFoldableShortSide(result);
+        return;
       case 'setKeepScreenOn':
         this.setKeepScreenOn(call, result);
         return;
@@ -56,6 +60,26 @@ export default class OhosDisplayPlugin implements FlutterPlugin, MethodCallHandl
         return;
       default:
         result.notImplemented();
+    }
+  }
+
+  private async getFoldableShortSide(result: MethodResult): Promise<void> {
+    try {
+      if (!display.isFoldable()) {
+        result.success(null);
+        return;
+      }
+      // 只比较本机折叠模式，不把投屏或外接显示器算作内屏。
+      const density = display.getDefaultDisplaySync().densityPixels;
+      const modes = await display.getAllDisplayPhysicalResolution();
+      let largest = 0;
+      for (const mode of modes) {
+        largest = Math.max(largest, Math.min(mode.physicalWidth, mode.physicalHeight));
+      }
+      result.success(density > 0 && largest > 0 ? largest / density : null);
+    } catch (error) {
+      Log.w(TAG, 'Failed to query foldable display modes: ' + String(error));
+      result.success(null);
     }
   }
 
