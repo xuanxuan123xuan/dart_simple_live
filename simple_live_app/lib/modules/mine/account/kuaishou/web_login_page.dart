@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
   const KuaishouWebLoginPage({super.key});
@@ -9,26 +11,24 @@ class KuaishouWebLoginPage extends GetView<KuaishouWebLoginController> {
   @override
   Widget build(BuildContext context) {
     // The WebView session must be cleaned before the route is allowed to pop.
-    // ignore: deprecated_member_use
-    return WillPopScope(
-      onWillPop: controller.prepareToClose,
+    controller.loginRoute = ModalRoute.of(context);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && IosNativeTabs.unobstructed) controller.requestClose();
+      },
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        appBar: AppBar(
-          title: Text(controller.isChallengeFlow
+        appBar: PageBar(
+          controller.isChallengeFlow
               ? "完成快手安全验证"
-              : "快手${controller.targetSlotName}网页登录"),
+              : "快手${controller.targetSlotName}网页登录",
           actions: [
-            IconButton(
-              tooltip: "刷新",
-              onPressed: controller.reload,
-              icon: const Icon(Icons.refresh),
-            ),
-            TextButton.icon(
-              onPressed: () => controller.saveCookie(),
-              icon: const Icon(Icons.save_outlined),
-              label: Text(controller.isChallengeFlow ? "完成验证" : "保存"),
-            ),
+            BarAction('刷新', 'arrow.clockwise', controller.reload,
+                icon: Icons.refresh),
+            BarAction(controller.isChallengeFlow ? "完成验证" : "保存",
+                'square.and.arrow.down', () => controller.saveCookie(),
+                icon: Icons.save_outlined, showLabel: true),
           ],
           bottom: PreferredSize(
             preferredSize: const Size.fromHeight(3),

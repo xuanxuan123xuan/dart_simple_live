@@ -43,12 +43,9 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       name: "simple_live/ios_tabs", binaryMessenger: registrar.messenger()
     )
     super.init()
-    registrar.register(NativeSiteTabsFactory(registrar: registrar), withId: "simple_live/ios_site_tabs")
     if #available(iOS 26.0, *) {
-      registrar.register(NativeSearchButtonFactory(messenger: registrar.messenger()),
-                         withId: "simple_live/ios_search_button")
-      registrar.register(NativeSearchFieldFactory(messenger: registrar.messenger()),
-                         withId: "simple_live/ios_search_field")
+      registrar.register(NativeTopBarFactory(registrar: registrar),
+                         withId: "simple_live/ios_top_bar")
     }
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, let args = call.arguments as? [String: Any],
@@ -185,12 +182,23 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
   }
 
   private func apply(_ state: [String: Any]) -> Bool {
-    guard let tabs, let overlay, overlay.window != nil, tabs.tabBar.window != nil,
-          let revision = state["version"] as? Int,
+    guard let tabs, let overlay, let host, let view = host.viewIfLoaded,
+          view.window != nil, let revision = state["version"] as? Int,
           let acknowledged = state["request"] as? Int,
           let id = state["selected"] as? String, let index = ids.firstIndex(of: id),
           let visible = state["visible"] as? Bool else { return false }
     guard revision > version else { return true }
+    if overlay.superview !== view {
+      guard #available(iOS 26.0, *) else { return false }
+      tabs.willMove(toParent: nil)
+      tabs.removeFromParent()
+      host.addChild(tabs)
+      overlay.frame = foldAwareOverlayFrame(in: view)
+      view.addSubview(overlay)
+      tabs.didMove(toParent: host)
+      tabs.view.setNeedsLayout()
+    }
+    guard overlay.window != nil, tabs.tabBar.window != nil else { return false }
     version = revision
     if acknowledged >= request && tabs.selectedIndex != index {
       tabs.selectedIndex = index

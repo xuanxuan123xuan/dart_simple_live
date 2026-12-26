@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/account/huya/qr_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/mobile_page_insets.dart';
 
 class HuyaQRLoginPage extends GetView<HuyaQRLoginController> {
@@ -17,7 +18,7 @@ class HuyaQRLoginPage extends GetView<HuyaQRLoginController> {
 
   Widget _buildContent(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("虎牙账号登录")),
+      appBar: const PageBar("虎牙账号登录"),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.center,

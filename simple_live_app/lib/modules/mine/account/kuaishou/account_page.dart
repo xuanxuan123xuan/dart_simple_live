@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/account/account_controller.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class KuaishouAccountPage extends GetView<AccountController> {
   const KuaishouAccountPage({super.key});
@@ -11,7 +12,7 @@ class KuaishouAccountPage extends GetView<AccountController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('快手账号')),
+      appBar: const PageBar('快手账号'),
       body: ListView(
         padding: AppStyle.pagePadding(top: 0),
         children: [

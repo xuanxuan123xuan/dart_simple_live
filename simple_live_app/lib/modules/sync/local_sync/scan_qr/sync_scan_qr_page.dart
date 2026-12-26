@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:simple_live_app/modules/sync/local_sync/scan_qr/sync_scan_qr_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class SyncScanQRPage extends GetView<SyncScanQRControlelr> {
   const SyncScanQRPage({super.key});
@@ -10,22 +11,15 @@ class SyncScanQRPage extends GetView<SyncScanQRControlelr> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('扫描二维码'),
+      appBar: PageBar(
+        '扫描二维码',
         actions: [
-          IconButton(
-            onPressed: () {
-              controller.qrController?.toggleFlash();
-            },
-            icon: const Icon(Icons.flash_on),
-          ),
-          // 反转摄像头
-          IconButton(
-            onPressed: () {
-              controller.qrController?.flipCamera();
-            },
-            icon: const Icon(Icons.flip_camera_android),
-          ),
+          BarAction(
+              '切换闪光灯', 'bolt', () => controller.qrController?.toggleFlash(),
+              icon: Icons.flash_on),
+          BarAction('切换摄像头', 'camera.rotate',
+              () => controller.qrController?.flipCamera(),
+              icon: Icons.flip_camera_android),
         ],
       ),
       body: Stack(

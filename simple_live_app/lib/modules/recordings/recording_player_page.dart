@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 /// Keeps the session's file lease until native playback has actually closed,
 /// including the route's reverse transition and asynchronous widget disposal.
@@ -108,11 +109,7 @@ class _RecordingPlayerPageState extends State<RecordingPlayerPage> {
     final videoController = _videoController;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        title: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      ),
+      appBar: PageBar(widget.title, dark: true),
       body: Center(
         child: _error != null
             ? Padding(

@@ -1,6 +1,8 @@
 # iOS 原生导航栏与播放器顶部浮层适配计划
 
-**状态**　待实施。P0 和 P1 纳入同一轮交付，下方验收项均待验证。
+**状态**　2026-12-26 已接入页面导航栏和播放器顶部浮层，Flutter 自动化通过，Runner 编译和设备验收待完成。实验开关保留默认关闭。
+
+[Flutter 整栏组件](../../simple_live_app/lib/widgets/ios_top_bar.dart)与 [UIKit 实现](../../simple_live_app/ios/Runner/NativeTopBar.swift)沿用原生标签栏的握手会话。每条栏使用独立平台视图。Flutter 等待首次尺寸确认，失败时恢复该位置的完整 Flutter 控件。搜索和平台选择器已合并到同一视图，取消旧的独立平台视图注册。
 
 开启「设置 → 主页设置 → iOS 原生标签栏（实验性）」后，现有页面顶部的返回键、标题、操作按钮和背景整条采用系统原生样式。全屏直播和多开同屏的顶部浮层也在范围内。用户每次点击或侧滑最多执行一次返回，切换布局后仍能继续观看和操作。
 
@@ -78,16 +80,19 @@
 
 ### Flutter 自动化
 
-在 `simple_live_app` 下先运行现有相关测试，再补充新导航栏的组件、通道和真实路由测试。下列命令是回归起点，不能替代 iOS 原生验收。
+在 Windows 上运行 `simple_live_app` 的 Flutter 测试。改动前下列基线 22 项通过。改动后运行完整 `test/ui` 和下列相关测试，共 258 项通过。改动涉及的 Dart 文件静态分析通过。通道测试模拟 UIKit 回执，播放测试使用替代视频视图，未运行真实 iOS 渲染、键盘及媒体后端。
 
 ```sh
 flutter test test/ui/ios_native_tabs_test.dart test/ui/indexed_navigation_layout_test.dart test/ui/search_toolbar_test.dart
 flutter test test/playback/player_controls_auto_hide_test.dart test/playback/player_control_interaction_test.dart test/iphone_duo_book_layout_test.dart
+
+# 本次扩大回归的完整命令
+flutter test --no-pub --reporter expanded test/ui test/playback/player_controls_auto_hide_test.dart test/playback/player_control_interaction_test.dart test/iphone_duo_book_layout_test.dart test/iphone_duo_native_tabs_contract_test.dart test/accounts/kuaishou_web_login_controller_test.dart test/features/search_list_controller_test.dart test/features/search_aggregate_controller_test.dart test/features/search_aggregate_error_presentation_test.dart test/features/search_platform_visibility_test.dart test/history_management_test.dart test/features/follow_pin_test.dart test/recording/recordings_page_test.dart test/playback/multi_room/multi_room_tile_gesture_surface_test.dart test/playback/multi_room/multi_room_tile_controls_visibility_test.dart
 ```
 
-- [ ] 模拟握手超时、创建失败、旧会话回调、乱序确认、运行中关闭和恢复，检查同一位置只有一套可操作控件。
-- [ ] 使用实际 GetX 页面路由覆盖连续返回、侧滑完成与取消、弹窗拦截、登录清理和页面销毁后的迟到事件。
-- [ ] 覆盖搜索模式切换与提交、全屏退出、普通退房、多开退出聚焦、8 秒隐藏及锁定状态。
+- [x] 模拟握手超时、创建失败、旧会话回调、乱序确认、运行中关闭和恢复，检查同一位置只有一套可操作控件。
+- [x] 使用实际 GetX 页面路由覆盖连续返回、侧滑完成与取消、弹窗拦截、登录清理和页面销毁后的迟到事件。
+- [x] 覆盖搜索模式切换与提交、全屏退出、普通退房、多开退出聚焦、8 秒隐藏及锁定状态。
 
 ### iOS 正式应用
 

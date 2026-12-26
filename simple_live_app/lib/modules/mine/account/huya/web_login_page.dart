@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/mine/account/huya/web_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class HuyaWebLoginPage extends StatelessWidget {
   const HuyaWebLoginPage({super.key});
@@ -21,19 +22,14 @@ class InAppHuyaWebLoginPage extends GetView<HuyaWebLoginController> {
   Widget build(BuildContext context) {
     final isMobile = Platform.isAndroid || Platform.isIOS;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text("虎牙网页登录"),
+      appBar: PageBar(
+        "虎牙网页登录",
         actions: [
-          IconButton(
-            tooltip: "刷新",
-            onPressed: controller.reload,
-            icon: const Icon(Icons.refresh),
-          ),
-          TextButton.icon(
-            onPressed: () => controller.saveCookie(),
-            icon: const Icon(Icons.save_outlined),
-            label: const Text("保存"),
-          ),
+          BarAction('刷新', 'arrow.clockwise', controller.reload,
+              icon: Icons.refresh),
+          BarAction(
+              '保存', 'square.and.arrow.down', () => controller.saveCookie(),
+              icon: Icons.save_outlined, showLabel: true),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),

@@ -4,6 +4,7 @@ import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/sync/profile_backup/profile_backup_controller.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class ProfileBackupPage extends GetView<ProfileBackupController> {
@@ -13,7 +14,7 @@ class ProfileBackupPage extends GetView<ProfileBackupController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text("配置包")),
+      appBar: const PageBar("配置包"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
@@ -164,8 +165,7 @@ class ProfileBackupPage extends GetView<ProfileBackupController> {
   }) {
     return Obx(() {
       final mode = controller.exportUpstreamMode.value;
-      final enabled =
-          mode == UpstreamExportMode.none ||
+      final enabled = mode == UpstreamExportMode.none ||
           supportedUpstreamModes == null ||
           supportedUpstreamModes.contains(mode);
       return CheckboxListTile(

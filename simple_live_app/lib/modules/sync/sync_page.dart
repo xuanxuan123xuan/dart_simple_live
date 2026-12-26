@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class SyncPage extends StatelessWidget {
@@ -15,27 +16,21 @@ class SyncPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("数据与同步"),
+      appBar: PageBar(
+        "数据与同步",
         actions: [
-          Visibility(
-            visible: GetPlatform.isAndroid || GetPlatform.isIOS,
-            child: TextButton.icon(
-              onPressed: () async {
-                var result = await Get.toNamed(RoutePath.kSyncScan);
-                if (result == null || result.isEmpty) {
-                  return;
-                }
-                if (result.length == SignalRService.kRoomIdLength) {
-                  Get.toNamed(RoutePath.kRemoteSyncRoom, arguments: result);
-                } else {
-                  Get.toNamed(RoutePath.kLocalSync, arguments: result);
-                }
-              },
-              icon: const Icon(Remix.qr_scan_line),
-              label: const Text("扫一扫"),
-            ),
-          ),
+          if (GetPlatform.isAndroid || GetPlatform.isIOS)
+            BarAction('扫一扫', 'qrcode.viewfinder', () async {
+              var result = await Get.toNamed(RoutePath.kSyncScan);
+              if (result == null || result.isEmpty) {
+                return;
+              }
+              if (result.length == SignalRService.kRoomIdLength) {
+                Get.toNamed(RoutePath.kRemoteSyncRoom, arguments: result);
+              } else {
+                Get.toNamed(RoutePath.kLocalSync, arguments: result);
+              }
+            }, icon: Remix.qr_scan_line, showLabel: true),
         ],
       ),
       body: ListView(

@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/app_update_model.dart';
 import 'package:simple_live_app/modules/mine/update/app_update_controller.dart';
 import 'package:simple_live_app/services/cache_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -17,7 +18,7 @@ class AppUpdatePage extends GetView<AppUpdateController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('检查更新')),
+      appBar: const PageBar('检查更新'),
       body: Obx(
         () => ListView(
           padding: AppStyle.pagePadding(),

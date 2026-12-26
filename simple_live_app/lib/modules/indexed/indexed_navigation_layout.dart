@@ -11,11 +11,6 @@ class IndexedNavigationLayout extends StatelessWidget {
   final EdgeInsets? insets;
   final Widget child;
 
-  // Wait for the native tabs handshake before embedding UIKit selectors.
-  static bool usesNativeTabs(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_ListClearance>()?.nativeTabs ??
-      false;
-
   static double listBottom(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_ListClearance>()?.bottom ??
       96;
@@ -38,7 +33,6 @@ class IndexedNavigationLayout extends StatelessWidget {
                 padding: data.padding.copyWith(bottom: bottom),
               ),
         child: _ListClearance(
-          nativeTabs: insets != null,
           bottom: insets == null ? 96 : bottom + 8,
           child: child,
         ),
@@ -49,15 +43,13 @@ class IndexedNavigationLayout extends StatelessWidget {
 
 class _ListClearance extends InheritedWidget {
   const _ListClearance({
-    required this.nativeTabs,
     required this.bottom,
     required super.child,
   });
 
-  final bool nativeTabs;
   final double bottom;
 
   @override
   bool updateShouldNotify(_ListClearance oldWidget) =>
-      nativeTabs != oldWidget.nativeTabs || bottom != oldWidget.bottom;
+      bottom != oldWidget.bottom;
 }

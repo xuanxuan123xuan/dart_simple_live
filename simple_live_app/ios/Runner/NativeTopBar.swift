@@ -1,0 +1,347 @@
+import Flutter
+import UIKit
+
+@available(iOS 26.0, *)
+final class NativeTopBarFactory: NSObject, FlutterPlatformViewFactory {
+  private let registrar: FlutterPluginRegistrar
+
+  init(registrar: FlutterPluginRegistrar) {
+    self.registrar = registrar
+    super.init()
+  }
+
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64,
+              arguments args: Any?) -> FlutterPlatformView {
+    NativeTopBar(registrar: registrar, id: viewId, args: args as? [String: Any] ?? [:])
+  }
+}
+
+private typealias Payload = [String: Any]
+
+private final class BarContainer: UIView {
+  var layout: (() -> Void)?
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    layout?()
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    setNeedsLayout()
+  }
+}
+
+// No UINavigationController: the item describes the current Flutter route.
+// Each platform view owns one channel, even for repeated pushes of the same page.
+@available(iOS 26.0, *)
+private final class NativeTopBar: NSObject, FlutterPlatformView {
+  private let registrar: FlutterPluginRegistrar
+  private let channel: FlutterMethodChannel
+  private let id: Int64
+  private let session: String
+  private let root = BarContainer()
+  private let bar = UINavigationBar()
+  private let item = UINavigationItem()
+  private let tabs = NativeSiteTabs(items: [])
+  private let field = NativeSearchField(frame: .zero)
+  private var backButton: UIButton?
+  private var modeButton: UIButton?
+  private var searchButton: UIButton?
+  private var siteIcon: UIImageView?
+  private var version = 0
+  private var event = 0
+  private var previous: Payload = [:]
+  private var actionGeneration = 0
+  private var height: CGFloat = 44
+
+  init(registrar: FlutterPluginRegistrar, id: Int64, args: Payload) {
+    self.registrar = registrar
+    self.id = id
+    session = args["session"] as? String ?? ""
+    channel = FlutterMethodChannel(name: "simple_live/ios_top_bar/\(id)",
+                                   binaryMessenger: registrar.messenger())
+    super.init()
+    field.text = args["text"] as? String
+    field.onEdit = { [weak self] in self?.send("edit", ["text": $0]) }
+    field.onSubmit = { [weak self] in self?.send("submit", ["text": $0]) }
+    root.layout = { [weak self] in self?.layout() }
+    root.clipsToBounds = true
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self, let state = call.arguments as? Payload,
+            state["session"] as? String == self.session,
+            (state["page"] as? NSNumber)?.int64Value == self.id else {
+        result(false)
+        return
+      }
+      switch call.method {
+      case "apply":
+        guard let revision = state["version"] as? Int else { result(false); return }
+        if revision > self.version {
+          self.version = revision
+          self.apply(state)
+        }
+        result(Double(self.height))
+      case "setText":
+        if let text = state["text"] as? String, self.field.text != text {
+          self.field.text = text
+        }
+        result(true)
+      case "blur":
+        self.field.blur()
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  func view() -> UIView { root }
+
+  deinit { channel.setMethodCallHandler(nil) }
+
+  private func send(_ action: String, _ data: Payload = [:]) {
+    guard root.window != nil, root.isUserInteractionEnabled else { return }
+    event += 1
+    var args = data
+    args["session"] = session
+    args["page"] = id
+    args["version"] = version
+    args["event"] = event
+    args["action"] = action
+    channel.invokeMethod("intent", arguments: args)
+  }
+
+  private func image(_ action: Payload) -> UIImage? {
+    guard let symbol = action["symbol"] as? String, !symbol.isEmpty else { return nil }
+    return UIImage(systemName: symbol)
+  }
+
+  private func command(_ action: Payload) -> UIAction {
+    let generation = actionGeneration
+    return UIAction(title: action["label"] as? String ?? "", image: image(action),
+                    attributes: action["enabled"] as? Bool == true ? [] : .disabled,
+                    state: action["selected"] as? Bool == true ? .on : .off) { [weak self] _ in
+      guard let self, self.actionGeneration == generation,
+            let key = action["id"] as? String else { return }
+      self.send(key)
+    }
+  }
+
+  private func menuElement(_ action: Payload) -> UIMenuElement {
+    if let children = action["children"] as? [Payload], !children.isEmpty {
+      return UIMenu(title: action["label"] as? String ?? "", image: image(action),
+                    children: children.map(menuElement))
+    }
+    return command(action)
+  }
+
+  private func button(_ action: Payload) -> UIBarButtonItem {
+    let menu = menuElement(action) as? UIMenu
+    let label = action["label"] as? String ?? ""
+    let icon = image(action)
+    let button = UIBarButtonItem(image: icon, style: .plain, target: nil, action: nil)
+    if let menu {
+      button.menu = menu
+    } else {
+      button.primaryAction = command(action)
+    }
+    button.title = icon == nil ? label : nil
+    button.accessibilityLabel = label
+    button.isEnabled = action["enabled"] as? Bool == true
+    button.isSelected = action["selected"] as? Bool == true
+    return button
+  }
+
+  private func apply(_ state: Payload) {
+    let dark = state["dark"] as? Bool == true
+    let enabled = state["active"] as? Bool == true
+    let width = CGFloat(state["width"] as? Double ?? 0)
+    let actions = state["actions"] as? [Payload] ?? []
+    root.overrideUserInterfaceStyle = dark ? .dark : .light
+    root.isUserInteractionEnabled = enabled
+    root.accessibilityElementsHidden = !enabled
+    if !enabled && field.isFirstResponder { field.blur() }
+    field.isEnabled = enabled
+    let buttonKeys = ["actions", "mode", "width", "back", "backLabel", "scale", "active"]
+    let changed = previous.isEmpty || buttonKeys.contains { key in
+      guard let old = previous[key] as? NSObject else { return state[key] != nil }
+      return !old.isEqual(state[key])
+    }
+    if changed { actionGeneration += 1 }
+
+    if let sites = state["sites"] as? [[String: String]] {
+      let icons = state["iconOnly"] as? Bool == true
+      height = icons ? 44 : 48
+      if tabs.superview == nil {
+        root.addSubview(tabs)
+        tabs.addAction(UIAction { [weak self] _ in
+          guard let self else { return }
+          let index = self.tabs.selectedSegmentIndex
+          self.tabs.select(self.previous["selected"] as? Int ?? 0)
+          self.send("site", ["index": index])
+        }, for: .valueChanged)
+      }
+      if previous["sites"] as? [[String: String]] != sites ||
+          previous["iconOnly"] as? Bool != icons || previous["dark"] as? Bool != dark {
+        tabs.configure(sites, registrar: registrar, iconOnly: icons, dark: dark)
+      }
+      tabs.select(state["selected"] as? Int ?? 0)
+      if let search = actions.first, changed {
+        searchButton?.removeFromSuperview()
+        searchButton = glassButton("搜索", symbol: "magnifyingglass", action: command(search))
+      }
+    } else if let mode = state["mode"] as? Payload {
+      height = 48
+      if field.superview == nil {
+        backButton = glassButton("返回", symbol: "chevron.backward",
+                        action: UIAction { [weak self] _ in self?.send("back") })
+        root.addSubview(field)
+        searchButton = glassButton("搜索", symbol: "magnifyingglass",
+                                   action: UIAction { [weak self] _ in self?.field.submit() })
+        if let site = state["site"] as? [String: String], let asset = site["asset"] {
+          let icon = UIImageView(image: UIImage(named: registrar.lookupKey(forAsset: asset)))
+          icon.contentMode = .scaleAspectFit
+          icon.isAccessibilityElement = true
+          icon.accessibilityLabel = site["title"]
+          root.addSubview(icon)
+          siteIcon = icon
+        }
+      }
+      if changed {
+        modeButton?.removeFromSuperview()
+        let picker = glassButton(mode["label"] as? String ?? "", symbol: nil, action: nil)
+        picker.menu = menuElement(mode) as? UIMenu
+        picker.showsMenuAsPrimaryAction = true
+        picker.accessibilityLabel = "搜索类型，" + (mode["label"] as? String ?? "")
+        modeButton = picker
+      }
+    } else {
+      if bar.superview == nil {
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithDefaultBackground()
+        if state["overlay"] as? Bool == true {
+          appearance.backgroundEffect = UIBlurEffect(style: .systemThinMaterialDark)
+        }
+        bar.standardAppearance = appearance
+        bar.compactAppearance = appearance
+        bar.scrollEdgeAppearance = appearance
+        bar.setItems([item], animated: false)
+        root.addSubview(bar)
+      }
+      height = barHeight(width)
+      let back = state["back"] as? Bool == true
+      // Reserve title space and keep all overflow actions accessible as a menu.
+      let capacity = max(1, Int((width - (back ? 80 : 20) - 112) / 54))
+      if changed {
+        item.leftBarButtonItem = back ? button([
+          "label": state["backLabel"] as? String ?? "返回", "symbol": "chevron.backward",
+          "id": "back", "enabled": true
+        ]) : nil
+        var visible = actions
+        if actions.count > capacity {
+          visible = Array(actions.prefix(capacity - 1))
+          visible.append(["label": "更多", "symbol": "ellipsis", "enabled": true,
+                          "children": Array(actions.dropFirst(capacity - 1))])
+        }
+        item.rightBarButtonItems = visible.reversed().map(button)
+      }
+      updateTitle(state, width: width)
+    }
+    previous = state
+    root.setNeedsLayout()
+  }
+
+  private func updateTitle(_ state: Payload, width: CGFloat) {
+    let title = state["title"] as? String ?? ""
+    let subtitle = state["subtitle"] as? String ?? ""
+    let side = CGFloat(state["sideWidth"] as? Double ?? 0)
+    if subtitle.isEmpty && side == 0 {
+      item.titleView = nil
+      item.title = title
+      return
+    }
+    let stack = UIStackView()
+    stack.axis = .vertical
+    stack.alignment = .center
+    for (text, style) in [(title, UIFont.TextStyle.headline), (subtitle, .caption1)] where !text.isEmpty {
+      let label = UILabel()
+      label.text = text
+      let base: UIFont = style == .headline ? .systemFont(ofSize: 17, weight: .semibold)
+        : .systemFont(ofSize: 12)
+      label.font = UIFontMetrics(forTextStyle: style).scaledFont(
+        for: base, maximumPointSize: style == .headline ? 20 : 14)
+      label.lineBreakMode = .byTruncatingTail
+      label.textColor = style == .headline ? .label : .secondaryLabel
+      stack.addArrangedSubview(label)
+    }
+    stack.isAccessibilityElement = true
+    stack.accessibilityLabel = [title, subtitle].joined(separator: " ")
+    stack.accessibilityTraits = .header
+    if side > 0 {
+      stack.isLayoutMarginsRelativeArrangement = true
+      stack.layoutMargins = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: min(side, width / 2))
+    }
+    stack.sizeToFit()
+    item.titleView = stack
+  }
+
+  private func glassButton(_ label: String, symbol: String?, action: UIAction?) -> UIButton {
+    var style = UIButton.Configuration.glass()
+    style.cornerStyle = .capsule
+    style.baseForegroundColor = .label
+    style.contentInsets = .zero
+    if let symbol { style.image = UIImage(systemName: symbol) } else { style.title = label }
+    let control = UIButton(configuration: style)
+    if let action { control.addAction(action, for: .primaryActionTriggered) }
+    control.accessibilityLabel = label
+    root.addSubview(control)
+    return control
+  }
+
+  private func barHeight(_ width: CGFloat) -> CGFloat {
+    min(56, max(44, bar.sizeThatFits(CGSize(width: width, height: 56)).height))
+  }
+
+  private func layout() {
+    let bounds = root.bounds
+    let width = bounds.width
+    if bar.superview != nil {
+      bar.frame = bounds
+      // The attached window can supply a different compact size class.
+      guard root.window != nil, width > 0 else { return }
+      let measured = barHeight(width)
+      if measured != height {
+        height = measured
+        channel.invokeMethod("layout", arguments: [
+          "session": session, "page": id, "version": version, "height": Double(height)
+        ])
+      }
+      return
+    }
+    let y = (bounds.height - 44) / 2
+    let margin: CGFloat = width < 360 ? 4 : 10
+    if tabs.superview != nil {
+      let available = max(0, width - margin * 2 - (searchButton == nil ? 0 : 52))
+      let w = min(560, available)
+      tabs.frame = CGRect(x: margin + (available - w) / 2, y: 0, width: w, height: bounds.height)
+      searchButton?.frame = CGRect(x: width - margin - 44, y: y, width: 44, height: 44)
+    } else if let picker = modeButton {
+      let logo: CGFloat = siteIcon == nil ? 0 : 28
+      let modeWidth: CGFloat = width < 360 ? 48 : 60
+      backButton?.frame = CGRect(x: margin, y: y, width: 44, height: 44)
+      picker.frame = CGRect(x: margin + 46, y: y, width: modeWidth, height: 44)
+      let right = width - margin - logo - 44
+      field.frame = CGRect(x: picker.frame.maxX + 4, y: y + 2,
+                           width: max(0, right - picker.frame.maxX - 8), height: 40)
+      searchButton?.frame = CGRect(x: right, y: y, width: 44, height: 44)
+      siteIcon?.frame = CGRect(x: right + 48, y: y + 10, width: max(0, logo - 4), height: 24)
+      root.accessibilityElements = [backButton, picker, field, searchButton, siteIcon]
+        .compactMap { $0 }
+    }
+  }
+}

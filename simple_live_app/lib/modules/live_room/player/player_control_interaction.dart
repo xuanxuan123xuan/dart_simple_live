@@ -93,7 +93,7 @@ class PlayerControlTransition extends StatelessWidget {
           offset: hiddenOffset * (1 - value),
           child: Opacity(opacity: value, child: child),
         ),
-        child: child,
+        child: ExcludeSemantics(excluding: !visible, child: child),
       ),
     );
   }

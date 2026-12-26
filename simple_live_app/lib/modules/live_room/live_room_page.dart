@@ -14,6 +14,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
@@ -24,6 +25,7 @@ import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/player_view_gate.dart';
@@ -312,12 +314,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     });
   }
 
-  bool _allowsNativePopGesture() {
-    return Platform.isIOS &&
-        !controller.fullScreenState.value &&
-        !controller.smallWindowState.value;
-  }
-
   @override
   Widget build(BuildContext context) {
     final page = Obx(() {
@@ -326,9 +322,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       }
       if (controller.loadError.value) {
         return Scaffold(
-          appBar: AppBar(
-            title: const Text("直播间加载失败"),
-          ),
+          appBar: const PageBar("直播间加载失败"),
           body: Padding(
             padding: AppStyle.edgeInsetsA12,
             child: Column(
@@ -410,21 +404,31 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       }
       if (controller.fullScreenState.value) {
         final duoLayout = IphoneDuoPostureService.instance.layout.value;
-        return PopScope(
-          canPop: false,
-          onPopInvokedWithResult: (didPop, result) {
-            controller.exitPlayerWindowMode();
-          },
-          child: Scaffold(
-            body: Platform.isIOS && duoLayout.isBookMode
-                ? buildBookModeUI(context, duoLayout, fullscreen: true)
-                : buildMediaPlayer(),
-          ),
+        return Scaffold(
+          body: Platform.isIOS && duoLayout.isBookMode
+              ? buildBookModeUI(context, duoLayout, fullscreen: true)
+              : buildMediaPlayer(),
         );
       }
       return buildPageUI();
     });
-    return page;
+    // Keep the exit policy in place through errors and changes of video layout.
+    return Obx(() {
+      final inWindow =
+          controller.fullScreenState.value || controller.smallWindowState.value;
+      return PopScope(
+        canPop: Platform.isIOS && !inWindow,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) {
+            if (Platform.isIOS) await controller.cancelAutoPipOnLeave();
+          } else if (IosNativeTabs.unobstructed &&
+              (inWindow || !Platform.isIOS)) {
+            await _handleBack(context);
+          }
+        },
+        child: page,
+      );
+    });
   }
 
   /// Android PiP captures the whole Activity. Keep the Activity content
@@ -456,81 +460,78 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           final hasLandscapeActionPanel =
               effectiveOrientation == Orientation.landscape;
           if (useBookLayout) {
-            return PopScope(
-              canPop: _allowsNativePopGesture(),
-              onPopInvokedWithResult: (didPop, result) async {
-                if (didPop) {
-                  await controller.cancelAutoPipOnLeave();
-                  return;
-                }
-                await _handleBack(context);
-              },
-              child: Scaffold(
-                body: buildBookModeUI(context, duoLayout),
-              ),
+            return Scaffold(
+              body: buildBookModeUI(context, duoLayout),
             );
           }
           if (_isDesktop) {
             final body = effectiveOrientation == Orientation.portrait
                 ? buildPhoneUI(context)
                 : buildTabletUI(context);
-            return PopScope(
-              canPop: _allowsNativePopGesture(),
-              onPopInvokedWithResult: (didPop, result) async {
-                if (didPop) {
-                  await controller.cancelAutoPipOnLeave();
-                  return;
-                }
-                await _handleBack(context);
-              },
-              child: Scaffold(
-                body: MouseRegion(
-                  onEnter: (_) => controller.showControls(),
-                  onHover: (_) => controller.showControls(),
-                  child: Stack(
-                    children: [
-                      body,
-                      _buildDesktopOverlayButtons(
-                        context,
-                        hasLandscapeActionPanel: hasLandscapeActionPanel,
-                      ),
-                    ],
-                  ),
+            return Scaffold(
+              body: MouseRegion(
+                onEnter: (_) => controller.showControls(),
+                onHover: (_) => controller.showControls(),
+                child: Stack(
+                  children: [
+                    body,
+                    _buildDesktopOverlayButtons(
+                      context,
+                      hasLandscapeActionPanel: hasLandscapeActionPanel,
+                    ),
+                  ],
                 ),
               ),
             );
           }
-          final scaffold = Scaffold(
-            appBar: AppBar(
-              automaticallyImplyLeading: false,
-              titleSpacing: 0,
-              title: hasLandscapeActionPanel
-                  ? _buildLandscapeAppBarTitle(context)
-                  : _buildMobileAppBarTitle(context),
-            ),
+          return Scaffold(
+            appBar: AdaptiveBar(
+                native:
+                    _nativeRoomBar(context, landscape: hasLandscapeActionPanel),
+                fallback: AppBar(
+                  automaticallyImplyLeading: false,
+                  titleSpacing: 0,
+                  title: hasLandscapeActionPanel
+                      ? _buildLandscapeAppBarTitle(context)
+                      : _buildMobileAppBarTitle(context),
+                )),
             body: effectiveOrientation == Orientation.portrait
                 ? buildPhoneUI(context)
                 : buildTabletUI(context),
-          );
-          return PopScope(
-            canPop: _allowsNativePopGesture(),
-            onPopInvokedWithResult: (didPop, result) async {
-              if (didPop) {
-                await controller.cancelAutoPipOnLeave();
-                return;
-              }
-              await _handleBack(context);
-            },
-            child: scaffold,
           );
         },
       );
     });
   }
 
+  Widget _nativeRoomBar(BuildContext context,
+          {bool landscape = false, bool overlay = false}) =>
+      Obx(() => NativeTopBar(
+            title: controller.detail.value?.title ?? '直播间',
+            overlay: overlay,
+            sideWidth: landscape
+                ? _landscapeSideWidth(MediaQuery.sizeOf(context).width)
+                : 0,
+            actions: [BarAction('更多', 'ellipsis', showMore)],
+          ));
+
   Future<void> _handleBack(BuildContext context) async {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent || !IosNativeTabs.unobstructed) {
+      return;
+    }
+    if (controller.smallWindowState.value || controller.fullScreenState.value) {
+      await controller.exitPlayerWindowMode();
+      return;
+    }
+    if (Platform.isIOS) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
     await controller.cancelAutoPipOnLeave();
-    if (context.mounted) {
+    if (context.mounted &&
+        route.isCurrent &&
+        !Navigator.of(context).userGestureInProgress) {
       Navigator.of(context).pop();
     }
   }
@@ -638,9 +639,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
           top: 0,
           left: 0,
           right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: _buildMobileAppBarTitle(context),
+          child: AdaptiveBar(
+            native: _nativeRoomBar(context, overlay: true),
+            fallback: SafeArea(
+              bottom: false,
+              child: _buildMobileAppBarTitle(context),
+            ),
           ),
         ),
       ],

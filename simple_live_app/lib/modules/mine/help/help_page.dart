@@ -9,6 +9,7 @@ import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/generated/app_update_channel.g.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class HelpPage extends StatelessWidget {
@@ -18,7 +19,7 @@ class HelpPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text("帮助与排障")),
+      appBar: const PageBar("帮助与排障"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [

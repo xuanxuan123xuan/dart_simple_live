@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/history/history_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 
@@ -23,14 +24,11 @@ class HistoryPage extends GetView<HistoryController> {
     }
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("观看记录"),
+      appBar: PageBar(
+        "观看记录",
         actions: [
-          TextButton.icon(
-            onPressed: controller.clean,
-            icon: const Icon(Icons.delete_outline),
-            label: const Text("清空"),
-          ),
+          BarAction('清空', 'trash', controller.clean,
+              icon: Icons.delete_outline, showLabel: true),
         ],
       ),
       body: Column(children: [

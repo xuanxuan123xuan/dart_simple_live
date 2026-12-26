@@ -13,10 +13,20 @@ import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
+import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/live_room_page.dart';
+import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
+import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_controller.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_page.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/status/ios_toast.dart';
+
+import 'top_bar_host.dart';
 
 class _Settings extends AppSettingsController {
   @override
@@ -114,28 +124,11 @@ void main() {
     await mount(tester);
     final query = TextEditingController(text: '初始');
     addTearDown(query.dispose);
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final updates = <MethodCall>[];
+    final host = TopBarHost(tester);
     final searches = <String>[];
     var mode = 0;
-    var available = true;
-    late MethodChannel field;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views,
-        (call) async {
-      if (call.method == 'create') {
-        expect(call.arguments['viewType'], 'simple_live/ios_search_field');
-        field = MethodChannel(
-            'simple_live/ios_search_field/${call.arguments["id"]}');
-        messenger.setMockMethodCallHandler(field, (call) async {
-          updates.add(call);
-          return available;
-        });
-      }
-      return null;
-    });
-    Future<void> edit(String method, String text) async {
-      await messenger.handlePlatformMessage(
-          field.name, codec.encodeMethodCall(MethodCall(method, text)), (_) {});
+    Future<void> edit(String action, String text) async {
+      await host.intent(action, {'text': text});
       await tester.pumpAndSettle();
     }
 
@@ -157,38 +150,36 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(getState()['visible'], false);
-    final native = find.byType(UiKitView);
-    final params = tester.widget<UiKitView>(native).creationParams as Map;
-    expect(params['text'], '初始');
-    expect(params['placeholder'], '搜点什么吧');
+    expect(host.creation['text'], '初始');
     expect(find.byType(TextField), findsNothing);
-    await edit('changed', 'zhu');
-    await edit('changed', '主播');
+    expect(find.byIcon(Icons.arrow_back), findsNothing);
+    final original = host.channel;
+    final initialCalls = host.calls.length;
+    await edit('edit', 'zhu');
+    await edit('edit', '主播');
     expect(query.text, '主播');
-    expect(updates, isEmpty);
+    expect(host.calls, hasLength(initialCalls));
     expect(searches, isEmpty);
-    await tester.tap(find.text('房间'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('主播'));
+    await host.intent('mode.1');
     await tester.pumpAndSettle();
     expect(mode, 1);
     expect(query.text, '主播');
-    expect(updates.last.method, 'blur');
-    await edit('changed', '');
+    expect(host.state['mode']['label'], '主播');
+    expect(host.channel, original);
+    await edit('edit', '');
     expect(query.text, isEmpty);
     await edit('submit', '直播间');
     expect(searches, ['直播间']);
     query.text = '新关键词';
     await tester.pumpAndSettle();
-    expect(updates.last.method, 'setText');
-    expect(updates.last.arguments, '新关键词');
-    await tester.tap(find.byIcon(Icons.search));
-    await tester.pumpAndSettle();
+    expect(host.calls.last.method, 'setText');
+    expect(host.calls.last.arguments['text'], '新关键词');
+    await edit('submit', '新关键词');
     expect(searches, ['直播间', '新关键词']);
-    available = false;
+    host.available = false;
     query.text = '保留文字';
     await tester.pumpAndSettle();
-    expect(native, findsNothing);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '保留文字');
     await edit('submit', '过期事件');
@@ -371,4 +362,291 @@ void main() {
     await tester.pumpAndSettle();
     expect(getState()['visible'], true);
   });
+
+  Future<void> push(WidgetTester tester, Widget child) async {
+    Get.key.currentState!.push(GetPageRoute<dynamic>(
+      page: () => child,
+      transition: Transition.cupertino,
+      popGesture: true,
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('GetX swipe cancellation, modal barriers and stale intents',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    var taps = 0;
+    final page = Scaffold(
+      appBar: PageBar('详情', actions: [
+        BarAction('操作', 'plus', () => taps++, icon: Icons.add),
+        const BarAction('禁用', 'trash', null, icon: Icons.delete),
+      ]),
+      body: const SizedBox.expand(key: ValueKey('body')),
+    );
+    await push(tester, page);
+    expect(find.byType(AppBar), findsNothing);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('body'))).dy, 48);
+    await host.intent('0', {'session': 'old'});
+    await host.intent('0', {'version': 0});
+    await host.intent('0', {'page': -1});
+    await host.intent('1');
+    expect(taps, 0);
+    await host.intent('0');
+    await host.intent('0', {'event': host.event - 1});
+    expect(taps, 1);
+    SmartDialog.show(builder: (_) => const Text('阻断'));
+    await tester.pumpAndSettle();
+    await host.intent('back');
+    await host.intent('0');
+    expect(taps, 1);
+    expect(host.state['active'], false);
+    SmartDialog.dismiss();
+    await tester.pumpAndSettle();
+    final swipe = await tester.startGesture(const Offset(2, 300));
+    await swipe.moveBy(const Offset(90, 0));
+    await tester.pump();
+    expect(Get.key.currentState!.userGestureInProgress, true);
+    await host.intent('back');
+    await swipe.cancel();
+    await tester.pumpAndSettle();
+    await host.intent('0');
+    expect(taps, 2);
+    final firstId = host.state['page'];
+    await push(tester, page);
+    expect(host.state['page'], isNot(firstId));
+    await host.intent('back');
+    await host.intent('back');
+    await tester.pumpAndSettle();
+    expect(Get.key.currentState!.canPop(), true);
+    expect(find.byType(NativeTopBar), findsOneWidget);
+    await tester.dragFrom(const Offset(2, 300), const Offset(680, 0));
+    await tester.pumpAndSettle();
+    expect(Get.key.currentState!.canPop(), false);
+    await host.intent('0');
+    expect(taps, 2);
+  });
+
+  testWidgets(
+      'creation error and stale layout replies recover on a live session change',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester)..failCreate = true;
+    final title = '初始'.obs;
+    await push(
+        tester,
+        Scaffold(
+          appBar: AdaptiveBar(
+              fallback: AppBar(title: const Text('回退')),
+              native: Obx(() => NativeTopBar(title: title.value))),
+          body: const SizedBox.expand(key: ValueKey('body')),
+        ));
+    expect(find.text('回退'), findsOneWidget);
+    final body = tester.element(find.byKey(const ValueKey('body')));
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    host.failCreate = false;
+    settings.iosNativeTabs.value = true;
+    await tester.pumpAndSettle();
+    expect(find.text('回退'), findsNothing);
+    final pending = host.delay = Completer<Object>();
+    title.value = '旧版本';
+    await tester.pumpAndSettle();
+    title.value = '新版本';
+    host.height = 44;
+    await tester.pumpAndSettle();
+    pending.complete(false);
+    await tester.pumpAndSettle();
+    expect(host.state['title'], '新版本');
+    expect(tester.getTopLeft(find.byKey(const ValueKey('body'))).dy, 44);
+    expect(find.text('回退'), findsNothing);
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('回退'), findsOneWidget);
+    expect(tester.element(find.byKey(const ValueKey('body'))), same(body));
+    await host.intent('back');
+    expect(Get.key.currentState!.canPop(), true);
+  });
+
+  testWidgets('login cleanup serializes back and automatic completion',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final login = _Login();
+    await push(tester, Builder(builder: (context) {
+      login.loginRoute = ModalRoute.of(context);
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) login.requestClose();
+        },
+        child: const Scaffold(appBar: PageBar('登录')),
+      );
+    }));
+    expect(login.loginRoute!.popGestureEnabled, false);
+    await host.intent('back');
+    unawaited(login.requestClose(saved: true));
+    expect(login.attempts, 1);
+    login.ready.complete(false);
+    await tester.pumpAndSettle();
+    expect(login.loginRoute!.isCurrent, true);
+    login.ready = Completer<bool>();
+    unawaited(login.requestClose(saved: true));
+    await host.intent('back');
+    expect(login.attempts, 2);
+    login.ready.complete(true);
+    await tester.pumpAndSettle();
+    expect(Get.key.currentState!.canPop(), false);
+  });
+
+  testWidgets('multi-room back exits focus first and hides after eight seconds',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final rooms = Get.put<MultiRoomController>(_Rooms());
+    rooms.focusedRoomKey.value = 'live';
+    await push(tester, const MultiRoomPage());
+    expect(host.state['backLabel'], '退出聚焦');
+    await host.intent('back');
+    await tester.pumpAndSettle();
+    expect(rooms.focusedRoomKey.value, isNull);
+    expect(Get.key.currentState!.canPop(), true);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    expect(rooms.showOverlay.value, false);
+    expect(host.state['active'], false);
+    await host.intent('back');
+    expect(Get.key.currentState!.canPop(), true);
+    await tester.tapAt(const Offset(350, 350));
+    await tester.pumpAndSettle();
+    expect(rooms.showOverlay.value, true);
+    await host.intent('back');
+    await tester.pumpAndSettle();
+    expect(Get.key.currentState!.canPop(), false);
+    rooms.toggleOverlay();
+  });
+
+  testWidgets('fullscreen lock drops late taps, exit leaves the room mounted',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final player = _Player();
+    Get.put<LiveRoomController>(player);
+    player.fullScreenState.value = true;
+    player.showControlsState.value = true;
+    await push(tester, const _Room());
+    expect(host.state['backLabel'], '退出全屏');
+    await host.intent('0');
+    expect(player.shots, 1);
+    player.lockControlsState.value = true;
+    await host.intent('0');
+    await tester.pumpAndSettle();
+    expect(host.state['active'], false);
+    expect(player.shots, 1);
+    player.lockControlsState.value = false;
+    await tester.pumpAndSettle();
+    await host.intent('back');
+    await host.intent('back');
+    await tester.pumpAndSettle();
+    expect(player.exits, 1);
+    expect(player.cancelled, 0);
+    expect(Get.key.currentState!.canPop(), true);
+    expect(host.state['title'], '普通直播间');
+    await host.intent('back');
+    await tester.pumpAndSettle();
+    expect(player.cancelled, 1);
+    expect(Get.key.currentState!.canPop(), false);
+  });
+
+  testWidgets('a late layout cannot override a newer size or route',
+      (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    await push(
+        tester,
+        const Scaffold(
+            appBar: PageBar('标题'),
+            body: SizedBox.expand(key: ValueKey('body'))));
+    Future<void> layout(int version, double height) async {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          host.channel.name,
+          codec.encodeMethodCall(MethodCall('layout', {
+            'session': session,
+            'page': host.state['page'],
+            'version': version,
+            'height': height,
+          })),
+          (_) {});
+      await tester.pumpAndSettle();
+    }
+
+    final version = host.state['version'] as int;
+    await layout(version, 45);
+    await layout(version - 1, 56);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('body'))).dy, 45);
+    expect(Get.key.currentState!.canPop(), true);
+  });
+}
+
+class _Login extends KuaishouWebLoginController {
+  int attempts = 0;
+  Completer<bool> ready = Completer<bool>();
+
+  @override
+  Future<bool> prepareToClose() {
+    attempts++;
+    return ready.future;
+  }
+}
+
+class _Rooms extends MultiRoomController {
+  _Rooms() : super(const []);
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+  @override
+  // ignore: must_call_super
+  void onClose() {}
+}
+
+class _Player extends LiveRoomController {
+  _Player() : super(pSite: Sites.allSites[Constant.kBiliBili]!, pRoomId: '1');
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+  @override
+  // ignore: must_call_super
+  void onClose() {}
+
+  int cancelled = 0;
+  @override
+  Future<void> cancelAutoPipOnLeave() async {
+    cancelled++;
+  }
+
+  int exits = 0;
+  int shots = 0;
+  @override
+  Future<void> exitPlayerWindowMode() async {
+    exits++;
+    fullScreenState.value = false;
+  }
+
+  @override
+  Future<void> saveScreenshot() async {
+    shots++;
+  }
+}
+
+class _Room extends LiveRoomPage {
+  const _Room();
+
+  @override
+  Widget buildMediaPlayer() => Stack(children: [
+        const SizedBox.expand(),
+        buildFullTopBar(controller, padding: EdgeInsets.zero),
+      ]);
+
+  @override
+  Widget buildPageUI() => const Scaffold(appBar: PageBar('普通直播间'));
 }

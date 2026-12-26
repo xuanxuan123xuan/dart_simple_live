@@ -10,6 +10,7 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_controller.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -20,6 +21,7 @@ import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/player_view_gate.dart';
 
 final Expando<Map<String, GlobalKey<_MultiRoomTileState>>>
@@ -45,7 +47,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -142,154 +144,13 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                     ? 0
                     : -(56 + MediaQuery.of(context).viewPadding.top),
                 duration: const Duration(milliseconds: 200),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  // 拦截点击，避免冒泡到外层 GestureDetector 触发 toggleOverlay
-                  // （那会导致页面 rebuild，弹窗刚打开就被 pop）。
-                  onTap: () {},
-                  child: GlassSurface(
-                    role: GlassSurfaceRole.platformViewControl,
-                    radius: 0,
-                    disablePlatformViewBackdrop: true,
-                    fallbackColor: Colors.black.withAlpha(160),
-                    child: Container(
-                      height: 56 + MediaQuery.of(context).viewPadding.top,
-                      padding: EdgeInsets.only(
-                        left: 20,
-                        right: 20,
-                        top: MediaQuery.of(context).viewPadding.top,
-                      ),
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.bottomCenter,
-                          end: Alignment.topCenter,
-                          colors: [Colors.transparent, Colors.black87],
-                        ),
-                      ),
-                      child: Row(
-                        spacing: 4,
-                        children: [
-                        IconButton(
-                          tooltip: "返回",
-                          onPressed: () {
-                            if (controller.focusedRoomKey.value != null) {
-                              controller.exitFocus();
-                            } else {
-                              Get.back();
-                            }
-                          },
-                          icon:
-                              const Icon(Icons.arrow_back, color: Colors.white),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Obx(
-                            () => Text(
-                              controller.focusedRoomKey.value != null
-                                  ? "聚焦中"
-                                  : "多开同屏（${controller.rooms.length}）",
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 18),
-                            ),
-                          ),
-                        ),
-                        if (controller.adaptiveQualityStatus.value.isNotEmpty ||
-                            controller.totalBandwidthMbps.value != null)
-                          Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.black45,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              [
-                                if (controller
-                                    .adaptiveQualityStatus.value.isNotEmpty)
-                                  controller.adaptiveQualityStatus.value,
-                                if (controller.totalBandwidthMbps.value != null)
-                                  "${controller.totalBandwidthMbps.value!.toStringAsFixed(1)} Mbps",
-                              ].join(" · "),
-                              style: const TextStyle(
-                                  color: Colors.white70, fontSize: 11),
-                            ),
-                          ),
-                        if (controller.focusedRoomKey.value != null)
-                          IconButton(
-                            tooltip: "转到单直播间",
-                            onPressed: controller.openingSingleRoom.value
-                                ? null
-                                : controller.openFocusedRoomAsSingle,
-                            icon: const Icon(Icons.open_in_new,
-                                color: Colors.white),
-                          ),
-                        IconButton(
-                          tooltip: "加入直播间",
-                          onPressed: controller.canAddRoom
-                              ? () => _showAddRoomSheet(context)
-                              : null,
-                          icon: Icon(
-                            Remix.play_list_add_line,
-                            color: controller.canAddRoom
-                                ? Colors.white
-                                : Colors.white38,
-                          ),
-                        ),
-                        if (controller.canToggleMainSubLayout &&
-                            controller.focusedRoomKey.value == null)
-                          IconButton(
-                            tooltip: controller.mainSubLayout.value
-                                ? "切换为均分布局"
-                                : "切换为 1+${controller.rooms.length - 1} 主次布局",
-                            onPressed: controller.toggleMainSubLayout,
-                            icon: Icon(
-                              controller.mainSubLayout.value
-                                  ? Icons.view_column_outlined
-                                  : Icons.grid_view_outlined,
-                              color: controller.mainSubLayout.value
-                                  ? Colors.amber
-                                  : Colors.white,
-                            ),
-                          ),
-                        IconButton(
-                          tooltip: controller.allPaused.value ? "全部继续" : "全部暂停",
-                          onPressed: controller.toggleAllPaused,
-                          icon: Icon(
-                            controller.allPaused.value
-                                ? Icons.play_arrow
-                                : Icons.pause,
-                            color: Colors.white,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: "全部静音",
-                          onPressed: controller.muteAll,
-                          icon: const Icon(Remix.volume_mute_line,
-                              color: Colors.white),
-                        ),
-                        IconButton(
-                          tooltip: controller.isRefreshingAll.value
-                              ? "正在刷新 ${controller.refreshProgress.value}"
-                              : "全部刷新",
-                          onPressed: controller.isRefreshingAll.value
-                              ? null
-                              : controller.refreshAllRooms,
-                          icon: controller.isRefreshingAll.value
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Remix.refresh_line,
-                                  color: Colors.white),
-                        ),
-                        ],
-                      ),
+                child: AdaptiveBar(
+                  native: _nativeTopBar(context),
+                  fallback: ExcludeSemantics(
+                    excluding: !controller.showOverlay.value,
+                    child: IgnorePointer(
+                      ignoring: !controller.showOverlay.value,
+                      child: _flutterTopBar(context),
                     ),
                   ),
                 ),
@@ -299,7 +160,205 @@ class MultiRoomPage extends GetView<MultiRoomController> {
         ),
       ),
     );
+
+    // GetX checks popDisposition before beginning its interactive iOS pop.
+    return Obx(() => PopScope(
+          canPop: controller.focusedRoomKey.value == null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop &&
+                IosNativeTabs.unobstructed &&
+                controller.focusedRoomKey.value != null) {
+              controller.exitFocus();
+            }
+          },
+          child: page,
+        ));
   }
+
+  Widget _nativeTopBar(BuildContext context) {
+    final focused = controller.focusedRoomKey.value != null;
+    final count = controller.rooms.length;
+    final bandwidth = controller.totalBandwidthMbps.value;
+    final quality = controller.adaptiveQualityStatus.value;
+    final split = controller.mainSubLayout.value;
+    final paused = controller.allPaused.value;
+    final refreshing = controller.isRefreshingAll.value;
+    return NativeTopBar(
+      title: focused ? '聚焦中（$count）' : '多开同屏（$count）',
+      subtitle: [
+        if (quality.isNotEmpty) quality,
+        if (bandwidth != null) '${bandwidth.toStringAsFixed(1)} Mbps',
+      ].join(' · '),
+      overlay: true,
+      insets: MediaQuery.viewPaddingOf(context),
+      visible: controller.showOverlay.value,
+      canInteract: () =>
+          controller.showOverlay.value &&
+          focused == (controller.focusedRoomKey.value != null),
+      backLabel: focused ? '退出聚焦' : '返回',
+      actions: [
+        if (focused)
+          BarAction(
+              '转到单直播间',
+              'arrow.up.right.square',
+              controller.openingSingleRoom.value
+                  ? null
+                  : controller.openFocusedRoomAsSingle),
+        BarAction('加入直播间', 'plus',
+            controller.canAddRoom ? () => _showAddRoomSheet(context) : null),
+        if (controller.canToggleMainSubLayout && !focused)
+          BarAction(
+              split ? '切换为均分布局' : '切换为 1+${count - 1} 主次布局',
+              split ? 'rectangle.split.2x1' : 'square.grid.2x2',
+              controller.toggleMainSubLayout,
+              selected: split),
+        BarAction(paused ? '全部继续' : '全部暂停', paused ? 'play' : 'pause',
+            controller.toggleAllPaused),
+        BarAction('全部静音', 'speaker.slash', controller.muteAll),
+        BarAction(
+            refreshing ? '正在刷新 ${controller.refreshProgress.value}' : '全部刷新',
+            'arrow.clockwise',
+            refreshing ? null : controller.refreshAllRooms),
+      ],
+    );
+  }
+
+  Widget _flutterTopBar(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // 拦截点击，避免冒泡到外层 GestureDetector 触发 toggleOverlay
+        // （那会导致页面 rebuild，弹窗刚打开就被 pop）。
+        onTap: () {},
+        child: GlassSurface(
+          role: GlassSurfaceRole.platformViewControl,
+          radius: 0,
+          disablePlatformViewBackdrop: true,
+          fallbackColor: Colors.black.withAlpha(160),
+          child: Container(
+            height: 56 + MediaQuery.of(context).viewPadding.top,
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: MediaQuery.of(context).viewPadding.top,
+            ),
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [Colors.transparent, Colors.black87],
+              ),
+            ),
+            child: Row(
+              spacing: 4,
+              children: [
+                IconButton(
+                  tooltip: "返回",
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Obx(
+                    () => Text(
+                      controller.focusedRoomKey.value != null
+                          ? "聚焦中"
+                          : "多开同屏（${controller.rooms.length}）",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 18),
+                    ),
+                  ),
+                ),
+                if (controller.adaptiveQualityStatus.value.isNotEmpty ||
+                    controller.totalBandwidthMbps.value != null)
+                  Container(
+                    margin: const EdgeInsets.only(right: 6),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: Colors.black45,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      [
+                        if (controller.adaptiveQualityStatus.value.isNotEmpty)
+                          controller.adaptiveQualityStatus.value,
+                        if (controller.totalBandwidthMbps.value != null)
+                          "${controller.totalBandwidthMbps.value!.toStringAsFixed(1)} Mbps",
+                      ].join(" · "),
+                      style:
+                          const TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+                  ),
+                if (controller.focusedRoomKey.value != null)
+                  IconButton(
+                    tooltip: "转到单直播间",
+                    onPressed: controller.openingSingleRoom.value
+                        ? null
+                        : controller.openFocusedRoomAsSingle,
+                    icon: const Icon(Icons.open_in_new, color: Colors.white),
+                  ),
+                IconButton(
+                  tooltip: "加入直播间",
+                  onPressed: controller.canAddRoom
+                      ? () => _showAddRoomSheet(context)
+                      : null,
+                  icon: Icon(
+                    Remix.play_list_add_line,
+                    color:
+                        controller.canAddRoom ? Colors.white : Colors.white38,
+                  ),
+                ),
+                if (controller.canToggleMainSubLayout &&
+                    controller.focusedRoomKey.value == null)
+                  IconButton(
+                    tooltip: controller.mainSubLayout.value
+                        ? "切换为均分布局"
+                        : "切换为 1+${controller.rooms.length - 1} 主次布局",
+                    onPressed: controller.toggleMainSubLayout,
+                    icon: Icon(
+                      controller.mainSubLayout.value
+                          ? Icons.view_column_outlined
+                          : Icons.grid_view_outlined,
+                      color: controller.mainSubLayout.value
+                          ? Colors.amber
+                          : Colors.white,
+                    ),
+                  ),
+                IconButton(
+                  tooltip: controller.allPaused.value ? "全部继续" : "全部暂停",
+                  onPressed: controller.toggleAllPaused,
+                  icon: Icon(
+                    controller.allPaused.value ? Icons.play_arrow : Icons.pause,
+                    color: Colors.white,
+                  ),
+                ),
+                IconButton(
+                  tooltip: "全部静音",
+                  onPressed: controller.muteAll,
+                  icon: const Icon(Remix.volume_mute_line, color: Colors.white),
+                ),
+                IconButton(
+                  tooltip: controller.isRefreshingAll.value
+                      ? "正在刷新 ${controller.refreshProgress.value}"
+                      : "全部刷新",
+                  onPressed: controller.isRefreshingAll.value
+                      ? null
+                      : controller.refreshAllRooms,
+                  icon: controller.isRefreshingAll.value
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Remix.refresh_line, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 
   Widget _buildMainSubRoomLayout(
     List<MultiRoomItem> rooms,

@@ -5,10 +5,9 @@ import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/home/home_controller.dart';
 import 'package:simple_live_app/modules/home/home_list_view.dart';
-import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
-import 'package:simple_live_app/widgets/ios_search_button.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 const double _homeTopBarCompactLeftInset = 12;
 const double _homeTopBarSearchExtent = 56;
@@ -35,7 +34,7 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
 
   Widget _searchButton(BuildContext context) {
-    final fallback = GlassSurface(
+    return GlassSurface(
       role: GlassSurfaceRole.navigation,
       circular: true,
       liveBackdrop: true,
@@ -46,18 +45,26 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
         icon: const Icon(Icons.search),
       ),
     );
-    if (!IndexedNavigationLayout.usesNativeTabs(context)) return fallback;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return IosSearchButton(
-      key: ValueKey(dark),
-      dark: dark,
-      onSearch: onSearch,
-      fallback: fallback,
-    );
   }
 
   @override
   Widget build(BuildContext context) {
+    return AdaptiveBar(
+      native: ListenableBuilder(
+        listenable: controller,
+        builder: (_, __) => NativeTopBar(
+          back: false,
+          sites: sites ?? Sites.supportSites,
+          tabs: controller,
+          iconOnly: iconOnly,
+          actions: [BarAction('搜索', 'magnifyingglass', onSearch)],
+        ),
+      ),
+      fallback: _flutterBar(context),
+    );
+  }
+
+  Widget _flutterBar(BuildContext context) {
     return AppBar(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,

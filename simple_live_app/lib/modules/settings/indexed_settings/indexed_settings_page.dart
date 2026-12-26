@@ -5,6 +5,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
@@ -15,9 +16,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("主页设置"),
-      ),
+      appBar: const PageBar("主页设置"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
@@ -27,7 +26,7 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
                 () => SettingsSwitch(
                   title: "iOS 原生标签栏（实验性）",
                   subtitle:
-                      "在 iOS 26 及以上使用系统标签栏、平台选择器、首页搜索按钮和搜索框。不可用时使用 Flutter 控件。",
+                      "在 iOS 26 及以上使用系统标签栏、顶部导航、平台选择器、搜索框和播放器顶部操作。不可用时自动恢复 Flutter 界面。",
                   value: AppSettingsController.instance.iosNativeTabs.value,
                   onChanged: AppSettingsController.instance.setIosNativeTabs,
                 ),

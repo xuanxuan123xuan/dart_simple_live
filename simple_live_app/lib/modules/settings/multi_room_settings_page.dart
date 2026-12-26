@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/modules/multi_room/desktop_multi_room_dialog.dart';
 import 'package:simple_live_app/services/desktop_multi_window_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
@@ -17,9 +18,7 @@ class MultiRoomSettingsPage extends GetView<AppSettingsController> {
     final isDesktop = DesktopMultiWindowService.isSupported;
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("多开设置"),
-      ),
+      appBar: const PageBar("多开设置"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [

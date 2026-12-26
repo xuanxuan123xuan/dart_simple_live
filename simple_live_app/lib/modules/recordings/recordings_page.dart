@@ -13,6 +13,7 @@ import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_preferences.dart';
 import 'package:simple_live_app/modules/recordings/recording_session_tile.dart';
 import 'package:simple_live_app/services/recording/recording_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class RecordingsPage extends StatefulWidget {
   const RecordingsPage(
@@ -265,20 +266,14 @@ class _RecordingsPageState extends State<RecordingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('录制文件'),
+      appBar: PageBar(
+        '录制文件',
         actions: [
           if (_isDesktop)
-            IconButton(
-              tooltip: '选择保存目录',
-              onPressed: _loading ? null : _chooseDirectory,
-              icon: const Icon(Icons.folder_open_outlined),
-            ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: _loading ? null : _loadSessions,
-            icon: const Icon(Icons.refresh),
-          ),
+            BarAction('选择保存目录', 'folder', _loading ? null : _chooseDirectory,
+                icon: Icons.folder_open_outlined),
+          BarAction('刷新', 'arrow.clockwise', _loading ? null : _loadSessions,
+              icon: Icons.refresh),
         ],
       ),
       body: AnimatedBuilder(

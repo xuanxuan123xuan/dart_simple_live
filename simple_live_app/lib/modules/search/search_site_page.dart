@@ -58,31 +58,33 @@ class SearchSitePage extends StatelessWidget {
       // pinned search control remains the only glass surface.
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        forceMaterialTransparency: true,
-        titleSpacing: 8,
-        title: Obx(
-          () => SearchToolbar(
-            controller: controller.searchController,
-            mode: controller.searchMode.value,
-            onModeChanged: (value) => controller.search(mode: value),
-            onSearch: controller.search,
-            trailing: Padding(
-              padding: AppStyle.edgeInsetsR12,
-              child: Image.asset(args.site.logo, width: 24),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Obx(
+              () => SearchToolbar(
+                controller: controller.searchController,
+                mode: controller.searchMode.value,
+                onModeChanged: (value) => controller.search(mode: value),
+                onSearch: controller.search,
+                site: args.site,
+                trailing: Padding(
+                  padding: AppStyle.edgeInsetsR12,
+                  child: Image.asset(args.site.logo, width: 24),
+                ),
+              ),
             ),
           ),
         ),
       ),
-      body: SearchListView(
-        controller: controller,
-        topClearance: MediaQuery.paddingOf(context).top + 68,
-      ),
+      body: Builder(
+          builder: (bodyContext) => SearchListView(
+                controller: controller,
+                topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
+              )),
     );
   }
 }

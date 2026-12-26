@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class DebugLogPage extends StatelessWidget {
   const DebugLogPage({super.key});
@@ -35,24 +36,36 @@ class DebugLogPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("当前运行日志"),
-        actions: [
-          Builder(
-            builder: (buttonContext) => Obx(() => IconButton(
-                  tooltip: "分享当前运行日志",
-                  onPressed: Log.debugLogs.isEmpty
-                      ? null
-                      : () => _share(buttonContext),
-                  icon: const Icon(Icons.share_outlined),
+      appBar: AdaptiveBar(
+        native: Builder(
+            builder: (anchor) => Obx(() => NativeTopBar(
+                  title: '当前运行日志',
+                  actions: [
+                    BarAction('分享当前运行日志', 'square.and.arrow.up',
+                        Log.debugLogs.isEmpty ? null : () => _share(anchor)),
+                    BarAction('清空当前列表', 'trash',
+                        Log.debugLogs.isEmpty ? null : Log.debugLogs.clear),
+                  ],
+                ))),
+        fallback: AppBar(
+          title: const Text("当前运行日志"),
+          actions: [
+            Builder(
+              builder: (buttonContext) => Obx(() => IconButton(
+                    tooltip: "分享当前运行日志",
+                    onPressed: Log.debugLogs.isEmpty
+                        ? null
+                        : () => _share(buttonContext),
+                    icon: const Icon(Icons.share_outlined),
+                  )),
+            ),
+            Obx(() => IconButton(
+                  tooltip: "清空当前列表",
+                  onPressed: Log.debugLogs.isEmpty ? null : Log.debugLogs.clear,
+                  icon: const Icon(Icons.clear_all),
                 )),
-          ),
-          Obx(() => IconButton(
-                tooltip: "清空当前列表",
-                onPressed: Log.debugLogs.isEmpty ? null : Log.debugLogs.clear,
-                icon: const Icon(Icons.clear_all),
-              )),
-        ],
+          ],
+        ),
       ),
       body: Obx(() {
         final logs = Log.debugLogs.toList(growable: false);

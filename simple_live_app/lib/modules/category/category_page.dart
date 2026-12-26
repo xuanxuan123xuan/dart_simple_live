@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/modules/category/category_controller.dart';
 import 'package:simple_live_app/modules/category/category_list_view.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class CategoryPage extends GetView<CategoryController> {
   const CategoryPage({Key? key}) : super(key: key);
@@ -17,18 +18,25 @@ class CategoryPage extends GetView<CategoryController> {
         return Scaffold(
           backgroundColor: Colors.transparent,
           extendBodyBehindAppBar: true,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            scrolledUnderElevation: 0,
-            forceMaterialTransparency: true,
-            title: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: SiteGlassTabBar(
-                  controller: tabs.controller,
-                  sites: tabs.sites,
+          appBar: AdaptiveBar(
+            native: ListenableBuilder(
+              listenable: tabs.controller,
+              builder: (_, __) => NativeTopBar(
+                  back: false, tabs: tabs.controller, sites: tabs.sites),
+            ),
+            fallback: AppBar(
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              forceMaterialTransparency: true,
+              title: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: SiteGlassTabBar(
+                    controller: tabs.controller,
+                    sites: tabs.sites,
+                  ),
                 ),
               ),
             ),

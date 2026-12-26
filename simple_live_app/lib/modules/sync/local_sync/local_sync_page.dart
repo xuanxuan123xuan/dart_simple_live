@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/sync/local_sync/local_sync_controller.dart';
 import 'package:simple_live_app/modules/sync/local_sync/xiaohongshu_discovery_relay_page.dart';
 import 'package:simple_live_app/services/sync_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class LocalSyncPage extends GetView<LocalSyncController> {
@@ -16,14 +17,11 @@ class LocalSyncPage extends GetView<LocalSyncController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('局域网数据同步'),
+      appBar: PageBar(
+        '局域网数据同步',
         actions: [
-          TextButton.icon(
-            onPressed: controller.showInfo,
-            icon: const Icon(Icons.qr_code),
-            label: const Text("信息"),
-          ),
+          BarAction('信息', 'qrcode', controller.showInfo,
+              icon: Icons.qr_code, showLabel: true),
         ],
       ),
       body: ListView(

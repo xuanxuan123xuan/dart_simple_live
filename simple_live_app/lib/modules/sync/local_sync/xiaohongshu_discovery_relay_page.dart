@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/services/sync_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class XiaohongshuDiscoveryRelayPage extends StatefulWidget {
@@ -78,7 +79,7 @@ class _XiaohongshuDiscoveryRelayPageState
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('小红书直播发现')),
+      appBar: const PageBar('小红书直播发现'),
       body: ListView(
         padding: AppStyle.edgeInsetsA12,
         children: [

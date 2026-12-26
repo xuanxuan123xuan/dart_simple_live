@@ -1,43 +1,19 @@
 import Flutter
 import UIKit
 
-final class NativeSiteTabsFactory: NSObject, FlutterPlatformViewFactory {
-  private let registrar: FlutterPluginRegistrar
-
-  init(registrar: FlutterPluginRegistrar) {
-    self.registrar = registrar
-    super.init()
-  }
-
-  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
-    FlutterStandardMessageCodec.sharedInstance()
-  }
-
-  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64,
-              arguments args: Any?) -> FlutterPlatformView {
-    NativeSiteTabs(registrar: registrar, id: viewId, args: args as? [String: Any] ?? [:])
-  }
-}
-
-// Inline segments keep all six sites accessible without a navigation stack
-// or a More tab. Flutter owns the view's position, clipping and lifetime.
-private final class NativeSiteTabs: NSObject, FlutterPlatformView {
-  private let control = UISegmentedControl()
-  private let channel: FlutterMethodChannel
+final class NativeSiteTabs: UISegmentedControl {
   private var labels: [Int: (normal: UIImage, selected: UIImage)] = [:]
   private var highlightedIndex = UISegmentedControl.noSegment
 
-  init(registrar: FlutterPluginRegistrar, id: Int64, args: [String: Any]) {
-    channel = FlutterMethodChannel(
-      name: "simple_live/ios_site_tabs/\(id)", binaryMessenger: registrar.messenger()
-    )
-    super.init()
-    control.overrideUserInterfaceStyle = args["dark"] as? Bool == true ? .dark : .light
-    let iconOnly = args["iconOnly"] as? Bool == true
-    let traits = UITraitCollection(userInterfaceStyle: control.overrideUserInterfaceStyle)
+  func configure(_ items: [[String: String]], registrar: FlutterPluginRegistrar,
+                 iconOnly: Bool, dark: Bool) {
+    removeAllSegments()
+    labels.removeAll()
+    highlightedIndex = UISegmentedControl.noSegment
+    overrideUserInterfaceStyle = dark ? .dark : .light
+    let traits = UITraitCollection(userInterfaceStyle: overrideUserInterfaceStyle)
     let textColor = UIColor.label.resolvedColor(with: traits)
     let accent = UIColor.systemBlue.resolvedColor(with: traits)
-    let items = args["items"] as? [[String: String]] ?? []
     for (index, item) in items.enumerated() {
       let title = item["title"] ?? ""
       if let asset = item["asset"],
@@ -47,27 +23,17 @@ private final class NativeSiteTabs: NSObject, FlutterPlatformView {
           let selected = Self.segmentImage(logo, title: title, color: accent, selected: true)
           labels[index] = (normal, selected)
         }
-        control.insertSegment(with: normal, at: index, animated: false)
+        insertSegment(with: normal, at: index, animated: false)
       } else {
-        control.insertSegment(withTitle: title, at: index, animated: false)
+        insertSegment(withTitle: title, at: index, animated: false)
       }
-    }
-    control.selectedSegmentIndex = args["selected"] as? Int ?? 0
-    updateHighlight()
-    control.addTarget(self, action: #selector(selected), for: .valueChanged)
-    channel.setMethodCallHandler { [weak self] call, result in
-      guard let self, call.method == "select", let index = call.arguments as? Int,
-            (0..<self.control.numberOfSegments).contains(index) else {
-        result(false)
-        return
-      }
-      self.control.selectedSegmentIndex = index
-      self.updateHighlight()
-      result(true)
     }
   }
 
-  func view() -> UIView { control }
+  func select(_ index: Int) {
+    selectedSegmentIndex = index
+    updateHighlight()
+  }
 
   // UIKit accepts either an image or a title per segment. Draw both into
   // one original-color image and keep the site name as its VoiceOver label.
@@ -92,23 +58,14 @@ private final class NativeSiteTabs: NSObject, FlutterPlatformView {
   }
 
   private func updateHighlight() {
-    let index = control.selectedSegmentIndex
+    let index = selectedSegmentIndex
     guard index != highlightedIndex else { return }
     if let previous = labels[highlightedIndex] {
-      control.setImage(previous.normal, forSegmentAt: highlightedIndex)
+      setImage(previous.normal, forSegmentAt: highlightedIndex)
     }
     if let current = labels[index] {
-      control.setImage(current.selected, forSegmentAt: index)
+      setImage(current.selected, forSegmentAt: index)
     }
     highlightedIndex = index
-  }
-
-  @objc private func selected() {
-    updateHighlight()
-    channel.invokeMethod("selected", arguments: control.selectedSegmentIndex)
-  }
-
-  deinit {
-    channel.setMethodCallHandler(nil)
   }
 }

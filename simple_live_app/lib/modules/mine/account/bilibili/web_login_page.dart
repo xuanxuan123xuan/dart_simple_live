@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/web_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class BiliBiliWebLoginPage extends GetView<BiliBiliWebLoginController> {
   const BiliBiliWebLoginPage({super.key});
@@ -10,24 +11,15 @@ class BiliBiliWebLoginPage extends GetView<BiliBiliWebLoginController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('哔哩哔哩账号登录'),
+      appBar: PageBar(
+        '哔哩哔哩账号登录',
         actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: controller.reload,
-            icon: const Icon(Icons.refresh),
-          ),
-          TextButton.icon(
-            onPressed: () => controller.logined(),
-            icon: const Icon(Icons.save_outlined),
-            label: const Text('保存'),
-          ),
-          TextButton.icon(
-            onPressed: controller.toQRLogin,
-            icon: const Icon(Icons.qr_code),
-            label: const Text('二维码'),
-          ),
+          BarAction('刷新', 'arrow.clockwise', controller.reload,
+              icon: Icons.refresh),
+          BarAction('保存', 'square.and.arrow.down', () => controller.logined(),
+              icon: Icons.save_outlined, showLabel: true),
+          BarAction('二维码', 'qrcode', controller.toQRLogin,
+              icon: Icons.qr_code, showLabel: true),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),

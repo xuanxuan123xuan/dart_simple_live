@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/services/follow_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class FollowPinManagementPage extends StatelessWidget {
   const FollowPinManagementPage({super.key});
@@ -12,14 +13,11 @@ class FollowPinManagementPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('管理置顶序列'),
+      appBar: PageBar(
+        '管理置顶序列',
         actions: [
-          IconButton(
-            tooltip: '添加主播',
-            icon: const Icon(Icons.add),
-            onPressed: () => _showAddDialog(context),
-          ),
+          BarAction('添加主播', 'plus', () => _showAddDialog(context),
+              icon: Icons.add),
         ],
       ),
       body: SafeArea(

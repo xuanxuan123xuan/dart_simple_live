@@ -21,6 +21,7 @@ import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/services/recording/recording_viewport.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:window_manager/window_manager.dart';
@@ -140,7 +141,7 @@ Widget buildFullControls(
           controller,
           enableQuickAccessLongPress: true,
         ),
-        _buildFullTopBar(
+        buildFullTopBar(
           controller,
           padding: padding,
         ),
@@ -464,7 +465,7 @@ Widget _controlBar({
   );
 }
 
-Widget _buildFullTopBar(
+Widget buildFullTopBar(
   LiveRoomController controller, {
   required EdgeInsets padding,
 }) {
@@ -481,79 +482,105 @@ Widget _buildFullTopBar(
       visible: visible,
       // 拦截点击冒泡：避免点按钮时同一次 tap 冒泡到 gesture layer 的
       // onTap(controller.onTap) 触发控件显隐/rebuild，导致刚打开的弹窗被 pop。
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {},
-        child: SizedBox(
-          height: 48 + padding.top,
-          child: ColoredBox(
-            color: Colors.transparent,
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: padding.left + 32,
-                right: padding.right + 32,
-                top: padding.top,
-              ),
-              child: Row(
-                children: [
-                  _buildFullscreenGlassIconButton(
-                    tooltip: "退出全屏",
-                    icon: Icons.arrow_back,
-                    onPressed: () {
-                      if (controller.smallWindowState.value) {
-                        controller.exitSmallWindow();
-                      } else {
-                        controller.exitFull();
-                      }
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 16,
+      child: AdaptiveBar(
+        native: NativeTopBar(
+          title: title,
+          subtitle: userName,
+          overlay: true,
+          insets: padding,
+          visible: visible,
+          canInteract: () =>
+              controller.fullScreenState.value &&
+              controller.showControlsState.value &&
+              !controller.lockControlsState.value,
+          backLabel: '退出全屏',
+          onBack: controller.exitPlayerWindowMode,
+          actions: [
+            BarAction('截图', 'camera', controller.saveScreenshot),
+            BarAction('快捷入口', 'list.bullet', () => showQuickAccess(controller)),
+            if (controller.canStartInlineMultiRoom)
+              BarAction('添加直播间并进入多开', 'rectangle.badge.plus',
+                  controller.showAddToMultiRoomPanel),
+            if (Platform.isAndroid || Platform.isIOS)
+              BarAction('画中画', 'pip.enter', controller.enablePIP),
+            BarAction(
+                '播放器设置', 'gearshape', () => showPlayerSettings(controller)),
+          ],
+        ),
+        fallback: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: SizedBox(
+            height: 48 + padding.top,
+            child: ColoredBox(
+              color: Colors.transparent,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: padding.left + 32,
+                  right: padding.right + 32,
+                  top: padding.top,
+                ),
+                child: Row(
+                  children: [
+                    _buildFullscreenGlassIconButton(
+                      tooltip: "退出全屏",
+                      icon: Icons.arrow_back,
+                      onPressed: () {
+                        if (controller.smallWindowState.value) {
+                          controller.exitSmallWindow();
+                        } else {
+                          controller.exitFull();
+                        }
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  _buildFullscreenGlassIconButton(
-                    tooltip: "截图",
-                    onPressed: controller.saveScreenshot,
-                    icon: Icons.camera_alt_outlined,
-                  ),
-                  const SizedBox(width: 4),
-                  _buildFullscreenGlassIconButton(
-                    tooltip: "快捷入口",
-                    onPressed: () => showQuickAccess(controller),
-                    icon: Remix.play_list_2_line,
-                  ),
-                  if (controller.canStartInlineMultiRoom) ...[
+                    const SizedBox(width: 8),
+                    _buildFullscreenGlassIconButton(
+                      tooltip: "截图",
+                      onPressed: controller.saveScreenshot,
+                      icon: Icons.camera_alt_outlined,
+                    ),
                     const SizedBox(width: 4),
                     _buildFullscreenGlassIconButton(
-                      tooltip: "添加直播间并进入多开",
-                      onPressed: controller.showAddToMultiRoomPanel,
-                      icon: Remix.play_list_add_line,
+                      tooltip: "快捷入口",
+                      onPressed: () => showQuickAccess(controller),
+                      icon: Remix.play_list_2_line,
                     ),
-                  ],
-                  if (Platform.isAndroid || Platform.isIOS) ...[
+                    if (controller.canStartInlineMultiRoom) ...[
+                      const SizedBox(width: 4),
+                      _buildFullscreenGlassIconButton(
+                        tooltip: "添加直播间并进入多开",
+                        onPressed: controller.showAddToMultiRoomPanel,
+                        icon: Remix.play_list_add_line,
+                      ),
+                    ],
+                    if (Platform.isAndroid || Platform.isIOS) ...[
+                      const SizedBox(width: 4),
+                      _buildFullscreenGlassIconButton(
+                        tooltip: "画中画",
+                        onPressed: controller.enablePIP,
+                        icon: Icons.picture_in_picture,
+                      ),
+                    ],
                     const SizedBox(width: 4),
                     _buildFullscreenGlassIconButton(
-                      tooltip: "画中画",
-                      onPressed: controller.enablePIP,
-                      icon: Icons.picture_in_picture,
+                      tooltip: "播放器设置",
+                      onPressed: () => showPlayerSettings(controller),
+                      icon: Icons.more_horiz,
                     ),
                   ],
-                  const SizedBox(width: 4),
-                  _buildFullscreenGlassIconButton(
-                    tooltip: "播放器设置",
-                    onPressed: () => showPlayerSettings(controller),
-                    icon: Icons.more_horiz,
-                  ),
-                ],
+                ),
               ),
             ),
           ),

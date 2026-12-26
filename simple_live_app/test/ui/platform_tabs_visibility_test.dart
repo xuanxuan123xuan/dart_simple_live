@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
+import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/site_tabs_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
@@ -13,11 +14,16 @@ import 'package:simple_live_app/modules/category/category_list_controller.dart';
 import 'package:simple_live_app/modules/home/home_controller.dart';
 import 'package:simple_live_app/modules/home/home_list_controller.dart';
 import 'package:simple_live_app/modules/home/home_page.dart';
+import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/search/search_site_page.dart';
 import 'package:simple_live_app/services/live_room_link_parser.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
+
+import 'top_bar_host.dart';
 
 class _TabsController extends SiteTabsController {
   final Set<String> initializedSites = {};
@@ -102,33 +108,19 @@ void main() {
       (tester) async {
     final controller = Get.put(_TabsController());
     final messenger = tester.binding.defaultBinaryMessenger;
-    final selections = <int>[];
-    late MethodChannel channel;
-    late MethodChannel searchChannel;
+    final host = TopBarHost(tester);
     final searches = <String>[];
-    var available = true;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views,
-        (call) async {
-      if (call.method == 'create') {
-        if (call.arguments['viewType'] == 'simple_live/ios_search_button') {
-          searchChannel = MethodChannel(
-              'simple_live/ios_search_button/${call.arguments["id"]}');
-          return null;
-        }
-        expect(call.arguments['viewType'], 'simple_live/ios_site_tabs');
-        channel =
-            MethodChannel('simple_live/ios_site_tabs/${call.arguments["id"]}');
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          expect(call.method, 'select');
-          selections.add(call.arguments as int);
-          return available;
-        });
-      }
-      return null;
-    });
+    final indexed = IndexedController()
+      ..items.assignAll(Constant.allHomePages.values);
+    messenger.setMockMethodCallHandler(
+        const MethodChannel('simple_live/ios_tabs'),
+        (call) async => call.method == 'configure' ? [0, 0, 83] : true);
     Future<void> mount(EdgeInsets? insets) async {
       await tester.pumpWidget(MaterialApp(
-        home: IndexedNavigationLayout(
+          home: IosNativeTabs(
+        enabled: insets != null,
+        controller: indexed,
+        builder: (_, __) => IndexedNavigationLayout(
           insets: insets,
           child: Obx(() {
             final tabs = controller.tabs;
@@ -148,77 +140,58 @@ void main() {
             );
           }),
         ),
-      ));
+      )));
       await tester.pumpAndSettle();
     }
 
-    Finder nativeView(String type) => find.byWidgetPredicate(
-        (widget) => widget is UiKitView && widget.viewType == type);
-    final native = nativeView('simple_live/ios_site_tabs');
-    final nativeSearch = nativeView('simple_live/ios_search_button');
-    Future<void> pressSearch() async {
-      await messenger.handlePlatformMessage(
-          searchChannel.name,
-          const StandardMethodCodec()
-              .encodeMethodCall(const MethodCall('search')),
-          (_) {});
-    }
-
+    final native = find.byType(NativeTopBar);
+    Future<void> pressSearch() => host.intent('0');
     final fallback = find.byKey(const ValueKey('site-tab-bar-fallback'));
     await mount(null);
     expect(fallback, findsOneWidget);
-    expect(nativeSearch, findsNothing);
+    expect(native, findsNothing);
     await mount(const EdgeInsets.only(bottom: 83));
     expect(native, findsOneWidget);
-    expect(tester.getSize(nativeSearch), const Size.square(48));
     expect(find.byIcon(Icons.search), findsNothing);
-    expect(selections, [0]);
+    expect(host.state['selected'], 0);
+    expect(host.state['back'], false);
     final original = Sites.visibleSites;
-    final params = tester.widget<UiKitView>(native).creationParams as Map;
-    expect(params['items'].map((item) => item['title']),
+    expect(host.state['sites'].map((item) => item['title']),
         original.map((site) => site.name));
-    expect(params['items'].map((item) => item['asset']),
+    expect(host.state['sites'].map((item) => item['asset']),
         original.map((site) => site.logo));
-    expect(params['iconOnly'], false);
-    expect(tester.getSize(native), const Size(560, 48));
-    await messenger.handlePlatformMessage(
-        channel.name,
-        const StandardMethodCodec()
-            .encodeMethodCall(const MethodCall('selected', 2)),
-        (_) {});
+    expect(host.state['iconOnly'], false);
+    await host.intent('site', {'index': 2});
     await tester.pumpAndSettle();
     expect(find.text(original[2].id), findsOneWidget);
     await pressSearch();
     expect(searches, [original[2].id]);
     await tester.fling(find.byType(TabBarView), const Offset(-550, 0), 1200);
     await tester.pumpAndSettle();
-    expect(selections.last, 3);
+    expect(host.state['selected'], 3);
     settings.setSiteSort(original.reversed.map((site) => site.id).toList());
     await tester.pumpAndSettle();
-    expect(selections.last, 2);
+    expect(host.state['selected'], 2);
     expect(find.text(original[3].id), findsOneWidget);
     settings.setSiteVisible(original[3].id, false);
     await tester.pumpAndSettle();
-    expect(selections.last, 0);
+    expect(host.state['selected'], 0);
     expect(find.text(original.last.id), findsOneWidget);
 
     await tester.binding.setSurfaceSize(const Size(440, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await mount(const EdgeInsets.only(right: 69));
-    final search = find.byKey(const ValueKey('home-top-search-action'));
-    expect(tester.getRect(search).right, lessThanOrEqualTo(440 - 69));
-    expect(tester.getRect(native).right,
-        lessThanOrEqualTo(tester.getRect(search).left - 8));
-    expect((tester.widget<UiKitView>(native).creationParams as Map)['iconOnly'],
-        true);
-    expect(tester.getSize(native).height, 44);
-    available = false;
+    expect(host.state['width'], 440 - 69);
+    expect(host.state['iconOnly'], true);
+    host.available = false;
     controller.tabController.animateTo(1);
     await tester.pumpAndSettle();
     expect(fallback, findsOneWidget);
-    expect(native, findsNothing);
+    expect(find.byIcon(Icons.search), findsOneWidget);
     expect(controller.tabController.index, 1);
     await pressSearch();
+    expect(searches, hasLength(1));
+    await tester.tap(find.byIcon(Icons.search));
     expect(searches, [original[2].id, Sites.visibleSites[1].id]);
     await tester.pumpWidget(const SizedBox());
     await pressSearch();

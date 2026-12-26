@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/modules/mine/account/douyu/web_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class DouyuWebLoginPage extends GetView<DouyuWebLoginController> {
   const DouyuWebLoginPage({super.key});
@@ -10,39 +11,33 @@ class DouyuWebLoginPage extends GetView<DouyuWebLoginController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text('斗鱼网页登录'),
-        actions: [
-          IconButton(
-            tooltip: '刷新',
-            onPressed: controller.reload,
-            icon: const Icon(Icons.refresh),
-          ),
-          Obx(
-            () => TextButton.icon(
-              onPressed: controller.checking.value
-                  ? null
-                  : () => controller.saveCookie(),
-              icon: controller.checking.value
-                  ? const SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.save_outlined),
-              label: const Text('保存'),
-            ),
-          ),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(3),
-          child: Obx(() {
-            final value = controller.progress.value;
-            return value >= 1
-                ? const SizedBox(height: 3)
-                : LinearProgressIndicator(minHeight: 3, value: value);
-          }),
-        ),
-      ),
+      appBar: PreferredSize(
+          preferredSize: const Size.fromHeight(kToolbarHeight + 3),
+          child: Obx(() => PageBar(
+                '斗鱼网页登录',
+                actions: [
+                  BarAction('刷新', 'arrow.clockwise', controller.reload,
+                      icon: Icons.refresh),
+                  BarAction(
+                      '保存',
+                      'square.and.arrow.down',
+                      controller.checking.value
+                          ? null
+                          : () => controller.saveCookie(),
+                      icon: Icons.save_outlined,
+                      busy: controller.checking.value,
+                      showLabel: true),
+                ],
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(3),
+                  child: Obx(() {
+                    final value = controller.progress.value;
+                    return value >= 1
+                        ? const SizedBox(height: 3)
+                        : LinearProgressIndicator(minHeight: 3, value: value);
+                  }),
+                ),
+              ))),
       body: Column(
         children: [
           Material(

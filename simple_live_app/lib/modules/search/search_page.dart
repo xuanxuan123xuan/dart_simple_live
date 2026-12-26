@@ -96,35 +96,36 @@ class _SearchPageState extends State<SearchPage> {
       // app-wide decorative route gradient across the entire page.
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        forceMaterialTransparency: true,
-        titleSpacing: 8,
-        title: Obx(
-          () => SearchToolbar(
-            key: guideKey,
-            controller: searchController,
-            mode: searchMode.value,
-            onModeChanged: (value) {
-              searchMode.value = value;
-              if (searchController.text.trim().isNotEmpty) {
-                unawaited(search());
-              }
-            },
-            onSearch: search,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Obx(
+              () => SearchToolbar(
+                key: guideKey,
+                controller: searchController,
+                mode: searchMode.value,
+                onModeChanged: (value) {
+                  searchMode.value = value;
+                  if (searchController.text.trim().isNotEmpty) {
+                    unawaited(search());
+                  }
+                },
+                onSearch: search,
+              ),
+            ),
           ),
         ),
       ),
-      body: Obx(
-        () => SearchAggregateView(
-          result: controller.result.value,
-          topClearance: MediaQuery.paddingOf(context).top + 68,
-        ),
-      ),
+      body: Builder(
+          builder: (bodyContext) => Obx(
+                () => SearchAggregateView(
+                  result: controller.result.value,
+                  topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
+                ),
+              )),
     );
   }
 }

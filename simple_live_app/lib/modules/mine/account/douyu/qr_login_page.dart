@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/account/douyu/qr_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class DouyuQRLoginPage extends GetView<DouyuQRLoginController> {
   const DouyuQRLoginPage({super.key});
@@ -10,7 +11,7 @@ class DouyuQRLoginPage extends GetView<DouyuQRLoginController> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('斗鱼账号登录')),
+      appBar: const PageBar('斗鱼账号登录'),
       body: Center(
         child: Obx(() {
           switch (controller.qrStatus.value) {

@@ -1,89 +1,48 @@
-import Flutter
 import UIKit
 
-final class NativeSearchFieldFactory: NSObject, FlutterPlatformViewFactory {
-  private let messenger: FlutterBinaryMessenger
+/// Keep the field alive across mode, appearance and layout changes. Echoing
+/// the composed string through UITextField.text would interrupt Chinese input.
+final class NativeSearchField: UISearchTextField {
+  var onEdit: ((String) -> Void)?
+  var onSubmit: ((String) -> Void)?
+  private var autofocus = true
 
-  init(messenger: FlutterBinaryMessenger) {
-    self.messenger = messenger
-    super.init()
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    placeholder = "搜点什么吧"
+    accessibilityLabel = "搜索"
+    returnKeyType = .search
+    autocapitalizationType = .none
+    autocorrectionType = .no
+    clearButtonMode = .whileEditing
+    // The toolbar already has a magnifying glass that submits the query.
+    leftViewMode = .never
+    textAlignment = .left
+    addTarget(self, action: #selector(changed), for: .editingChanged)
+    addTarget(self, action: #selector(submit), for: .editingDidEndOnExit)
   }
 
-  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
-    FlutterStandardMessageCodec.sharedInstance()
-  }
-
-  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64,
-              arguments args: Any?) -> FlutterPlatformView {
-    let channel = FlutterMethodChannel(
-      name: "simple_live/ios_search_field/\(viewId)", binaryMessenger: messenger
-    )
-    return NativeSearchField(channel: channel, params: args as? [String: Any] ?? [:])
-  }
-}
-
-private final class SearchField: UISearchTextField {
-  var autofocus = true
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    guard autofocus, window != nil else { return }
+    guard autofocus, window != nil, isEnabled else { return }
     autofocus = false
     becomeFirstResponder()
   }
-}
 
-private final class NativeSearchField: NSObject, FlutterPlatformView {
-  private let field = SearchField(frame: .zero)
-  private let channel: FlutterMethodChannel
-
-  init(channel: FlutterMethodChannel, params: [String: Any]) {
-    self.channel = channel
-    super.init()
-    field.overrideUserInterfaceStyle = params["dark"] as? Bool == true ? .dark : .light
-    field.text = params["text"] as? String
-    field.placeholder = params["placeholder"] as? String
-    field.accessibilityLabel = "搜索"
-    field.returnKeyType = .search
-    field.autocapitalizationType = .none
-    field.autocorrectionType = .no
-    field.clearButtonMode = .whileEditing
-    // The toolbar already has a magnifying glass that submits the query.
-    field.leftViewMode = .never
-    field.textAlignment = .left
-    field.addTarget(self, action: #selector(changed), for: .editingChanged)
-    field.addTarget(self, action: #selector(submit), for: .editingDidEndOnExit)
-    channel.setMethodCallHandler { [weak self] call, result in
-      guard let self else { result(false); return }
-      switch call.method {
-      case "setText":
-        if let text = call.arguments as? String, self.field.text != text {
-          self.field.text = text
-        }
-      case "blur":
-        self.field.autofocus = false
-        self.field.resignFirstResponder()
-      default:
-        result(FlutterMethodNotImplemented)
-        return
-      }
-      result(true)
-    }
+  func blur() {
+    autofocus = false
+    resignFirstResponder()
   }
-
-  func view() -> UIView { field }
 
   @objc private func changed() {
-    channel.invokeMethod("changed", arguments: field.text ?? "")
+    onEdit?(text ?? "")
   }
 
-  @objc private func submit() {
-    guard field.markedTextRange == nil else { return }
-    field.resignFirstResponder()
-    channel.invokeMethod("submit", arguments: field.text ?? "")
-  }
-
-  deinit {
-    channel.setMethodCallHandler(nil)
+  @objc func submit() {
+    guard markedTextRange == nil else { return }
+    blur()
+    onSubmit?(text ?? "")
   }
 }

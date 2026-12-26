@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -32,6 +33,24 @@ class KuaishouWebLoginController extends BaseController {
   bool _loginPageReady = false;
   bool _autoChecking = false;
   bool _closing = false;
+  bool _exitPending = false;
+  ModalRoute<dynamic>? loginRoute;
+
+  Future<void> requestClose({bool saved = false}) async {
+    final route = loginRoute;
+    if (route == null || !route.isCurrent || _exitPending || isClosed) return;
+    _exitPending = true;
+    try {
+      final result = saved ? isChallengeFlow : null;
+      if (!await prepareToClose()) return;
+      if (!isClosed && route.isCurrent && route == loginRoute) {
+        route.navigator?.pop(result);
+      }
+    } finally {
+      _exitPending = false;
+    }
+  }
+
   final _freshSession = KuaishouFreshLoginSessionCoordinator();
 
   late final KuaishouAccountSlot targetSlot = _readTargetSlot();
@@ -81,6 +100,7 @@ class KuaishouWebLoginController extends BaseController {
   @override
   void onClose() {
     _closing = true;
+    loginRoute = null;
     _sessionPollTimer?.cancel();
     if (_usesManagedFreshSession && !_freshSession.cleaned) {
       unawaited(_clearKuaishouCookiesAfterClose());
@@ -222,6 +242,7 @@ class KuaishouWebLoginController extends BaseController {
       final snapshot = await _readCookie();
       var cookie = snapshot.cookie;
       final localStorageKww = await _readKww();
+      if (_closing || isClosed) return;
       if (localStorageKww.isNotEmpty &&
           _readCookieValue(cookie, 'kwfv1').isEmpty) {
         final encodedKww = Uri.encodeComponent(localStorageKww);
@@ -261,16 +282,11 @@ class KuaishouWebLoginController extends BaseController {
         }
         return;
       }
-      if (autoClose) {
-        if (!await prepareToClose()) {
-          return;
-        }
-      }
       if (!silent || autoClose) {
         SmartDialog.showToast("快手$targetSlotName Cookie 已保存，可用于搜索和弹幕");
       }
       if (autoClose) {
-        Get.back(result: isChallengeFlow);
+        await requestClose(saved: true);
       }
     } catch (e) {
       Log.e("保存快手 Cookie 失败：$e", StackTrace.current);

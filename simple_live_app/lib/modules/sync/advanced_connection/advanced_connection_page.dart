@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/advanced_connection/advanced_connection_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
@@ -13,7 +14,7 @@ class AdvancedConnectionPage extends GetView<AdvancedConnectionController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text("高级连接设置")),
+      appBar: const PageBar("高级连接设置"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [

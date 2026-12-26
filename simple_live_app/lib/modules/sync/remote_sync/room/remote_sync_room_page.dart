@@ -5,6 +5,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/room/remote_sync_room_controller.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class RemoteSyncRoomPage extends GetView<RemoteSyncRoomController> {
@@ -14,81 +15,97 @@ class RemoteSyncRoomPage extends GetView<RemoteSyncRoomController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("数据同步"),
-        actions: [
-          Padding(
-            padding: AppStyle.edgeInsetsH12,
-            child: StreamBuilder<SignalRConnectionState>(
-              stream: controller.signalR.stateStream,
-              builder: (context, snapshot) {
-                if (snapshot.hasData) {
-                  switch (snapshot.data) {
-                    case SignalRConnectionState.connected:
-                      return Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: Colors.green,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          AppStyle.hGap8,
-                          const Text(
-                            '已连接',
-                            style: TextStyle(
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      );
-                    case SignalRConnectionState.disconnected:
-                      return Row(
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          AppStyle.hGap8,
-                          const Text(
-                            '断开连接',
-                            style: TextStyle(
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      );
-                    default:
-                      return const Row(
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                            ),
-                          ),
-                          Text(
-                            '连接中',
-                            style: TextStyle(
-                              fontSize: 14,
-                            ),
-                          ),
-                        ],
-                      );
-                  }
-                }
-                return const SizedBox();
-              },
-            ),
+      appBar: AdaptiveBar(
+        native: StreamBuilder<SignalRConnectionState>(
+          stream: controller.signalR.stateStream,
+          initialData: controller.signalR.state,
+          builder: (_, snapshot) => NativeTopBar(
+            title: '数据同步',
+            subtitle: switch (snapshot.data) {
+              null => '',
+              SignalRConnectionState.connected => '已连接',
+              SignalRConnectionState.disconnected => '断开连接',
+              _ => '连接中',
+            },
           ),
-        ],
+        ),
+        fallback: AppBar(
+          title: const Text("数据同步"),
+          actions: [
+            Padding(
+              padding: AppStyle.edgeInsetsH12,
+              child: StreamBuilder<SignalRConnectionState>(
+                stream: controller.signalR.stateStream,
+                initialData: controller.signalR.state,
+                builder: (context, snapshot) {
+                  if (snapshot.hasData) {
+                    switch (snapshot.data) {
+                      case SignalRConnectionState.connected:
+                        return Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: Colors.green,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            AppStyle.hGap8,
+                            const Text(
+                              '已连接',
+                              style: TextStyle(
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        );
+                      case SignalRConnectionState.disconnected:
+                        return Row(
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            AppStyle.hGap8,
+                            const Text(
+                              '断开连接',
+                              style: TextStyle(
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        );
+                      default:
+                        return const Row(
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            ),
+                            Text(
+                              '连接中',
+                              style: TextStyle(
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        );
+                    }
+                  }
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ],
+        ),
       ),
       body: ListView(
         padding: AppStyle.edgeInsetsA12.copyWith(top: 0),

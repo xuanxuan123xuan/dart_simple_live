@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/none_border_circular_textfield.dart';
 
 class RemoteSyncWebDAVConfigPage extends StatefulWidget {
@@ -41,34 +42,30 @@ class _RemoteSyncWebDAVConfigPageState
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("WebDAV账号配置"),
-        centerTitle: true,
+      appBar: PageBar(
+        "WebDAV账号配置",
         actions: [
-          IconButton(
-            icon: const Icon(Icons.help_outline),
-            onPressed: () {
-              Utils.showInformationHelpDialog(
-                content: [
-                  const Text("此功能可以将您的数据备份到 WebDAV 服务器中或者进行数据恢复.\n"),
-                  const Text(
-                      "WebDAV 服务器地址请以 http:// 或 https:// 开头，如坚果云(点击复制)："),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: InkWell(
-                      onTap: () {
-                        Clipboard.setData(const ClipboardData(
-                            text: "https://dav.jianguoyun.com/dav/"));
-                        SmartDialog.showToast("复制成功");
-                      },
-                      child: const Text("https://dav.jianguoyun.com/dav/"),
-                    ),
+          BarAction('帮助', 'questionmark.circle', () {
+            Utils.showInformationHelpDialog(
+              content: [
+                const Text("此功能可以将您的数据备份到 WebDAV 服务器中或者进行数据恢复.\n"),
+                const Text("WebDAV 服务器地址请以 http:// 或 https:// 开头，如坚果云(点击复制)："),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: InkWell(
+                    onTap: () {
+                      Clipboard.setData(const ClipboardData(
+                          text: "https://dav.jianguoyun.com/dav/"));
+                      SmartDialog.showToast("复制成功");
+                    },
+                    child: const Text("https://dav.jianguoyun.com/dav/"),
                   ),
-                ],
-              );
-            },
-          ),
+                ),
+              ],
+            );
+          }, icon: Icons.help_outline),
         ],
+        centerTitle: true,
       ),
       body: GetX<RemoteSyncWebDAVController>(
         builder: (controller) {

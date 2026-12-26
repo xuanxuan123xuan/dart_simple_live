@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/qr_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/mobile_page_insets.dart';
 
 class KuaishouQRLoginPage extends GetView<KuaishouQRLoginController> {
@@ -17,7 +18,7 @@ class KuaishouQRLoginPage extends GetView<KuaishouQRLoginController> {
 
   Widget _buildContent(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("快手账号登录")),
+      appBar: const PageBar("快手账号登录"),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -68,8 +69,8 @@ class KuaishouQRLoginPage extends GetView<KuaishouQRLoginController> {
                       ),
                       AppStyle.vGap8,
                       Visibility(
-                        visible:
-                            controller.qrStatus.value == KuaishouQRStatus.scanned,
+                        visible: controller.qrStatus.value ==
+                            KuaishouQRStatus.scanned,
                         child: const Text("已扫描，请在快手APP内确认登录"),
                       ),
                     ],

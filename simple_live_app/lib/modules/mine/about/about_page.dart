@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
@@ -23,7 +24,7 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text("关于 Simple Live")),
+      appBar: const PageBar("关于 Simple Live"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [

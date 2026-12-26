@@ -9,8 +9,6 @@ import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
-import 'package:simple_live_app/widgets/ios_site_tabs.dart';
 
 /// Site selector with the same focused glass indicator used by the bottom
 /// navigation bar. It stays synchronized with horizontal [TabBarView] swipes.
@@ -36,27 +34,6 @@ class SiteGlassTabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = _iconOnlyFor(context);
-    if (IndexedNavigationLayout.usesNativeTabs(context)) {
-      final dark = Theme.of(context).brightness == Brightness.dark;
-      return LayoutBuilder(builder: (context, constraints) {
-        final metrics = _metricsFor(constraints, iconOnly: compact);
-        final icons = compact || metrics.tabWidth < 80;
-        return Center(
-          child: SizedBox(
-            width: metrics.barWidth,
-            height: icons ? 44 : 48,
-            child: IosSiteTabs(
-              key: ValueKey((controller, icons, dark)),
-              controller: controller,
-              sites: _sites,
-              iconOnly: icons,
-              dark: dark,
-              fallback: _flutterBar(compact),
-            ),
-          ),
-        );
-      });
-    }
     return _flutterBar(compact);
   }
 

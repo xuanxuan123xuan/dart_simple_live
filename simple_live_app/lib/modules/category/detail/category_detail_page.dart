@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/modules/category/detail/category_detail_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/live_room_card.dart';
 import 'package:simple_live_app/widgets/live_room_grid_layout.dart';
@@ -36,9 +37,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
     return LiquidGlassScope(
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        appBar: AppBar(
-          title: Text(controller.subCategory.name),
-        ),
+        appBar: PageBar(controller.subCategory.name),
         body: GlassBackgroundSource(
           child: KeepAliveWrapper(
             child: PageGridView(
@@ -48,9 +47,8 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
               mainAxisSpacing: LiveRoomGridLayout.defaultSpacing,
               crossAxisSpacing: LiveRoomGridLayout.defaultSpacing,
               crossAxisCount: layout.crossAxisCount,
-              errorActionLabel: controller.site.id == Constant.kXiaohongshu
-                  ? "粘贴直播链接"
-                  : null,
+              errorActionLabel:
+                  controller.site.id == Constant.kXiaohongshu ? "粘贴直播链接" : null,
               onErrorAction: controller.site.id == Constant.kXiaohongshu
                   ? _openXiaohongshuSearch
                   : null,
@@ -94,9 +92,7 @@ class CategoryDetailPage extends GetView<CategoryDetailController> {
     return LiquidGlassScope(
       child: Scaffold(
         backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        appBar: AppBar(
-          title: Text(controller.subCategory.name),
-        ),
+        appBar: PageBar(controller.subCategory.name),
         body: GlassBackgroundSource(
           child: GridView.builder(
             padding: AppStyle.edgeInsetsA12,

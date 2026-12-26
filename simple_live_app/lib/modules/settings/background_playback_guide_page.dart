@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/services/background_playback_guide_service.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class BackgroundPlaybackGuidePage extends StatelessWidget {
@@ -12,7 +13,7 @@ class BackgroundPlaybackGuidePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('后台播放保活指南')),
+      appBar: const PageBar('后台播放保活指南'),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [

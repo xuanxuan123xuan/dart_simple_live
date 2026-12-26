@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/sync/local_sync/device/sync_device_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 
 class SyncDevicePage extends GetView<SyncDeviceController> {
@@ -12,9 +13,7 @@ class SyncDevicePage extends GetView<SyncDeviceController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("同步"),
-      ),
+      appBar: const PageBar("同步"),
       body: ListView(
         padding: AppStyle.edgeInsetsA12.copyWith(top: 0),
         children: [

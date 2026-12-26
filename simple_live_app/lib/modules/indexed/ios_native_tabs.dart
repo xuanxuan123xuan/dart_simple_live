@@ -20,6 +20,22 @@ class IosNativeTabs extends StatefulWidget {
   // Pushed routes can use UIKit even when the root tab bar is hidden.
   static bool get isReady => _IosNativeTabsState._owner?._ready ?? false;
 
+  static final _session = ValueNotifier<String?>(null);
+  static ValueListenable<String?> get session => _session;
+  static final _blocked = ValueNotifier(false);
+  static ValueListenable<bool> get blocked => _blocked;
+
+  static bool get unobstructed {
+    if (Get.isRegistered<GuideService>() && Get.find<GuideService>().isActive) {
+      return false;
+    }
+    return !SmartDialog.checkExist(dialogTypes: const {
+      SmartAllDialogType.custom,
+      SmartAllDialogType.attach,
+      SmartAllDialogType.loading,
+    });
+  }
+
   const IosNativeTabs({
     super.key,
     required this.enabled,
@@ -35,7 +51,8 @@ class IosNativeTabs extends StatefulWidget {
   State<IosNativeTabs> createState() => _IosNativeTabsState();
 }
 
-class _IosNativeTabsState extends State<IosNativeTabs> {
+class _IosNativeTabsState extends State<IosNativeTabs>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('simple_live/ios_tabs');
   static _IosNativeTabsState? _owner;
   static int _nextId = 0;
@@ -58,6 +75,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.enabled) _start();
   }
 
@@ -102,6 +120,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
       }
       _insets ??= initial;
       setState(() => _ready = true);
+      IosNativeTabs._session.value = session;
       _badgeWorker =
           ever(AppUpdateService.instance.updateAvailable, (_) => _sync());
       _watchFrame(session);
@@ -120,14 +139,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
         route.navigator?.userGestureInProgress == true) {
       return false;
     }
-    if (Get.isRegistered<GuideService>() && Get.find<GuideService>().isActive) {
-      return false;
-    }
-    return !SmartDialog.checkExist(dialogTypes: const {
-      SmartAllDialogType.custom,
-      SmartAllDialogType.attach,
-      SmartAllDialogType.loading,
-    });
+    return IosNativeTabs.unobstructed;
   }
 
   // SmartDialog overlays do not push routes. Observe only frames the app
@@ -143,6 +155,7 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
   Future<void> _sync() async {
     final session = _session;
     if (session == null || !_owns(session) || !_ready) return;
+    IosNativeTabs._blocked.value = !IosNativeTabs.unobstructed;
     final state = (
       selected: _selected,
       visible: _visible,
@@ -153,15 +166,16 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
     IosNativeTabs._visibleInsets.value = state.visible ? _insets : null;
     if (_last == state) return;
     _last = state;
+    final revision = ++_version;
     final ok = await _send('applyState', {
       'session': session,
-      'version': ++_version,
+      'version': revision,
       'request': state.request,
       'visible': state.visible,
       'selected': state.selected,
       'badge': state.badge,
     });
-    if (ok != true && _owns(session)) setState(_stop);
+    if (ok != true && revision == _version && _owns(session)) setState(_stop);
   }
 
   EdgeInsets? _parseInsets(Object? values) {
@@ -225,7 +239,11 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
       _owner = null;
       // A settings change can stop the session during widget build.
       scheduleMicrotask(() {
-        if (_owner == null) IosNativeTabs._visibleInsets.value = null;
+        if (IosNativeTabs._session.value == session) {
+          IosNativeTabs._session.value = null;
+          IosNativeTabs._blocked.value = false;
+          IosNativeTabs._visibleInsets.value = null;
+        }
       });
       _channel.setMethodCallHandler(null);
       unawaited(_send('dispose', {'session': session}));
@@ -237,7 +255,16 @@ class _IosNativeTabsState extends State<IosNativeTabs> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _last = null;
+      _sync();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stop();
     super.dispose();
   }

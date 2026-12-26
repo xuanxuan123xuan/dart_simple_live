@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
@@ -19,9 +20,7 @@ class DanmuSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        title: const Text("弹幕设置"),
-      ),
+      appBar: const PageBar("弹幕设置"),
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: const [
@@ -377,7 +376,8 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   subtitle: "弹幕密集时按比例抽样，弹幕较少时尽量保留",
                   value: controller.danmuDensity.value,
                   valueMap: {
-                    for (final density in AppSettingsController.danmuDensityOptions)
+                    for (final density
+                        in AppSettingsController.danmuDensityOptions)
                       density: "$density%",
                   },
                   onChanged: controller.setDanmuDensity,

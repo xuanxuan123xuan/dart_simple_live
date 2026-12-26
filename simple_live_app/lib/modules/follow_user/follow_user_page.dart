@@ -19,6 +19,7 @@ import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 
 class FollowUserPage extends StatefulWidget {
@@ -35,7 +36,117 @@ class _FollowUserPageState extends State<FollowUserPage> {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(
+      appBar: AdaptiveBar(
+        native: Obx(() => _nativeBar(context, controller)),
+        fallback: _flutterBar(context, controller),
+      ),
+      body: Builder(builder: (bodyContext) => _body(bodyContext, controller)),
+    );
+  }
+
+  void _batch(FollowUserController controller, String value) {
+    switch (value) {
+      case 'all':
+        controller.selectFiltered();
+        break;
+      case 'invert':
+        controller.invertFiltered();
+        break;
+      case 'tags':
+        FollowTagManager(controller: controller)
+            .pickForItems(controller.batchItems);
+        break;
+      case 'special':
+        controller.batchSpecial(true);
+        break;
+      case 'normal':
+        controller.batchSpecial(false);
+        break;
+      case 'delete':
+        controller.batchUnfollow();
+        break;
+      case 'exit':
+        controller.batchKeys.clear();
+        controller.batchMode.value = false;
+        break;
+    }
+  }
+
+  Widget _nativeBar(BuildContext context, FollowUserController controller) {
+    final batch = controller.batchMode.value;
+    final count = controller.batchKeys.length;
+    final selecting = controller.multiSelectMode.value;
+    final rooms = controller.selectedMultiRoomKeys.length;
+    final searching = controller.searchKeyword.value.isNotEmpty;
+    final updating = FollowService.instance.updating.value;
+    return NativeTopBar(
+      back: false,
+      title: batch
+          ? '已选 $count'
+          : selecting
+              ? '同屏（$rooms）'
+              : '关注',
+      actions: [
+        if (batch)
+          BarAction('批量操作', 'checklist', null, children: [
+            for (final entry in const {
+              'all': '全选筛选结果',
+              'invert': '反选筛选结果',
+              'tags': '编辑标签',
+              'special': '设为特别关注',
+              'normal': '取消特别关注',
+              'delete': '取消关注',
+              'exit': '退出多选',
+            }.entries)
+              BarAction(
+                  entry.value,
+                  '',
+                  count == 0 &&
+                          !const {'all', 'invert', 'exit'}.contains(entry.key)
+                      ? null
+                      : () => _batch(controller, entry.key)),
+          ]),
+        if (PlatformUtils.supportsInlineMultiRoomOf(context) && selecting)
+          BarAction('取消多选', 'xmark', controller.toggleMultiSelectMode),
+        BarAction('搜索主播', 'magnifyingglass',
+            () => _showSearchDialog(context, controller),
+            selected: searching),
+        BarAction('显示与筛选', 'slider.horizontal.3',
+            () => _showDisplaySheet(context, controller)),
+        if (PlatformUtils.supportsInlineMultiRoomOf(context))
+          BarAction(
+              selecting ? '开始同屏（$rooms）' : '多开',
+              'square.grid.2x2',
+              batch || (selecting && rooms < 2)
+                  ? null
+                  : selecting
+                      ? controller.openSelectedMultiRooms
+                      : controller.toggleMultiSelectMode,
+              selected: selecting),
+        BarAction(updating ? '正在刷新' : '刷新', 'arrow.clockwise',
+            updating ? null : controller.refreshData),
+        BarAction('更多', 'ellipsis', null, children: [
+          BarAction(
+              '置顶管理', 'pin', () => Get.toNamed(RoutePath.kFollowPinManagement)),
+          BarAction(
+              '数据管理',
+              'folder',
+              () => Get.toNamed(RoutePath.kProfileBackup,
+                  arguments: ProfileBackupController.kFollowDataArgument)),
+          BarAction('标签管理', 'tag', () => FollowTagManager.show(controller)),
+          BarAction('批量管理', 'checklist', () {
+            if (controller.multiSelectMode.value) {
+              controller.toggleMultiSelectMode();
+            }
+            controller.batchMode.value = true;
+          }),
+        ]),
+      ],
+    );
+  }
+
+  AppBar _flutterBar(BuildContext context, FollowUserController controller) =>
+      AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -167,31 +278,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
                       label: Text('${controller.batchKeys.length}'),
                       child: const Icon(Icons.checklist)),
                   onSelected: (value) {
-                    switch (value) {
-                      case 'all':
-                        controller.selectFiltered();
-                        break;
-                      case 'invert':
-                        controller.invertFiltered();
-                        break;
-                      case 'tags':
-                        FollowTagManager(controller: controller)
-                            .pickForItems(controller.batchItems);
-                        break;
-                      case 'special':
-                        controller.batchSpecial(true);
-                        break;
-                      case 'normal':
-                        controller.batchSpecial(false);
-                        break;
-                      case 'delete':
-                        controller.batchUnfollow();
-                        break;
-                      case 'exit':
-                        controller.batchKeys.clear();
-                        controller.batchMode.value = false;
-                        break;
-                    }
+                    _batch(controller, value);
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'all', child: Text('全选筛选结果')),
@@ -254,8 +341,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   ),
           ),
         ),
-      ),
-      body: Stack(
+      );
+
+  Widget _body(BuildContext context, FollowUserController controller) => Stack(
         children: [
           Obx(
             () {
@@ -352,15 +440,13 @@ class _FollowUserPageState extends State<FollowUserPage> {
                 : const SizedBox.shrink(),
           ),
         ],
-      ),
-    );
-  }
+      );
 
   List<Widget> _buildScrollableHeaderSlivers(
     BuildContext context,
     FollowUserController controller,
   ) {
-    final topClearance = MediaQuery.paddingOf(context).top + 68;
+    final topClearance = MediaQuery.paddingOf(context).top + 12;
     return [
       // Insert the refresh header after the app-bar clearance, as on home.
       SliverToBoxAdapter(child: SizedBox(height: topClearance)),

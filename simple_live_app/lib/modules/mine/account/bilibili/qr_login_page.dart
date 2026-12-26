@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/modules/mine/account/bilibili/qr_login_controller.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
   const BiliBiliQRLoginPage({Key? key}) : super(key: key);
@@ -11,7 +12,7 @@ class BiliBiliQRLoginPage extends GetView<BiliBiliQRLoginController> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text("哔哩哔哩账号登录")),
+      appBar: const PageBar("哔哩哔哩账号登录"),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisAlignment: MainAxisAlignment.center,
