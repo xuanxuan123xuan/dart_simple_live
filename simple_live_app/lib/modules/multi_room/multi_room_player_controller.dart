@@ -1585,7 +1585,9 @@ class MultiRoomPlayerController extends GetxController {
       return;
     }
     if (_isXiaohongshu &&
-        roomDetail.resolvedLiveStatus != LiveStatusState.live) return;
+        roomDetail.resolvedLiveStatus != LiveStatusState.live) {
+      return;
+    }
     _danmakuActive = true;
     _danmakuManuallyStopped = false;
     danmakuError.value = '';
