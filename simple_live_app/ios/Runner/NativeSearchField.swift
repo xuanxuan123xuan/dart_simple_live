@@ -50,7 +50,7 @@ private final class NativeSearchField: NSObject, FlutterPlatformView {
     field.clearButtonMode = .whileEditing
     // The toolbar already has a magnifying glass that submits the query.
     field.leftViewMode = .never
-    field.textAlignment = .center
+    field.textAlignment = .left
     field.addTarget(self, action: #selector(changed), for: .editingChanged)
     field.addTarget(self, action: #selector(submit), for: .editingDidEndOnExit)
     channel.setMethodCallHandler { [weak self] call, result in

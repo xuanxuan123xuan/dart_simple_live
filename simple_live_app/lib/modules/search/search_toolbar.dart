@@ -32,7 +32,7 @@ class SearchToolbar extends StatelessWidget {
       controller: controller,
       autofocus: true,
       textInputAction: TextInputAction.search,
-      textAlign: TextAlign.center,
+      textAlign: TextAlign.start,
       textAlignVertical: TextAlignVertical.center,
       onSubmitted: (_) => onSearch(),
       decoration: const InputDecoration(

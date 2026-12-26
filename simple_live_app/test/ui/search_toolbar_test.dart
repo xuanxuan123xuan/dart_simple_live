@@ -4,7 +4,8 @@ import 'package:simple_live_app/modules/search/search_toolbar.dart';
 
 void main() {
   for (final withLogo in [false, true]) {
-    testWidgets('centers the query and switches modes (logo: $withLogo)',
+    testWidgets(
+        'keeps the query left aligned and switches modes (logo: $withLogo)',
         (tester) async {
       await tester.binding.setSurfaceSize(const Size(360, 720));
       addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -32,7 +33,7 @@ void main() {
       final field = find.byType(EditableText);
       final centerY = tester.getCenter(find.byIcon(Icons.search)).dy;
       expect(tester.getCenter(field).dy, closeTo(centerY, 1));
-      expect(tester.widget<EditableText>(field).textAlign, TextAlign.center);
+      expect(tester.widget<EditableText>(field).textAlign, TextAlign.start);
       await tester.tap(find.text('房间'));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(find.byIcon(Icons.check_rounded)).dy,
