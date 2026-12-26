@@ -39,11 +39,11 @@ class RoomLibrary extends ChangeNotifier {
     }
   }
 
-  bool isFavorite(RoomRef room) => favorites.any((r) => r.key == room.key);
+  bool isFavorite(RoomRef room) => favorites.any(room.matchesFavorite);
 
   Future<void> toggleFavorite(RoomRef room) async {
     if (isFavorite(room)) {
-      favorites = favorites.where((r) => r.key != room.key).toList();
+      favorites = favorites.where((r) => !room.matchesFavorite(r)).toList();
     } else {
       favorites = [room, ...favorites].take(200).toList();
     }
@@ -52,6 +52,17 @@ class RoomLibrary extends ChangeNotifier {
   }
 
   Future<void> visited(RoomRef room) async {
+    if (room.provider == LiveProvider.xiaohongshu &&
+        room.xiaohongshuHostId != null &&
+        isFavorite(room)) {
+      final index = favorites.indexWhere(room.matchesFavorite);
+      favorites = [
+        ...favorites.take(index),
+        room,
+        ...favorites.skip(index + 1).where((r) => !room.matchesFavorite(r)),
+      ];
+      await _store(_favoritesKey, favorites);
+    }
     recent = [
       room,
       ...recent.where((r) => r.key != room.key),

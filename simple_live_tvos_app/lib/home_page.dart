@@ -7,6 +7,7 @@ import 'live_page.dart';
 import 'room_library.dart';
 import 'site_registry.dart';
 import 'tvos_session.dart';
+import 'xiaohongshu_link.dart';
 
 // TV-friendly navigation: D-pad focusable buttons, no hover-only controls.
 enum HomeSection { recommend, search, favorites, recent, settings }
@@ -33,6 +34,20 @@ class _HomePageState extends State<HomePage> {
   int _page = 1;
   String? _error;
   int _ticket = 0;
+  CoreCancellationToken? _query;
+  String? _keyword;
+  int _manualRequest = 0;
+
+  void _resetResults() {
+    _manualRequest++;
+    _ticket++;
+    _query?.cancel();
+    _keyword = null;
+    _busy = _loadingMore = _hasMore = false;
+    _list = [];
+    _page = 1;
+    _error = null;
+  }
 
   @override
   void initState() {
@@ -43,6 +58,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _ticket++;
+    _query?.cancel();
     _search.dispose();
     _roomId.dispose();
     _directUrl.dispose();
@@ -53,13 +69,14 @@ class _HomePageState extends State<HomePage> {
   void _changeSection(HomeSection next) {
     setState(() {
       _section = next;
-      _error = null;
+      _resetResults();
     });
     if (next == HomeSection.recommend) _fetch();
   }
 
   Future<void> _fetch({bool search = false, bool reset = true}) async {
     if (!mounted) return;
+    if (reset) setState(_resetResults);
     if (search && _search.text.trim().isEmpty) {
       setState(() {
         _error = '请先输入搜索关键词';
@@ -68,6 +85,7 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final ticket = ++_ticket;
+    final provider = _provider;
     final page = reset ? 1 : _page + 1;
     setState(() {
       _busy = reset;
@@ -76,11 +94,20 @@ class _HomePageState extends State<HomePage> {
       if (reset) _list = [];
     });
     try {
-      final site = SiteRegistry.instance.get(_provider);
+      final site = SiteRegistry.instance.get(provider);
       final List<LiveRoomItem> items;
       final bool hasMore;
       if (search) {
-        final result = await site.searchRooms(_search.text.trim(), page: page);
+        _keyword ??= _search.text.trim();
+        final cancellation = _query = CoreCancellationToken();
+        final result = await site.searchRooms(_keyword!,
+            page: page, cancellation: cancellation);
+        if (!mounted || ticket != _ticket || cancellation.isCancelled) return;
+        if (site is XiaohongshuSite &&
+            result.metadata.origin == SearchOrigin.fallback) {
+          setState(() => _error = XiaohongshuDiscoveryClient.unavailableReason);
+          return;
+        }
         items = result.items;
         hasMore = result.hasMore;
       } else {
@@ -90,7 +117,7 @@ class _HomePageState extends State<HomePage> {
       }
       if (!mounted || ticket != _ticket) return;
       final rooms =
-          items.map((item) => RoomRef.fromSearch(_provider, item)).toList();
+          items.map((item) => RoomRef.fromSearch(provider, item)).toList();
       setState(() {
         _list = reset ? rooms : [..._list, ...rooms];
         _page = page;
@@ -99,8 +126,12 @@ class _HomePageState extends State<HomePage> {
     } catch (e) {
       if (mounted && ticket == _ticket) {
         setState(
-          () => _error = '获取${search ? '搜索' : '推荐'}结果失败：${e.runtimeType}。'
-              '部分平台需要登录或可能触发风控。',
+          () => _error = provider == LiveProvider.xiaohongshu
+              ? (search
+                  ? '小红书搜索请求失败，可用直播分享链接或房间号进房'
+                  : '小红书推荐需要网页列表会话，可在「搜索 / 房间号」中粘贴直播分享链接')
+              : '获取${search ? '搜索' : '推荐'}结果失败：${e.runtimeType}。'
+                  '部分平台需要登录或可能触发风控。',
         );
       }
     } finally {
@@ -125,8 +156,26 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
-  void _openManual() {
+  Future<void> _openManual() async {
     final id = _roomId.text.trim();
+    final request = ++_manualRequest;
+    if (_provider == LiveProvider.xiaohongshu) {
+      try {
+        final room = await parseXiaohongshuRoom(id);
+        if (!mounted || request != _manualRequest) return;
+        if (room == null) {
+          setState(() => _error = '请输入有效的小红书直播分享链接或房间号');
+          return;
+        }
+        setState(() => _error = null);
+        unawaited(_open(room));
+      } catch (_) {
+        if (mounted && request == _manualRequest) {
+          setState(() => _error = '链接解析失败，请检查网络或直接输入房间号');
+        }
+      }
+      return;
+    }
     if (id.isEmpty) {
       setState(() => _error = '请填写房间号');
       return;
@@ -165,10 +214,10 @@ class _HomePageState extends State<HomePage> {
           const SnackBar(content: Text('当前环境没有 tvOS Keychain，已仅在本次运行中使用')),
         );
       }
-    } catch (e) {
-      setState(() => _error = e.toString());
+    } catch (_) {
+      if (mounted) setState(() => _error = '保存会话失败，请检查本机钥匙串是否可用');
     } finally {
-      _cookie.clear();
+      if (mounted) _cookie.clear();
     }
   }
 
@@ -190,8 +239,8 @@ class _HomePageState extends State<HomePage> {
       if (mounted) {
         setState(() => _error = '当前环境没有 tvOS 网页会话桥接，请使用手动 Cookie');
       }
-    } catch (e) {
-      if (mounted) setState(() => _error = '网页登录失败：$e');
+    } catch (_) {
+      if (mounted) setState(() => _error = '网页登录失败，请稍后重试');
     }
   }
 
@@ -206,10 +255,7 @@ class _HomePageState extends State<HomePage> {
                 onPressed: () {
                   setState(() {
                     _provider = provider;
-                    _error = null;
-                    _list = [];
-                    _page = 1;
-                    _hasMore = false;
+                    _resetResults();
                   });
                   if (_section == HomeSection.recommend) _fetch();
                 },
@@ -295,9 +341,10 @@ class _HomePageState extends State<HomePage> {
                 Expanded(
                   child: TextField(
                     controller: _search,
+                    onChanged: (_) => setState(_resetResults),
                     onSubmitted: (_) => _fetch(search: true),
                     style: const TextStyle(fontSize: 24),
-                    decoration: const InputDecoration(labelText: '搜索主播或直播间'),
+                    decoration: const InputDecoration(labelText: '搜索直播间'),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -314,9 +361,13 @@ class _HomePageState extends State<HomePage> {
                 Expanded(
                   child: TextField(
                     controller: _roomId,
+                    onChanged: (_) => _manualRequest++,
                     onSubmitted: (_) => _openManual(),
                     style: const TextStyle(fontSize: 22),
-                    decoration: const InputDecoration(labelText: '直接输入房间号'),
+                    decoration: InputDecoration(
+                        labelText: _provider == LiveProvider.xiaohongshu
+                            ? '粘贴小红书直播分享链接或输入房间号'
+                            : '直接输入房间号'),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -351,7 +402,16 @@ class _HomePageState extends State<HomePage> {
             Expanded(
               child: _busy
                   ? const Center(child: CircularProgressIndicator())
-                  : _listView(_list, showMore: true),
+                  : _list.isNotEmpty
+                      ? _listView(_list, showMore: true)
+                      : Center(
+                          child: Text(_error != null
+                              ? ''
+                              : _keyword != null
+                                  ? '未找到匹配的直播间'
+                                  : _provider == LiveProvider.xiaohongshu
+                                      ? '小红书主播与直播间搜索暂不可用，可用分享链接直接进房'
+                                      : '输入关键词后搜索直播间')),
             ),
           ],
         );

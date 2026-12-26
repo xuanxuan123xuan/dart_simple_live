@@ -11,10 +11,16 @@ import 'site_registry.dart';
 import 'tvos_playback.dart';
 
 class LivePage extends StatefulWidget {
-  const LivePage({super.key, required this.reference}) : directUrl = null;
+  const LivePage(
+      {super.key, required this.reference, this.provider, this.playback})
+      : directUrl = null;
   const LivePage.direct(String url, {super.key})
       : directUrl = url,
+        provider = null,
+        playback = null,
         reference = null;
+  final LiveSite? provider;
+  final TvosPlaybackBackend? playback;
   final RoomRef? reference;
   final String? directUrl;
   @override
@@ -24,9 +30,13 @@ class LivePage extends StatefulWidget {
 class _LivePageState extends State<LivePage> {
   ResolvedRoom? _room;
   VideoPlayerController? _controller;
-  final TvosPlaybackBackend _playback = AvPlayerHlsBackend();
+  late final TvosPlaybackBackend _playback =
+      widget.playback ?? AvPlayerHlsBackend();
   TvosPlaybackSession? _session;
   LiveDanmaku? _danmaku;
+  int _danmakuGeneration = 0;
+  Future<void> _stopping = Future<void>.value();
+  int? _viewerCount;
   Timer? _cleanup;
   final List<DanmakuEvent> _events = [];
   final Map<int, DateTime> _arrival = {};
@@ -47,6 +57,7 @@ class _LivePageState extends State<LivePage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       if (widget.directUrl != null) {
         unawaited(_loadDirect(widget.directUrl!));
       } else {
@@ -56,7 +67,7 @@ class _LivePageState extends State<LivePage> {
   }
 
   Future<void> _loadRoom() async {
-    final ref = widget.reference;
+    final ref = _room?.reference ?? widget.reference;
     if (ref == null) return;
     final current = ++_token;
     setState(() {
@@ -64,9 +75,14 @@ class _LivePageState extends State<LivePage> {
       _error = null;
     });
     try {
-      final resolved = await resolveRoom(ref);
+      final resolved = await resolveRoom(ref, provider: widget.provider);
       if (!mounted || current != _token) return;
-      setState(() => _room = resolved);
+      setState(() {
+        _room = resolved;
+        _viewerCount = resolved.reference.provider == LiveProvider.xiaohongshu
+            ? resolved.detail.online
+            : null;
+      });
       unawaited(RoomLibrary.instance.visited(resolved.reference));
       unawaited(_startDanmaku(resolved));
       await _selectQuality(resolved.qualities.first);
@@ -74,8 +90,10 @@ class _LivePageState extends State<LivePage> {
       if (mounted && current == _token) {
         setState(() {
           _loading = false;
-          _error = '直播间加载失败：${e.runtimeType}。'
-              '请检查房间号、网络、登录要求和开播状态。';
+          _error = e is RoomUnavailable
+              ? e.message
+              : '直播间加载失败：${e.runtimeType}。'
+                  '请检查房间号、网络、登录要求和开播状态。';
         });
       }
     }
@@ -103,7 +121,6 @@ class _LivePageState extends State<LivePage> {
     setState(() {
       _loading = true;
       _error = null;
-      _quality = quality;
     });
     try {
       final result = await room.site.getPlayUrls(
@@ -115,17 +132,12 @@ class _LivePageState extends State<LivePage> {
       if (candidates.isEmpty) {
         setState(() {
           _loading = false;
-          _lines = [];
           _error = playbackFailureHint(result.urls);
         });
         return;
       }
-      setState(() {
-        _lines = candidates;
-        _headers = result.headers ?? const {};
-        _line = 0;
-      });
-      await _tryLines(candidates, _headers, current, preferred: 0);
+      await _tryLines(candidates, result.headers ?? const {}, current,
+          preferred: 0, quality: quality);
     } catch (e) {
       if (mounted && current == _token) {
         setState(() {
@@ -143,7 +155,6 @@ class _LivePageState extends State<LivePage> {
     setState(() {
       _loading = true;
       _error = null;
-      _line = index;
     });
     await _tryLines(_lines, _headers, current, preferred: index);
   }
@@ -153,6 +164,7 @@ class _LivePageState extends State<LivePage> {
     Map<String, String> headers,
     int current, {
     required int preferred,
+    LivePlayQuality? quality,
   }) async {
     final order = [
       preferred,
@@ -163,6 +175,9 @@ class _LivePageState extends State<LivePage> {
       if (await _tryStream(urls[index], headers, current)) {
         if (mounted && current == _token) {
           setState(() {
+            _lines = urls;
+            _headers = headers;
+            _quality = quality ?? _quality;
             _line = index;
             _loading = false;
             _error = null;
@@ -174,8 +189,10 @@ class _LivePageState extends State<LivePage> {
     if (mounted && current == _token) {
       setState(() {
         _loading = false;
-        _error = '所有 HLS 线路均无法播放。可能是鉴权、源站限制、'
-            '不兼容的编码或播放器失败。';
+        _error = _controller != null
+            ? '切换失败，已保留原线路'
+            : '所有 HLS 线路均无法播放。可能是鉴权、源站限制、'
+                '不兼容的编码或播放器失败。';
       });
     }
   }
@@ -240,20 +257,38 @@ class _LivePageState extends State<LivePage> {
   }
 
   Future<void> _startDanmaku(ResolvedRoom resolved) async {
-    await _stopDanmaku();
-    if (!RoomLibrary.instance.danmakuEnabled || !mounted) return;
+    final stopped = _stopDanmaku();
+    final generation = _danmakuGeneration;
+    bool current() =>
+        mounted &&
+        generation == _danmakuGeneration &&
+        RoomLibrary.instance.danmakuEnabled &&
+        identical(resolved, _room);
+    await stopped;
+    if (!current()) return;
+    setState(() => _danmakuStatus = null);
     final args = resolved.detail.danmakuData;
     if (args == null) {
       setState(() => _danmakuStatus = '此房间没有可用弹幕连接参数');
       return;
     }
-    final danmaku = resolved.site.getDanmaku();
+    final LiveDanmaku danmaku;
+    try {
+      danmaku = resolved.site.getDanmaku();
+    } catch (_) {
+      setState(() => _danmakuStatus = '弹幕连接失败');
+      return;
+    }
     _danmaku = danmaku;
     danmaku.onMessage = (message) {
-      if (!mounted ||
-          !RoomLibrary.instance.danmakuEnabled ||
-          message.type != LiveMessageType.chat ||
-          message.message.isEmpty) {
+      if (!current()) return;
+      if (resolved.reference.provider == LiveProvider.xiaohongshu &&
+          message.type == LiveMessageType.online &&
+          message.data is int) {
+        setState(() => _viewerCount = message.data as int);
+        return;
+      }
+      if (message.type != LiveMessageType.chat || message.message.isEmpty) {
         return;
       }
       final id = ++_commentId;
@@ -267,13 +302,18 @@ class _LivePageState extends State<LivePage> {
       });
     };
     danmaku.onReady = () {
-      if (mounted) setState(() => _danmakuStatus = null);
+      if (current()) setState(() => _danmakuStatus = null);
     };
     danmaku.onClose = (reason) {
-      if (mounted) setState(() => _danmakuStatus = '弹幕连接中断，可尝试重新打开直播间');
+      if (!current()) return;
+      setState(() => _danmakuStatus =
+          resolved.reference.provider == LiveProvider.xiaohongshu &&
+                  reason.isNotEmpty
+              ? reason
+              : '弹幕连接中断');
     };
     _cleanup = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (!mounted) return;
+      if (!current()) return;
       final before = _events.length;
       final cutoff = DateTime.now().subtract(const Duration(seconds: 10));
       _events.removeWhere(
@@ -285,23 +325,30 @@ class _LivePageState extends State<LivePage> {
     try {
       await danmaku.start(args);
     } catch (_) {
-      if (mounted) setState(() => _danmakuStatus = '弹幕连接失败');
+      if (current()) setState(() => _danmakuStatus = '弹幕连接失败');
     }
   }
 
-  Future<void> _stopDanmaku() async {
+  Future<void> _stopDanmaku() {
+    _danmakuGeneration++;
     _cleanup?.cancel();
     _cleanup = null;
+    _events.clear();
+    _arrival.clear();
+    _danmakuStatus = null;
     final old = _danmaku;
     _danmaku = null;
     if (old != null) {
       old.onMessage = null;
       old.onReady = null;
       old.onClose = null;
-      try {
-        await old.stop();
-      } catch (_) {}
+      _stopping = _stopping.then((_) async {
+        try {
+          await old.stop();
+        } catch (_) {}
+      });
     }
+    return _stopping;
   }
 
   void _togglePlay() {
@@ -325,18 +372,12 @@ class _LivePageState extends State<LivePage> {
 
   Future<void> _toggleDanmaku() async {
     final enabled = !RoomLibrary.instance.danmakuEnabled;
-    await RoomLibrary.instance.setDanmaku(enabled);
+    unawaited(RoomLibrary.instance.setDanmaku(enabled));
     if (enabled) {
       final room = _room;
       if (room != null) unawaited(_startDanmaku(room));
     } else {
-      await _stopDanmaku();
-      if (mounted) {
-        setState(() {
-          _events.clear();
-          _arrival.clear();
-        });
-      }
+      unawaited(_stopDanmaku());
     }
     if (mounted) setState(() {});
   }
@@ -445,6 +486,10 @@ class _LivePageState extends State<LivePage> {
                           ),
                         ),
                       ),
+                      if (_viewerCount != null && _viewerCount! > 0)
+                        Padding(
+                            padding: const EdgeInsets.only(right: 16),
+                            child: Text('在线 $_viewerCount')),
                       if (room != null)
                         TvButton(
                           label: RoomLibrary.instance.isFavorite(room.reference)
@@ -549,6 +594,16 @@ class _LivePageState extends State<LivePage> {
                                   icon: Icons.chat_bubble_outline,
                                   onPressed: _toggleDanmaku,
                                 ),
+                                if (_danmakuStatus != null &&
+                                    RoomLibrary.instance.danmakuEnabled) ...[
+                                  const SizedBox(width: 12),
+                                  TvButton(
+                                    label: '重连弹幕',
+                                    icon: Icons.chat_outlined,
+                                    onPressed: () =>
+                                        unawaited(_startDanmaku(room)),
+                                  ),
+                                ],
                                 const SizedBox(width: 12),
                                 TvButton(
                                   label: '重新连接',
@@ -566,8 +621,11 @@ class _LivePageState extends State<LivePage> {
                                 TvButton(
                                   label: '重新播放',
                                   icon: Icons.refresh,
-                                  onPressed: () =>
-                                      unawaited(_loadDirect(widget.directUrl!)),
+                                  onPressed: _loading
+                                      ? null
+                                      : () => unawaited(widget.directUrl == null
+                                          ? _loadRoom()
+                                          : _loadDirect(widget.directUrl!)),
                                 ),
                             ],
                           ),

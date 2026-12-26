@@ -29,20 +29,48 @@ class ResolvedRoom {
   final List<LivePlayQuality> qualities;
 }
 
-Future<ResolvedRoom> resolveRoom(RoomRef ref) async {
-  final site = SiteRegistry.instance.get(ref.provider);
-  final detail = await site.getRoomDetail(roomId: ref.roomId.trim());
+Future<ResolvedRoom> resolveRoom(RoomRef ref, {LiveSite? provider}) async {
+  final site = provider ?? SiteRegistry.instance.get(ref.provider);
+  final detail = site is XiaohongshuSite
+      ? await site.getRoomDetail(
+          roomId: ref.roomId.trim(), hostId: ref.xiaohongshuHostId)
+      : await site.getRoomDetail(roomId: ref.roomId.trim());
+  final reference = RoomRef.fromDetail(ref.provider, detail);
+  if (site is XiaohongshuSite &&
+      (detail.resolvedLiveStatus == LiveStatusState.unknown ||
+          (ref.xiaohongshuHostId != null &&
+              ref.xiaohongshuHostId != reference.xiaohongshuHostId))) {
+    throw const RoomUnavailable('暂无法确认主播身份或开播状态，请稍后重试');
+  }
   if (detail.resolvedLiveStatus == LiveStatusState.offline) {
-    throw StateError('直播间已下播：${ref.title}');
+    throw const RoomUnavailable('主播未开播');
   }
   final qualities = await site.getPlayQualites(detail: detail);
-  if (qualities.isEmpty) throw StateError('直播间没有返回任何清晰度');
+  if (site is XiaohongshuSite) {
+    // The XHS provider groups local variants, so this does not probe media URLs.
+    final playable = <LivePlayQuality>[];
+    for (final quality in qualities) {
+      final urls = await site.getPlayUrls(detail: detail, quality: quality);
+      if (hlsOnly(urls).isNotEmpty) playable.add(quality);
+    }
+    if (playable.isEmpty) {
+      throw const RoomUnavailable('当前直播间没有可供 Apple TV 播放的 HLS 线路');
+    }
+    return ResolvedRoom(
+        reference: reference, site: site, detail: detail, qualities: playable);
+  }
+  if (qualities.isEmpty) throw const RoomUnavailable('直播间没有返回任何清晰度');
   return ResolvedRoom(
-    reference: RoomRef.fromDetail(ref.provider, detail),
+    reference: reference,
     site: site,
     detail: detail,
     qualities: qualities,
   );
+}
+
+class RoomUnavailable implements Exception {
+  const RoomUnavailable(this.message);
+  final String message;
 }
 
 String playbackFailureHint(List<String> urls) {

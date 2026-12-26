@@ -74,7 +74,8 @@ class SiteRegistry {
       case LiveProvider.huya:
         throw UnsupportedError('虎牙当前没有可配置的会话 Cookie');
       case LiveProvider.xiaohongshu:
-        (site as XiaohongshuSite).cookie = cookie;
+        (site as XiaohongshuSite).cookie =
+            XiaohongshuSite.normalizeCookie(cookie);
         break;
     }
   }
@@ -87,12 +88,30 @@ class RoomRef {
     required this.title,
     this.anchor = '',
     this.cover = '',
+    this.xiaohongshuHostId,
   });
   final LiveProvider provider;
   final String roomId;
   final String title;
   final String anchor;
   final String cover;
+  final String? xiaohongshuHostId;
+
+  static String? normalizeHostId(Object? value) {
+    final id = value?.toString().trim().toLowerCase() ?? '';
+    return RegExp(r'^[a-f0-9]{24}$').hasMatch(id) ? id : null;
+  }
+
+  bool matchesFavorite(RoomRef other) {
+    if (provider != other.provider) return false;
+    if (provider == LiveProvider.xiaohongshu &&
+        xiaohongshuHostId != null &&
+        other.xiaohongshuHostId != null) {
+      return xiaohongshuHostId == other.xiaohongshuHostId;
+    }
+    return roomId == other.roomId;
+  }
+
   String get key => '${provider.name}:$roomId';
   factory RoomRef.fromSearch(LiveProvider provider, LiveRoomItem item) =>
       RoomRef(
@@ -109,6 +128,9 @@ class RoomRef {
         title: detail.title,
         anchor: detail.userName,
         cover: detail.cover,
+        xiaohongshuHostId: detail.data is XiaohongshuRoomSnapshot
+            ? normalizeHostId((detail.data as XiaohongshuRoomSnapshot).hostId)
+            : null,
       );
   Map<String, dynamic> toJson() => {
         'provider': provider.name,
@@ -116,6 +138,8 @@ class RoomRef {
         'title': title,
         'anchor': anchor,
         'cover': cover,
+        if (provider == LiveProvider.xiaohongshu && xiaohongshuHostId != null)
+          'xiaohongshuHostId': xiaohongshuHostId,
       };
   static RoomRef? fromJson(Object? obj) {
     if (obj is! Map) return null;
@@ -130,6 +154,9 @@ class RoomRef {
       title: obj['title']?.toString() ?? roomId,
       anchor: obj['anchor']?.toString() ?? '',
       cover: obj['cover']?.toString() ?? '',
+      xiaohongshuHostId: provider.first == LiveProvider.xiaohongshu
+          ? normalizeHostId(obj['xiaohongshuHostId'])
+          : null,
     );
   }
 }
