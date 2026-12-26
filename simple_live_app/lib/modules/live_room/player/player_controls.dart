@@ -15,6 +15,8 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/live_listening_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
+import 'package:simple_live_app/modules/live_room/player/native_follow_panel.dart';
+import 'package:simple_live_app/modules/live_room/player/native_danmaku_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/player_control_interaction.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
 import 'package:simple_live_app/modules/settings/danmu_settings_page.dart';
@@ -22,6 +24,7 @@ import 'package:simple_live_app/modules/recordings/recording_menu_tile.dart';
 import 'package:simple_live_app/services/recording/recording_viewport.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
@@ -1156,7 +1159,33 @@ Widget buildDanmuView(BuildContext context, LiveRoomController controller,
   );
 }
 
-void showLinesInfo(LiveRoomController controller) {
+Future<void> showLinesInfo(LiveRoomController controller) async {
+  if (IosPanel.available) {
+    final room = '${controller.site.id}/${controller.roomId}';
+    final result = await IosPanel.show(
+      title: '线路选择',
+      kind: controller.useBottomSheetPlayerMenus ? 'sheet' : 'side',
+      tag: controller.useBottomSheetPlayerMenus ? 'playerSheet' : 'playerSide',
+      items: [
+        for (var i = 0; i < controller.playUrls.length; i++)
+          {
+            'id': '$i',
+            'label': controller.lineDisplayName(i),
+            'selected': controller.currentLineIndex == i
+          },
+      ],
+    );
+    if (result.handled) {
+      final index = int.tryParse(result.action ?? '');
+      if (index != null &&
+          index >= 0 &&
+          room == '${controller.site.id}/${controller.roomId}' &&
+          index < controller.playUrls.length) {
+        controller.changePlayLine(index);
+      }
+      return;
+    }
+  }
   if (controller.useBottomSheetPlayerMenus) {
     controller.showPlayUrlsSheet();
     return;
@@ -1208,7 +1237,46 @@ void showLinesInfo(LiveRoomController controller) {
   );
 }
 
-void showQualitesInfo(LiveRoomController controller) {
+Future<void> showQualitesInfo(LiveRoomController controller) async {
+  if (IosPanel.available) {
+    final room = '${controller.site.id}/${controller.roomId}';
+    final result = await IosPanel.show(
+      title: '切换清晰度',
+      kind: controller.useBottomSheetPlayerMenus ? 'sheet' : 'side',
+      tag: controller.useBottomSheetPlayerMenus ? 'playerSheet' : 'playerSide',
+      items: [
+        if (controller.qualityComparisonInfo case final comparison?)
+          {
+            'id': 'current',
+            'label': '当前画质',
+            'subtitle': comparison,
+            'kind': 'info'
+          },
+        {
+          'id': '-1',
+          'label': '自动',
+          'subtitle': '根据网络与设备情况自动调整',
+          'selected': !controller.qualityLocked.value
+        },
+        for (var i = 0; i < controller.qualites.length; i++)
+          {
+            'id': '$i',
+            'label': controller.qualites[i].quality,
+            'selected':
+                controller.qualityLocked.value && controller.currentQuality == i
+          },
+      ],
+    );
+    if (result.handled) {
+      final index = int.tryParse(result.action ?? '');
+      if (!controller.isClosed &&
+          index != null &&
+          room == '${controller.site.id}/${controller.roomId}') {
+        controller.selectQuality(index);
+      }
+      return;
+    }
+  }
   if (controller.useBottomSheetPlayerMenus) {
     controller.showQualitySheet();
     return;
@@ -1255,7 +1323,9 @@ void showQualitesInfo(LiveRoomController controller) {
   );
 }
 
-void showDanmakuSettings(LiveRoomController controller) {
+Future<void> showDanmakuSettings(LiveRoomController controller) async {
+  if (await showNativeDanmakuPanel(controller)) return;
+  if (controller.isClosed) return;
   if (controller.useBottomSheetPlayerMenus) {
     controller.showDanmuSettingsSheet();
     return;
@@ -1277,10 +1347,92 @@ void showDanmakuSettings(LiveRoomController controller) {
   );
 }
 
-void showPlayerSettings(LiveRoomController controller) {
+Future<void> showPlayerSettings(LiveRoomController controller) async {
   if (!controller.videoPresentationEnabled) {
     SmartDialog.showToast('请先返回视频');
     return;
+  }
+  if (IosPanel.available) {
+    final settings = AppSettingsController.instance;
+    final room = '${controller.site.id}/${controller.roomId}';
+    bool valid() =>
+        !controller.isClosed &&
+        room == '${controller.site.id}/${controller.roomId}';
+    final recording = controller.recording;
+    final requested = recording.requested;
+    final result = await IosPanel.show(
+      title: '播放设置',
+      cancel: '完成',
+      kind: controller.useBottomSheetPlayerMenus ? 'sheet' : 'side',
+      tag: controller.useBottomSheetPlayerMenus ? 'playerSheet' : 'playerSide',
+      width: 380,
+      items: [
+        {
+          'id': 'record',
+          'label': recording.requested ? '停止录制' : '录制直播',
+          'enabled': !recording.busy || recording.requested,
+          'symbol': 'record.circle',
+          if (recording.waitingToResume) 'subtitle': '等待播放恢复，点击取消续录',
+        },
+        if (controller.supportsDouyinDualScreenLayout)
+          {
+            'id': 'layout',
+            'kind': 'segments',
+            'label': '抖音双屏布局',
+            'labels':
+                LivePlayerLayoutMode.values.map((mode) => mode.label).toList(),
+            'value': settings.dualScreenLayoutMode.value.index,
+          },
+        {
+          'id': 'scale',
+          'kind': 'segments',
+          'label': '画面尺寸',
+          'labels': ['适应', '拉伸', '铺满', '16:9', '4:3'],
+          'value': settings.scaleMode.value
+        },
+        {
+          'id': 'line',
+          'kind': 'toggle',
+          'label': '自动选择最快线路',
+          'value': settings.autoSelectFastestLine.value
+        },
+        {
+          'id': 'rotate',
+          'kind': 'toggle',
+          'label': '全屏自动横屏',
+          'value': settings.fullScreenForceLandscape.value
+        },
+      ],
+      onChange: (id, value) {
+        if (!valid()) return;
+        switch (id) {
+          case 'layout'
+              when value is int &&
+                  value >= 0 &&
+                  value < LivePlayerLayoutMode.values.length:
+            controller
+                .setDualScreenLayoutMode(LivePlayerLayoutMode.values[value]);
+          case 'scale' when value is int && value >= 0 && value <= 4:
+            settings.setScaleMode(value);
+            controller.updateScaleMode();
+          case 'line' when value is bool:
+            settings.setAutoSelectFastestLine(value);
+          case 'rotate' when value is bool:
+            settings.setFullScreenForceLandscape(value);
+        }
+      },
+    );
+    if (!valid()) return;
+    if (result.handled) {
+      final context = Get.context;
+      if (result.action == 'record' &&
+          recording.requested == requested &&
+          context != null &&
+          context.mounted) {
+        await recording.toggle(context);
+      }
+      return;
+    }
   }
   if (controller.useBottomSheetPlayerMenus) {
     controller.showPlayerSettingsSheet();
@@ -1405,10 +1557,10 @@ void showPlayerSettings(LiveRoomController controller) {
   );
 }
 
-void showQuickAccess(
+Future<void> showQuickAccess(
   LiveRoomController controller, {
   bool openDiagnostics = false,
-}) {
+}) async {
   final keys = controller.enabledQuickAccessKeys;
   if (!openDiagnostics && keys.isEmpty) {
     SmartDialog.showToast("没有东西可展示");
@@ -1422,8 +1574,38 @@ void showQuickAccess(
     _openQuickAccessItem(controller, keys.single);
     return;
   }
+  String? initialItem;
+  if (IosPanel.available && !openDiagnostics) {
+    final result = await IosPanel.show(
+      title: '快捷入口',
+      kind: controller.useBottomSheetPlayerMenus ? 'sheet' : 'side',
+      tag: controller.useBottomSheetPlayerMenus ? 'playerSheet' : 'playerSide',
+      width: 420,
+      items: [
+        for (final key in keys)
+          {
+            'id': key,
+            'label': controller.quickAccessTitle(key),
+            'subtitle': controller.quickAccessSubtitle(key)
+          },
+      ],
+    );
+    if (controller.isClosed) return;
+    if (result.handled) {
+      final item = result.action;
+      if (item == null || !controller.enabledQuickAccessKeys.contains(item)) {
+        return;
+      }
+      if (item == 'follow' || (!fullscreen && item != 'network_diagnostics')) {
+        _openQuickAccessItem(controller, item);
+        return;
+      }
+      initialItem = item;
+    }
+  }
   final panel = LiveRoomQuickAccessPanel(
     controller: controller,
+    initialItem: initialItem,
     initialDiagnostics: openDiagnostics,
     onOpenItem: fullscreen
         ? null
@@ -1484,7 +1666,8 @@ void _openQuickAccessItem(LiveRoomController controller, String key) {
   }
 }
 
-void showFollowUser(LiveRoomController controller) {
+Future<void> showFollowUser(LiveRoomController controller) async {
+  if (await showNativeFollowPanel(controller)) return;
   if (controller.useBottomSheetPlayerMenus) {
     controller.showFollowUserSheet();
     return;

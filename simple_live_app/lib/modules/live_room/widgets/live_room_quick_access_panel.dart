@@ -21,6 +21,7 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
     required this.onOpenItem,
     required this.onClose,
     this.initialDiagnostics = false,
+    this.initialItem,
     this.isBottomSheet = false,
   });
 
@@ -30,6 +31,7 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
   final QuickAccessItemCallback? onOpenItem;
   final VoidCallback onClose;
   final bool initialDiagnostics;
+  final String? initialItem;
   final bool isBottomSheet;
 
   @override
@@ -58,6 +60,8 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     }
     if (widget.initialDiagnostics) {
       _enterItem("network_diagnostics");
+    } else if (widget.initialItem != null) {
+      _enterItem(widget.initialItem!);
     } else if (widget.onOpenItem == null) {
       final keys = widget.controller.enabledQuickAccessKeys;
       if (keys.length == 1) _enterItem(keys.single);

@@ -24,6 +24,8 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
+import 'package:simple_live_app/modules/live_room/player/native_player_volume.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/live_room_danmaku_status.dart';
 import 'package:simple_live_app/modules/live_room/live_room_chat_scroll_policy.dart';
@@ -2045,8 +2047,8 @@ class LiveRoomController extends PlayerController
         applyXiaohongshuRoomIdentity(roomDetail, persistHistory: true);
       }
       if (incomingState == LiveStatusState.live) {
-        final changedRoom = site.id == Constant.kXiaohongshu &&
-            requestedRoomId != roomId;
+        final changedRoom =
+            site.id == Constant.kXiaohongshu && requestedRoomId != roomId;
         if (changedRoom) {
           _cancelPendingDanmakuTimers();
           clearDanmakuReplayHistory();
@@ -2057,7 +2059,8 @@ class LiveRoomController extends PlayerController
           currentLineIndex = -1;
         }
         if (changedRoom ||
-            ((site.id == Constant.kDouyin || site.id == Constant.kXiaohongshu) &&
+            ((site.id == Constant.kDouyin ||
+                    site.id == Constant.kXiaohongshu) &&
                 shouldStartDouyinDanmaku(previousState, incomingState))) {
           initDanmau();
           unawaited(liveDanmaku.start(detail.value?.danmakuData));
@@ -2607,6 +2610,9 @@ class LiveRoomController extends PlayerController
   @override
   void onClose() async {
     _roomDisposed = true;
+    unawaited(NativePlayerVolume.dismiss(owner: this));
+    unawaited(IosPanel.dismiss('playerSide'));
+    unawaited(IosPanel.dismiss('playerSheet'));
     messages.cancelPending();
     await closeListeningSession();
     try {
@@ -2949,7 +2955,7 @@ class LiveRoomController extends PlayerController
       final kuaishouDanmakuReady = _kuaishouDanmakuCookieReady;
       final roomDanmakuReady =
           (site.id != Constant.kDouyin && site.id != Constant.kXiaohongshu) ||
-          shouldStartDouyinDanmaku(null, initialLiveState);
+              shouldStartDouyinDanmaku(null, initialLiveState);
       for (final message in liveRoomDanmakuConnectMessages(
         isKuaishou: site.id == Constant.kKuaishou,
         hasKuaishouCookie: kuaishouDanmakuReady,
@@ -4496,8 +4502,40 @@ class LiveRoomController extends PlayerController
     Rect? anchor,
     bool keepAlive = false,
   }) {
+    unawaited(
+        _showVolumeSlider(targetContext, anchor: anchor, keepAlive: keepAlive));
+  }
+
+  Future<void> _showVolumeSlider(
+    BuildContext? targetContext, {
+    Rect? anchor,
+    bool keepAlive = false,
+  }) async {
     if (targetContext == null && anchor == null) return;
     hidevolumeTimer?.cancel();
+    if (anchor != null && IosPanel.available) {
+      pauseControlsAutoHide();
+      final shown = await NativePlayerVolume.show(
+        owner: this,
+        anchor: anchor,
+        value: AppSettingsController.instance.playerVolume.value,
+        onChanged: (value) {
+          if (!_roomDisposed) {
+            unawaited(setSessionPlayerVolume(value, persist: true));
+          }
+        },
+        onDismissed: resumeControlsAutoHide,
+        onMute: () => unawaited(toggleMute()),
+        keepAlive: keepAlive,
+      );
+      if (shown) {
+        if (_roomDisposed) await NativePlayerVolume.dismiss(owner: this);
+        return;
+      }
+      resumeControlsAutoHide();
+      if (_roomDisposed) return;
+    }
+    if (targetContext != null && !targetContext.mounted) return;
     pauseControlsAutoHide();
     SmartDialog.showAttach(
       targetContext: targetContext,
@@ -4536,6 +4574,19 @@ class LiveRoomController extends PlayerController
     });
   }
 
+  void selectQuality(int index) {
+    if (index == -1) {
+      unawaited(useAutomaticQuality());
+    } else if (index >= 0 && index < qualites.length) {
+      markQualitySelectionAsManual();
+      qualityLocked.value = true;
+      currentQuality = index;
+      _showRequestedQualityUntilResolved();
+      saveQualityMemory();
+      getPlayUrl(userInitiatedQualityChange: true);
+    }
+  }
+
   void showQualitySheet() {
     Utils.showBottomSheet(
       title: "切换清晰度",
@@ -4543,16 +4594,7 @@ class LiveRoomController extends PlayerController
         groupValue: qualityLocked.value ? currentQuality : -1,
         onChanged: (v) {
           Get.back();
-          if (v == -1) {
-            unawaited(useAutomaticQuality());
-          } else {
-            markQualitySelectionAsManual();
-            qualityLocked.value = true;
-            currentQuality = v ?? 0;
-            _showRequestedQualityUntilResolved();
-            saveQualityMemory();
-            getPlayUrl(userInitiatedQualityChange: true);
-          }
+          selectQuality(v ?? 0);
         },
         child: ListView.builder(
           shrinkWrap: true,
@@ -5153,7 +5195,9 @@ class LiveRoomController extends PlayerController
                 child: IosGlassButton(
                   action: IosAction(
                     label,
-                    pager.lastError == null ? 'chevron.down' : 'arrow.clockwise',
+                    pager.lastError == null
+                        ? 'chevron.down'
+                        : 'arrow.clockwise',
                     () => loadRecommendations(),
                     showLabel: true,
                   ),
@@ -6420,7 +6464,50 @@ class LiveRoomController extends PlayerController
     );
   }
 
-  void showAutoExitSheet() {
+  void showAutoExitSheet() async {
+    if (IosPanel.available) {
+      final result = await IosPanel.show(
+        title: '定时关闭',
+        kind: 'form',
+        tag: 'playerSheet',
+        items: [
+          {
+            'id': 'enabled',
+            'kind': 'toggle',
+            'label': '启用定时关闭',
+            'value': autoExitEnable.value
+          },
+          {
+            'id': 'minutes',
+            'kind': 'duration',
+            'label': '自动关闭时间',
+            'value': autoExitMinutes.value
+          },
+        ],
+        actions: [
+          {'id': 'save', 'label': '确定'}
+        ],
+        validate: (values) =>
+            (values['minutes'] as int? ?? 0) < 1 ? '请至少设置 1 分钟' : null,
+      );
+      if (_roomDisposed) return;
+      if (result.handled) {
+        if (result.action != 'save') return;
+        final minutes = result.values['minutes'] as int;
+        final enabled = result.values['enabled'] as bool;
+        final settings = AppSettingsController.instance;
+        autoExitMinutes.value = minutes;
+        autoExitEnable.value = enabled;
+        settings.setRoomAutoExitDuration(minutes);
+        unawaited(settings.setAutoExitEnable(enabled));
+        if (enabled) {
+          setAutoExit();
+        } else {
+          stopAutoExit();
+        }
+        return;
+      }
+    }
     Utils.showBottomSheet(
       title: "定时关闭",
       child: ListView(

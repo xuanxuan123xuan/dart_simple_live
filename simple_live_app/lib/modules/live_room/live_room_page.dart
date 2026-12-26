@@ -26,6 +26,7 @@ import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/chat_message_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/keep_alive_wrapper.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
@@ -1710,7 +1711,70 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  void showMore() {
+  void showMore() async {
+    if (IosPanel.available) {
+      final room = controller;
+      final recording = room.recording;
+      final requested = recording.requested;
+      final listening = room.listeningMode.value;
+      final result = await IosPanel.show(
+        title: '更多',
+        tag: 'playerSheet',
+        items: [
+          {
+            'id': 'listen',
+            'label': listening ? '返回视频' : '听直播',
+            'enabled': room.canToggleListeningMode &&
+                (room.liveStatus.value ||
+                    room.player.state.playing ||
+                    room.player.state.buffering),
+          },
+          {
+            'id': 'play',
+            'label': '播放调整',
+            'subtitle':
+                '${room.currentQualityInfo.value} · ${room.currentLineInfo.value}'
+          },
+          {
+            'id': 'record',
+            'label': requested ? '停止录制' : '录制直播',
+            'enabled': !recording.busy || requested,
+            if (recording.waitingToResume) 'subtitle': '等待播放恢复，点击取消续录'
+          },
+          {'id': 'screenshot', 'label': '截图'},
+          {'id': 'pip', 'label': '小窗播放'},
+          {'id': 'timer', 'label': '定时关闭'},
+          {'id': 'share', 'label': '分享与链接'},
+          {'id': 'diagnostics', 'label': '网络诊断与播放信息'},
+        ],
+      );
+      final context = Get.context;
+      if (room.isClosed || context == null || !context.mounted) return;
+      if (result.handled) {
+        switch (result.action) {
+          case 'listen'
+              when room.listeningMode.value == listening &&
+                  room.canToggleListeningMode:
+            await room.toggleListeningMode();
+          case 'play':
+            _showPlaybackActions();
+          case 'record' when recording.requested == requested:
+            await recording.toggle(context);
+          case 'screenshot':
+            room.saveScreenshot();
+          case 'pip':
+            room.enablePIP();
+          case 'timer':
+            room.showAutoExitSheet();
+          case 'share':
+            _showShareActions(
+                sharePositionOrigin: _sharePositionOrigin(context));
+          case 'diagnostics':
+            showQuickAccess(room, openDiagnostics: true);
+        }
+        return;
+      }
+    }
     Utils.showModalBottomSheetSafe(
       context: Get.context!,
       constraints: const BoxConstraints(
@@ -1826,7 +1890,39 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  void _showPlaybackActions() {
+  void _showPlaybackActions() async {
+    if (IosPanel.available) {
+      final room = controller;
+      final result = await IosPanel.show(
+        title: '播放调整',
+        tag: 'playerSheet',
+        items: [
+          {
+            'id': 'quality',
+            'label': '切换清晰度',
+            'subtitle': room.currentQualityInfo.value
+          },
+          {
+            'id': 'line',
+            'label': '切换线路',
+            'subtitle': room.currentLineInfo.value
+          },
+          {'id': 'scale', 'label': '画面尺寸'},
+        ],
+      );
+      if (room.isClosed) return;
+      if (result.handled) {
+        switch (result.action) {
+          case 'quality':
+            showQualitesInfo(room);
+          case 'line':
+            showLinesInfo(room);
+          case 'scale':
+            showPlayerSettings(room);
+        }
+        return;
+      }
+    }
     Utils.showBottomSheet(
       title: "播放调整",
       child: ListView(
@@ -1863,7 +1959,35 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     );
   }
 
-  void _showShareActions({Rect? sharePositionOrigin}) {
+  void _showShareActions({Rect? sharePositionOrigin}) async {
+    if (IosPanel.available) {
+      final room = controller;
+      final result = await IosPanel.show(
+        title: '分享与链接',
+        tag: 'playerSheet',
+        items: [
+          {'id': 'share', 'label': '分享直播间'},
+          {'id': 'copy', 'label': '复制直播链接'},
+          if (AppSettingsController.instance.playerShowPlayUrl.value)
+            {'id': 'url', 'label': '复制播放直链', 'subtitle': '复制当前清晰度和播放线路'},
+          {'id': 'app', 'label': '在官方 APP 中打开'},
+        ],
+      );
+      if (room.isClosed) return;
+      if (result.handled) {
+        switch (result.action) {
+          case 'share':
+            room.share(sharePositionOrigin: sharePositionOrigin);
+          case 'copy':
+            room.copyUrl();
+          case 'url':
+            room.copyPlayUrl();
+          case 'app':
+            room.openNaviteAPP();
+        }
+        return;
+      }
+    }
     Utils.showBottomSheet(
       title: "分享与链接",
       child: ListView(
