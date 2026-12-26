@@ -1423,6 +1423,17 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 ),
               ),
             ),
+            if (controller.canReconnectComments.value)
+              Positioned(
+                left: 12,
+                bottom: 12,
+                child: _buildGlassActionButton(
+                  context,
+                  label: "重连弹幕",
+                  icon: Icons.refresh,
+                  onPressed: controller.reconnectComments,
+                ),
+              ),
             Visibility(
               visible: controller.disableAutoScroll.value,
               child: Positioned(
@@ -1495,9 +1506,11 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       child: Obx(
         () => controller.superChats.isEmpty
             ? AppEmptyWidget(
-                message: controller.site.id == Constant.kHuya
-                    ? "当前直播间无头条内容"
-                    : "当前直播间无 SC 内容",
+                message: switch (controller.site.id) {
+                  Constant.kXiaohongshu => "小红书醒目留言暂不可用",
+                  Constant.kHuya => "当前直播间无头条内容",
+                  _ => "当前直播间无 SC 内容",
+                },
               )
             : ListView.separated(
                 padding: AppStyle.edgeInsetsA12,

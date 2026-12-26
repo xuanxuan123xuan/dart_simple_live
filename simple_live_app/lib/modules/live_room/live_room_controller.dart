@@ -1255,7 +1255,7 @@ class LiveRoomController extends PlayerController
         pattern = keyword;
       }
       if (pattern != null && msg.message.contains(pattern)) {
-        Log.d("命中屏蔽词 $keyword\n已过滤消息: ${msg.message}");
+        Log.d("弹幕已按关键词过滤");
         return true;
       }
     }
@@ -2048,8 +2048,20 @@ class LiveRoomController extends PlayerController
         applyXiaohongshuRoomIdentity(roomDetail, persistHistory: true);
       }
       if (incomingState == LiveStatusState.live) {
-        if ((site.id == Constant.kDouyin || site.id == Constant.kXiaohongshu) &&
-            shouldStartDouyinDanmaku(previousState, incomingState)) {
+        final changedRoom = site.id == Constant.kXiaohongshu &&
+            requestedRoomId != roomId;
+        if (changedRoom) {
+          _cancelPendingDanmakuTimers();
+          clearDanmakuReplayHistory();
+          danmakuController?.clear();
+          _hasActivePlaybackSession = false;
+          _playbackRequestRevision++;
+          playUrls.clear();
+          currentLineIndex = -1;
+        }
+        if (changedRoom ||
+            ((site.id == Constant.kDouyin || site.id == Constant.kXiaohongshu) &&
+                shouldStartDouyinDanmaku(previousState, incomingState))) {
           initDanmau();
           unawaited(liveDanmaku.start(detail.value?.danmakuData));
         }
@@ -2095,6 +2107,7 @@ class LiveRoomController extends PlayerController
     } else if (decision.state == LiveStatusState.offline) {
       waitingForPlaybackUrl.value = false;
       if (site.id == Constant.kXiaohongshu) {
+        canReconnectComments.value = false;
         unawaited(liveDanmaku.stop());
       }
     }
@@ -2683,6 +2696,7 @@ class LiveRoomController extends PlayerController
 
   /// 初始化弹幕连接回调
   void initDanmau() {
+    canReconnectComments.value = false;
     liveDanmaku.onMessage = onWSMessage;
     liveDanmaku.onClose = onWSClose;
     liveDanmaku.onReady = onWSReady;
@@ -2694,7 +2708,7 @@ class LiveRoomController extends PlayerController
     msg = _sanitizeLiveMessage(msg);
     if (msg.type == LiveMessageType.chat) {
       if (_isUserShielded(msg.userName) || isTempMutedUser(msg.userName)) {
-        Log.d("已过滤被屏蔽用户: ${msg.userName}");
+        Log.d("弹幕已按用户过滤");
         return;
       }
 
@@ -2752,13 +2766,36 @@ class LiveRoomController extends PlayerController
     );
   }
 
+  final canReconnectComments = false.obs;
+
+  Future<void> reconnectComments() async {
+    if (_roomDisposed ||
+        site.id != Constant.kXiaohongshu ||
+        !canReconnectComments.value ||
+        !liveStatus.value) {
+      return;
+    }
+    final args = detail.value?.danmakuData;
+    if (args is! XiaohongshuDanmakuArgs || args.roomId != roomId) return;
+    initDanmau();
+    addSysMsg('正在重连弹幕');
+    await liveDanmaku.start(args);
+  }
+
   /// 接收 WebSocket 关闭消息
   void onWSClose(String msg) {
+    if (!_roomDisposed &&
+        site.id == Constant.kXiaohongshu &&
+        liveStatus.value) {
+      canReconnectComments.value = true;
+      _cancelPendingDanmakuTimers();
+    }
     addSysMsg(msg);
   }
 
   /// WebSocket 已连接完成
   void onWSReady() {
+    canReconnectComments.value = false;
     addSysMsg("弹幕服务器连接成功");
   }
 
@@ -2789,6 +2826,7 @@ class LiveRoomController extends PlayerController
       _hasActivePlaybackSession = false;
       _playbackBootstrapInFlight = false;
       liveStatus.value = false;
+      canReconnectComments.value = false;
       update();
       await liveDanmaku.stop();
       liveDanmaku = site.liveSite.getDanmaku();
@@ -2912,12 +2950,13 @@ class LiveRoomController extends PlayerController
         addSysMsg("当前主播未开播，正在转播录像");
       }
       final kuaishouDanmakuReady = _kuaishouDanmakuCookieReady;
-      final douyinDanmakuReady = site.id != Constant.kDouyin ||
+      final roomDanmakuReady =
+          (site.id != Constant.kDouyin && site.id != Constant.kXiaohongshu) ||
           shouldStartDouyinDanmaku(null, initialLiveState);
       for (final message in liveRoomDanmakuConnectMessages(
         isKuaishou: site.id == Constant.kKuaishou,
         hasKuaishouCookie: kuaishouDanmakuReady,
-        canConnect: douyinDanmakuReady,
+        canConnect: roomDanmakuReady,
       )) {
         addSysMsg(message);
       }
@@ -2925,7 +2964,7 @@ class LiveRoomController extends PlayerController
         return;
       }
       initDanmau();
-      if (kuaishouDanmakuReady && douyinDanmakuReady) {
+      if (kuaishouDanmakuReady && roomDanmakuReady) {
         unawaited(liveDanmaku.start(detail.value?.danmakuData));
       }
       startLiveDurationTimer();
@@ -2997,7 +3036,9 @@ class LiveRoomController extends PlayerController
     if (resolvedHostId != null) _xiaohongshuHostId = resolvedHostId;
     final resolvedRoomId = roomDetail.roomId.trim();
     if (resolvedHostId != null &&
-        roomDetail.resolvedLiveStatus != LiveStatusState.unknown &&
+        roomDetail.resolvedLiveStatus == LiveStatusState.live &&
+        snapshot.live &&
+        snapshot.roomId == resolvedRoomId &&
         resolvedRoomId.isNotEmpty &&
         resolvedRoomId != roomId) {
       rxRoomId.value = resolvedRoomId;
@@ -3317,13 +3358,57 @@ class LiveRoomController extends PlayerController
         automaticReconnectReason == null ? null : DateTime.now();
     final requestRevision = ++_playbackRequestRevision;
     final loadGeneration = _loadGeneration;
-    playUrls.clear();
-    currentLineInfo.value = "";
-    currentLineIndex = -1;
-    if (!await _reloadPlayUrls(
-      requestRevision: requestRevision,
-      resetLine: true,
-    )) {
+    final previousRoomId = roomId;
+    final previousQuality = qualityPresentation.value;
+    final preserveSource = site.id == Constant.kXiaohongshu &&
+        previousSource != null &&
+        previousQuality != null &&
+        (userInitiatedQualityChange ||
+            automaticReconnectReason != null ||
+            _hasActivePlaybackSession);
+    final previousUrls = preserveSource ? List<String>.of(playUrls) : null;
+    final previousHeaders = playHeaders;
+    final previousIndex = currentLineIndex;
+    bool canRestore() =>
+        preserveSource &&
+        roomId == previousRoomId &&
+        _isCurrentPlaybackRequest(requestRevision, loadGeneration);
+    void restoreSource() {
+      playUrls.value = previousUrls!;
+      playHeaders = previousHeaders;
+      currentLineIndex = previousIndex;
+      currentLineInfo.value = lineDisplayName(previousIndex);
+      currentQuality = qualites.indexWhere(
+        (quality) => quality.quality == previousQuality!.requestedQuality,
+      );
+      qualityPresentation.value = previousQuality;
+      currentQualityInfo.value = previousQuality!.displayQuality;
+      saveQualityMemory();
+    }
+
+    if (!preserveSource) {
+      playUrls.clear();
+      currentLineInfo.value = "";
+      currentLineIndex = -1;
+    }
+    try {
+      if (!await _reloadPlayUrls(
+        requestRevision: requestRevision,
+        resetLine: true,
+        silent: preserveSource,
+      )) {
+        if (canRestore()) {
+          restoreSource();
+          addSysMsg('小红书所选画质暂不可用，已保留原线路');
+        }
+        return;
+      }
+    } catch (_) {
+      if (!preserveSource) rethrow;
+      if (canRestore()) {
+        restoreSource();
+        addSysMsg('小红书画质获取失败，已保留原线路');
+      }
       return;
     }
     if (!_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
@@ -3337,9 +3422,17 @@ class LiveRoomController extends PlayerController
     }
     // 重置播放器错误重试次数
     mediaErrorRetryCount = 0;
-    await initPlaylist(
-      requestRevision: requestRevision,
-    );
+    try {
+      await initPlaylist(requestRevision: requestRevision);
+    } catch (_) {
+      if (!preserveSource) rethrow;
+      if (canRestore()) {
+        restoreSource();
+        addSysMsg('小红书画质切换失败，正在恢复原线路');
+        await setPlayer();
+      }
+      return;
+    }
     if (_isCurrentPlaybackRequest(requestRevision, loadGeneration)) {
       if (userInitiatedQualityChange && _hasActivePlaybackSession) {
         recordLiveLinkHealthEvent(LiveLinkEventType.qualityChangedByUser);
@@ -3373,6 +3466,13 @@ class LiveRoomController extends PlayerController
     LiveReconnectReason? reconnectReason,
   }) async {
     final loadGeneration = _loadGeneration;
+    final previousRoomId = roomId;
+    final previousIndex = currentLineIndex;
+    final preserveSource = site.id == Constant.kXiaohongshu &&
+        reconnectReason == null &&
+        previousIndex != index &&
+        _selectedPlaybackSource != null;
+    if (preserveSource && (index < 0 || index >= playUrls.length)) return;
     final reconnectHostChanged = reconnectReason == null
         ? null
         : didLivePlaybackHostChange(
@@ -3383,9 +3483,11 @@ class LiveRoomController extends PlayerController
       _manualLineSelectionRevision += 1;
     }
     currentLineIndex = index;
-    if (persist) {
+    if (persist && !preserveSource) {
       saveQualityMemory(saveLine: true);
     }
+    final selectionRevision = _manualLineSelectionRevision;
+    final selectedSource = _selectedPlaybackSource;
     // 切线时同样重置重试次数
     mediaErrorRetryCount = 0;
     final reopened = await setPlayer(
@@ -3393,9 +3495,21 @@ class LiveRoomController extends PlayerController
       reconnectHostChanged: reconnectHostChanged,
     );
     if (!reopened || !_isCurrentLoad(loadGeneration)) {
+      if (preserveSource &&
+          _isCurrentLoad(loadGeneration) &&
+          previousRoomId == roomId &&
+          selectionRevision == _manualLineSelectionRevision &&
+          selectedSource == _selectedPlaybackSource &&
+          currentLineIndex == index) {
+        currentLineIndex = previousIndex;
+        currentLineInfo.value = lineDisplayName(previousIndex);
+        addSysMsg('小红书线路切换失败，正在恢复原线路');
+        await setPlayer();
+      }
       return;
     }
     if (persist) {
+      if (preserveSource) saveQualityMemory(saveLine: true);
       recordLiveLinkHealthEvent(LiveLinkEventType.lineChangedByUser);
     }
   }
@@ -6415,6 +6529,7 @@ class LiveRoomController extends PlayerController
             ? DBService.instance.getXiaohongshuHostIdForRoom(currentRoomId)
             : null;
         _xiaohongshuDetailRequestToken = null;
+        canReconnectComments.value = false;
         CurrentRoomService.instance.setRoom(currentSite, currentRoomId);
         _roomDisposed = false;
         _loadGeneration += 1;

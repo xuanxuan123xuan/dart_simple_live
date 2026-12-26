@@ -1661,7 +1661,7 @@ class MultiRoomPlayerController extends GetxController {
   bool _shouldFilterDanmu(LiveMessage msg) {
     final settings = AppSettingsController.instance;
     if (settings.shouldShieldUser(msg.userName, siteId: item.site.id)) {
-      Log.d("多开过滤被屏蔽用户: ${msg.userName}");
+      Log.d("多开弹幕已按用户过滤");
       return true;
     }
     if (settings.danmuShieldEnable.value &&
@@ -1679,7 +1679,7 @@ class MultiRoomPlayerController extends GetxController {
           pattern = keyword;
         }
         if (pattern != null && msg.message.contains(pattern)) {
-          Log.d("多开命中屏蔽词 $keyword");
+          Log.d("多开弹幕已按关键词过滤");
           return true;
         }
       }

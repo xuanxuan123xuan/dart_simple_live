@@ -89,7 +89,12 @@ class _RankPanelState extends State<_RankPanel> {
             if (!loading && error != null && items.isEmpty)
               _buildError(context, error),
             if (!loading && error == null && items.isEmpty)
-              _buildEmpty(context, "当前没有可显示的$_panelTitle"),
+              _buildEmpty(
+                context,
+                controller.site.id == Constant.kXiaohongshu
+                    ? "小红书贡献榜暂不可用"
+                    : "当前没有可显示的$_panelTitle",
+              ),
             if (podium.isNotEmpty) ...[
               _buildTopThree(context, podium),
               if (filteredItems.length > podium.length) AppStyle.vGap12,
