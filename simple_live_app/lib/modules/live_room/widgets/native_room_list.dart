@@ -52,7 +52,6 @@ class NativeRoomList extends StatelessWidget {
     this.searchText,
     this.refreshable = false,
     this.refreshing = false,
-    this.loadMore = false,
   });
 
   final String title;
@@ -69,7 +68,6 @@ class NativeRoomList extends StatelessWidget {
   final String? searchText;
   final bool refreshable;
   final bool refreshing;
-  final bool loadMore;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +80,6 @@ class NativeRoomList extends StatelessWidget {
       searchText: searchText,
       refreshable: refreshable,
       refreshing: refreshing,
-      loadMore: loadMore,
       actions: [
         if (onBack != null)
           roomListRow('panel-back', backLabel, symbol: 'chevron.backward'),

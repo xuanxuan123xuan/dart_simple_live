@@ -12,6 +12,7 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
+import 'package:simple_live_app/modules/live_room/widgets/native_live_room_recommendations.dart';
 import 'package:simple_live_app/services/live_link_health_models.dart';
 import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -225,6 +226,50 @@ void main() {
     expect(row()['subtitle'], isNull);
   });
 
+  testWidgets('native recommendations retry same-room detail and page on tap',
+      (tester) async {
+    final site = _CategorySite();
+    final controller = _PanelController()
+      ..rxSite.value =
+          Site(id: 'douyin', name: '抖音直播', logo: '', liveSite: site)
+      ..waitForRecommendationDetail = true;
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: NativeLiveRoomRecommendations(
+          controller: controller,
+          onClose: () {},
+          onSelected: (_, __) {},
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(controller.prepareCalls, 1);
+    expect(site.pages, isEmpty);
+    final waitingKey = controller.currentRecommendationKey;
+
+    controller.detail.value = LiveRoomDetail(
+      roomId: controller.roomId,
+      title: '测试直播间',
+      cover: '',
+      userName: '主播',
+      userAvatar: '',
+      online: 0,
+      status: true,
+      url: '',
+    );
+    expect(controller.currentRecommendationKey, waitingKey);
+    await tester.pumpAndSettle();
+    expect(controller.prepareCalls, 2);
+    expect(site.pages, [1]);
+    IosNativeList list() => tester.widget(find.byType(IosNativeList));
+    expect(list().items.map((row) => row['id']), ['category', 'more']);
+    list().onEvent('more', 'tap', null);
+    await tester.pumpAndSettle();
+    expect(site.pages, [1, 2]);
+    expect(list().items.map((row) => row['id']),
+        ['category', 'recommendation:other-room', 'end']);
+  });
+
   for (final size in [const Size(390, 700), const Size(1280, 720)]) {
     testWidgets('recommendation reacts to resolution at $size', (tester) async {
       tester.view.physicalSize = size;
@@ -299,6 +344,7 @@ class _PanelController extends Fake implements LiveRoomController {
   final ready = false.obs;
   final subtitle = '正在识别直播间分区'.obs;
   int prepareCalls = 0;
+  bool waitForRecommendationDetail = false;
   List<String> keys = ['recommendation'];
   @override
   final Rx<LiveRoomDetail?> detail = Rx<LiveRoomDetail?>(null);
@@ -311,6 +357,8 @@ class _PanelController extends Fake implements LiveRoomController {
   List<String> get enabledQuickAccessKeys => keys;
   @override
   bool get hasCategoryRecommendation => ready.value;
+  @override
+  String get currentRecommendationSubtitle => subtitle.value;
   @override
   LiveRoomCategoryRequestKey get currentRecommendationKey =>
       LiveRoomCategoryRequestKey.forRoom(
@@ -326,12 +374,20 @@ class _PanelController extends Fake implements LiveRoomController {
   String quickAccessSubtitle(String key) =>
       key == 'recommendation' ? subtitle.value : '';
   @override
-  bool shouldPrepareCategoryRecommendation() => false;
+  bool shouldPrepareCategoryRecommendation() => waitForRecommendationDetail;
   @override
   Future<LiveSubCategory?> prepareCategoryRecommendation() async {
     prepareCalls++;
+    if (waitForRecommendationDetail && detail.value != null) {
+      return LiveSubCategory(id: 'game', name: '游戏', parentId: 'games');
+    }
     return null;
   }
+
+  @override
+  bool get isClosed => false;
+  @override
+  bool get isPlayerClosing => false;
 
   @override
   final fullScreenState = true.obs;
@@ -416,4 +472,27 @@ class _PanelController extends Fake implements LiveRoomController {
 
   @override
   LiveLinkHealthSnapshot? get currentLiveLinkHealthSnapshot => null;
+}
+
+class _CategorySite extends LiveSite {
+  final pages = <int>[];
+
+  @override
+  Future<LiveCategoryResult> getCategoryRooms(
+    LiveSubCategory category, {
+    int page = 1,
+  }) async {
+    pages.add(page);
+    return LiveCategoryResult(
+      hasMore: page == 1,
+      items: [
+        LiveRoomItem(
+          roomId: page == 1 ? 'room' : 'other-room',
+          title: '测试直播间',
+          cover: '',
+          userName: '主播',
+        ),
+      ],
+    );
+  }
 }

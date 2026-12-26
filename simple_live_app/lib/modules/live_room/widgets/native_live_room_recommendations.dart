@@ -63,7 +63,14 @@ class _NativeLiveRoomRecommendationsState
   Future<void> _prepareCategory({bool retry = false}) async {
     if (!mounted || _controller.isClosed || _controller.isPlayerClosing) return;
     final key = _controller.currentRecommendationKey;
-    if (_requestKey == key && (!retry || _resolving)) return;
+    if (_requestKey == key &&
+        (_resolving ||
+            (!retry &&
+                (_category != null ||
+                    !_controller.shouldPrepareCategoryRecommendation())))) {
+      return;
+    }
+    final detail = _controller.detail.value;
     setState(() {
       _requestKey = key;
       _category = null;
@@ -94,7 +101,12 @@ class _NativeLiveRoomRecommendationsState
         );
       }
     });
-    if (category != null) await _load(refresh: true);
+    if (category != null) {
+      await _load(refresh: true);
+    } else if (_controller.detail.value != detail &&
+        _controller.shouldPrepareCategoryRecommendation()) {
+      await _prepareCategory();
+    }
   }
 
   Future<void> _load({bool refresh = false}) async {
@@ -155,7 +167,6 @@ class _NativeLiveRoomRecommendationsState
         onBack: widget.onBack,
         refreshable: true,
         refreshing: _resolving || pager?.isRefreshing == true,
-        loadMore: rooms.isNotEmpty && hasMore && !loading && error == null,
         fallback: _fallbackList ??
             Center(
               child: TextButton(onPressed: _refresh, child: Text(subtitle)),
@@ -199,7 +210,7 @@ class _NativeLiveRoomRecommendationsState
         onEvent: (id, event, _) {
           if (event == 'refresh' || (event == 'tap' && id == 'refresh')) {
             _refresh();
-          } else if (event == 'loadMore' || (event == 'tap' && id == 'more')) {
+          } else if (event == 'tap' && id == 'more') {
             unawaited(_load());
           } else if (event == 'tap' && id == 'retry') {
             unawaited(_load(refresh: _lastLoadWasRefresh));
