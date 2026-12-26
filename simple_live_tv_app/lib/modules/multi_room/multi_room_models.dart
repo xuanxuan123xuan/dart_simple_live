@@ -25,6 +25,7 @@ class MultiRoomItem {
     return MultiRoomItem(
       site: Sites.allSites[item.siteId]!,
       roomId: item.roomId,
+      xiaohongshuHostId: item.xiaohongshuHostId,
       userName: item.userName,
       face: item.face,
     );

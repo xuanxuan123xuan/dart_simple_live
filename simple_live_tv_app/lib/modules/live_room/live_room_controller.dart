@@ -893,6 +893,14 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   }) {
     final provider = requestSite.liveSite;
     if (provider is XiaohongshuSite) {
+      _xiaohongshuHostId ??= _channelContext
+          .where((entry) =>
+              entry.siteId == requestSite.id && entry.roomId == requestRoomId)
+          .firstOrNull
+          ?.xiaohongshuHostId;
+      _xiaohongshuHostId ??= DBService.instance.followBox
+          .get('${requestSite.id}_$requestRoomId')
+          ?.xiaohongshuHostId;
       return provider.getRoomDetail(
           roomId: requestRoomId, hostId: _xiaohongshuHostId);
     }
@@ -952,6 +960,37 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       if (!_isCurrentLoad(roomGeneration, loadGeneration)) return;
 
       detail.value = loadedDetail;
+      final provider = requestSite.liveSite;
+      final snapshot = loadedDetail.data;
+      if (provider is XiaohongshuSite && snapshot is XiaohongshuRoomSnapshot) {
+        final host = FollowUser.normalizedHostId(snapshot.hostId);
+        final box = DBService.instance.followBox;
+        final existing = box.get('${requestSite.id}_$requestRoomId') ??
+            (host == null
+                ? null
+                : box.values
+                    .where((item) =>
+                        item.siteId == requestSite.id &&
+                        item.xiaohongshuHostId == host)
+                    .firstOrNull);
+        if (existing != null && Get.isRegistered<FollowUserService>()) {
+          final status = await FollowUserService.instance
+              .refreshXiaohongshuFollow(existing, provider,
+                  verifiedDetail: loadedDetail);
+          if (!_isCurrentLoad(roomGeneration, loadGeneration)) return;
+          if (status == LiveStatusState.unknown) {
+            detail.value = null;
+            playbackLoadError.value = '暂无法确认主播身份或直播状态，请重试';
+            return;
+          }
+          followed.value = true;
+          specialFollowed.value = existing.isSpecialFollow;
+        }
+        if (snapshot.liveStatusState != LiveStatusState.unknown &&
+            host != null) {
+          _xiaohongshuHostId = host;
+        }
+      }
       if (requestSite.id == Constant.kKuaishou &&
           requestRoomId == loadedDetail.roomId &&
           Get.isRegistered<FollowUserService>()) {
@@ -1027,7 +1066,12 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     required String requestedRoomId,
     required LiveRoomDetail loadedDetail,
   }) {
-    if (requestSite.id != Constant.kDouyu) return;
+    if (requestSite.id != Constant.kDouyu &&
+        !(requestSite.id == Constant.kXiaohongshu &&
+            loadedDetail.resolvedLiveStatus == LiveStatusState.live &&
+            _xiaohongshuHostId != null)) {
+      return;
+    }
     final canonicalRoomId = loadedDetail.roomId.trim();
     if (canonicalRoomId.isEmpty || canonicalRoomId == requestedRoomId) {
       return;
@@ -1793,11 +1837,17 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       return;
     }
     var id = "${site.id}_$roomId";
+    if (site.id == Constant.kXiaohongshu &&
+        (followed.value ||
+            detail.value!.resolvedLiveStatus == LiveStatusState.unknown)) {
+      return;
+    }
     DBService.instance.addFollow(
       FollowUser(
         id: id,
         roomId: roomId,
         siteId: site.id,
+        xiaohongshuHostId: _xiaohongshuHostId,
         userName: detail.value?.userName ?? "",
         roomTitle: site.id == Constant.kKuaishou
             ? KuaishouSite.followTitle(detail.value!)
@@ -1835,11 +1885,16 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       return;
     }
     final id = "${site.id}_$roomId";
+    if (site.id == Constant.kXiaohongshu &&
+        detail.value!.resolvedLiveStatus == LiveStatusState.unknown) {
+      return;
+    }
     var follow = DBService.instance.followBox.get(id);
     follow ??= FollowUser(
       id: id,
       roomId: roomId,
       siteId: site.id,
+      xiaohongshuHostId: _xiaohongshuHostId,
       userName: detail.value?.userName ?? "",
       face: detail.value?.userAvatar ?? "",
       addTime: DateTime.now(),

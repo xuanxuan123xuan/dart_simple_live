@@ -153,6 +153,88 @@ class FollowUserService extends BasePageController<FollowUser> {
 
   static FollowUserService get instance => Get.find<FollowUserService>();
 
+  // A newer preview, status check or room entry owns the identity update.
+  final _hostRequests = Expando<Object>();
+
+  Future<LiveStatusState> refreshXiaohongshuFollow(
+    FollowUser item,
+    XiaohongshuSite provider, {
+    LiveRoomDetail? verifiedDetail,
+  }) async {
+    final request = Object();
+    _hostRequests[item] = request;
+    final generation = _updateGeneration;
+    final oldId = item.id;
+    final oldRoom = item.roomId;
+    final host = item.xiaohongshuHostId;
+    final session = provider.cookie;
+    final box = DBService.instance.followBox;
+    bool current() =>
+        !isClosed &&
+        provider.cookie == session &&
+        generation == _updateGeneration &&
+        identical(_hostRequests[item], request) &&
+        identical(box.get(oldId), item) &&
+        item.roomId == oldRoom;
+    LiveStatusState unknown() {
+      if (current()) {
+        item.liveStatus.value = 0;
+        item.liveCheckState.value = FollowLiveCheckState.unknown;
+      }
+      return LiveStatusState.unknown;
+    }
+
+    final LiveRoomDetail detail;
+    try {
+      detail = verifiedDetail ??
+          await provider.getRoomDetail(roomId: oldRoom, hostId: host);
+    } catch (_) {
+      return unknown();
+    }
+    if (!current()) return LiveStatusState.unknown;
+    final snapshot = detail.data;
+    final state = detail.resolvedLiveStatus;
+    if (snapshot is! XiaohongshuRoomSnapshot ||
+        snapshot.roomId != detail.roomId ||
+        snapshot.liveStatusState != state ||
+        state == LiveStatusState.unknown) {
+      return unknown();
+    }
+    final resolved = FollowUser.normalizedHostId(snapshot.hostId);
+    if (host != null && host != resolved) return unknown();
+    if (oldRoom != detail.roomId) {
+      final nextId = '${Constant.kXiaohongshu}_${detail.roomId}';
+      if (state != LiveStatusState.live ||
+          host == null ||
+          XiaohongshuSite.normalizeRoomId(detail.roomId) == null ||
+          box.containsKey(nextId)) {
+        return unknown();
+      }
+      // Write the new key before deleting the original. Retain the Hive
+      // object used by the visible cards, including its tags and pin order.
+      item.id = nextId;
+      item.roomId = detail.roomId;
+      try {
+        await box.put(nextId, item);
+      } catch (_) {
+        item.id = oldId;
+        item.roomId = oldRoom;
+        return unknown();
+      }
+      if (identical(box.get(oldId), item)) await box.delete(oldId);
+      if (!identical(box.get(nextId), item) ||
+          !identical(_hostRequests[item], request)) {
+        return LiveStatusState.unknown;
+      }
+    }
+    item.xiaohongshuHostId = resolved;
+    if (state == LiveStatusState.live) applyFollowPreviewDetail(item, detail);
+    item.liveStatus.value = followStatusForLiveState(state)!;
+    item.liveCheckState.value = FollowLiveCheckState.fresh;
+    await box.put(item.id, item);
+    return state;
+  }
+
   StreamSubscription<dynamic>? subscription;
   RxList<FollowUser> allList = RxList<FollowUser>();
   RxList<FollowUser> livingList = RxList<FollowUser>();
@@ -1353,6 +1435,12 @@ class FollowUserService extends BasePageController<FollowUser> {
       final provider = site.liveSite;
       LiveRoomDetail? preview;
       final LiveStatusState liveState;
+      if (provider is XiaohongshuSite) {
+        final state = await refreshXiaohongshuFollow(item, provider);
+        return _FollowRefreshItemResult(state == LiveStatusState.unknown
+            ? _FollowRefreshItemOutcome.deferred
+            : _FollowRefreshItemOutcome.success);
+      }
       if (provider is KuaishouSite) {
         preview = await KuaishouRequestTrace.run(
           KuaishouRequestSource.followStatus,
@@ -1594,6 +1682,18 @@ class FollowUserService extends BasePageController<FollowUser> {
           final site = Sites.allSites[item.siteId]!;
           // 快手详情补齐与状态刷新共用同一 scope，便于页面退出时统一取消。
           final provider = site.liveSite;
+          if (provider is XiaohongshuSite) {
+            final state = await refreshXiaohongshuFollow(item, provider);
+            if (state == LiveStatusState.unknown) {
+              failedCount++;
+            } else {
+              successCount++;
+            }
+            changed = true;
+            completed++;
+            updateMetadataProgress(done: false);
+            continue;
+          }
           final detail = item.siteId == Constant.kKuaishou
               ? await KuaishouRequestTrace.run(
                   KuaishouRequestSource.followStatus,

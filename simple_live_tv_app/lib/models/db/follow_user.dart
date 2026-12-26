@@ -23,6 +23,7 @@ class FollowUser with FollowPin {
     this.roomTitle = "",
     this.roomCover = "",
     this.previewUpdatedAt,
+    this.xiaohongshuHostId,
   });
 
   ///id=siteId_roomId
@@ -74,6 +75,14 @@ class FollowUser with FollowPin {
   @HiveField(12)
   Map? tagState;
 
+  @HiveField(13)
+  String? xiaohongshuHostId;
+
+  static String? normalizedHostId(Object? value) {
+    final id = value?.toString().trim().toLowerCase() ?? '';
+    return RegExp(r'^[0-9a-f]{24}$').hasMatch(id) ? id : null;
+  }
+
   FollowTagState get tags => FollowTagState.fromRow({
         'tagState': tagState,
       });
@@ -110,6 +119,9 @@ class FollowUser with FollowPin {
       id: id,
       roomId: roomId,
       siteId: siteId,
+      xiaohongshuHostId: siteId == 'xiaohongshu'
+          ? normalizedHostId(json['xiaohongshuHostId'])
+          : null,
       userName: json['userName']?.toString() ?? "",
       face: json['face']?.toString() ?? "",
       addTime: DateTime.tryParse(json['addTime']?.toString() ?? "") ??
@@ -130,6 +142,8 @@ class FollowUser with FollowPin {
         'id': id,
         'roomId': roomId,
         'siteId': siteId,
+        if (siteId == 'xiaohongshu' && xiaohongshuHostId != null)
+          'xiaohongshuHostId': xiaohongshuHostId,
         'userName': userName,
         'face': face,
         'addTime': addTime.toString(),

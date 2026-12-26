@@ -556,11 +556,13 @@ class _FollowUserPageState extends State<FollowUserPage> {
                 .map((entry) => LiveRoomChannel(
                       siteId: entry.siteId,
                       roomId: entry.roomId,
+                      xiaohongshuHostId: entry.xiaohongshuHostId,
                     ))
                 .toList(growable: false);
             await AppNavigator.toLiveRoomDetail(
               site: site,
               roomId: resolved.roomId,
+              xiaohongshuHostId: resolved.xiaohongshuHostId,
               channels: channels,
             );
           },
