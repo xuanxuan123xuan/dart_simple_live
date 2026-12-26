@@ -324,8 +324,12 @@ private struct MultiRoomPaneControls: View {
                 .buttonStyle(.bordered)
                 Toggle("本路弹幕", isOn: Binding(get: { session.danmakuOverride == true },
                                                set: { session.danmakuOverride = $0 }))
+                if let audience = session.audience { Text("在线 \(audience)").monospacedDigit() }
                 if let message = session.danmakuError {
                     Text(message).font(.caption).foregroundStyle(.secondary)
+                    if session.room.provider == "xiaohongshu" {
+                        Button("重连本路弹幕") { session.reconnectDanmaku() }
+                    }
                 }
             }
             Section("房间") {

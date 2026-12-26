@@ -173,7 +173,7 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
     }
 
     func response(_ endpoint: String, query: [String: String] = [:], headers: [String: String] = [:],
-                  form: [String: String]? = nil) async throws -> (Data, HTTPURLResponse) {
+                  form: [String: String]? = nil, returnRateLimit: Bool = false) async throws -> (Data, HTTPURLResponse) {
         guard var parts = URLComponents(string: endpoint), parts.scheme == "https", parts.host != nil,
               parts.user == nil, parts.password == nil else {
             throw LiveProviderError.invalidResponse
@@ -209,7 +209,9 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
         case 200..<300: return (result.0, response)
         case 300..<400 where !followsRedirects: return (result.0, response)
         case 401, 403, 406: throw LiveProviderError.authenticationRequired
-        case 412, 429: throw LiveProviderError.rateLimited
+        case 412, 429:
+            if returnRateLimit { return (result.0, response) }
+            throw LiveProviderError.rateLimited
         default: throw LiveProviderError.serviceUnavailable
         }
     }

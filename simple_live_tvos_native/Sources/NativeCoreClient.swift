@@ -39,6 +39,7 @@ final class NativeCoreClient: ObservableObject {
     private var edits: [AccountSlot: UUID] = [:]
     private var restorations: [AccountSlot: UUID] = [:]
     private var accountRevisions: [AccountSlot: UUID] = [:]
+    @Published private(set) var xiaohongshuSession = UUID()
 
     let accountSlots: [AccountSlot] = AccountSlot.allCases
 
@@ -164,7 +165,11 @@ final class NativeCoreClient: ObservableObject {
         return try await service(target.provider).resolveRoom(target.roomID)
     }
 
-    func danmaku(for room: RoomDescriptor) throws -> AsyncThrowingStream<DanmakuEvent, Error> {
+    func danmaku(for room: RoomDescriptor, report: @escaping @MainActor @Sendable (XiaohongshuInteraction.Stats) -> Void = { _ in })
+        throws -> AsyncThrowingStream<DanmakuEvent, Error> {
+        if room.provider == "xiaohongshu" {
+            return xiaohongshu.danmaku(roomId: room.roomId, report: report)
+        }
         guard let source = try service(room.provider) as? any DanmakuService else {
             throw LiveProviderError.unsupported
         }
@@ -260,6 +265,7 @@ final class NativeCoreClient: ObservableObject {
             accountRevisions[slot] = UUID()
         }
         requestCredentials.set(credentials)
+        if credentials[.xiaohongshu] != nil { xiaohongshuSession = UUID() }
         accountStatuses.merge(accounts.mapValues(\.status)) { _, new in new }
     }
 
@@ -294,6 +300,7 @@ final class NativeCoreClient: ObservableObject {
 
     private func publish(_ credential: AccountCredential?, for slot: AccountSlot, status: AccountStatus) {
         requestCredentials.set(credential, for: slot)
+        if slot == .xiaohongshu { xiaohongshuSession = UUID() }
         accountStatuses[slot] = status
     }
 

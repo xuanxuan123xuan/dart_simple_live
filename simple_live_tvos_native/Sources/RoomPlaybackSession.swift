@@ -24,6 +24,8 @@ final class RoomPlaybackSession {
     var danmakuOverride: Bool?
     private(set) var playbackIssue: PlaybackIssue?
     private(set) var danmakuError: String?
+    private(set) var audience: String?
+    private(set) var interaction: XiaohongshuInteraction.Stats?
     private(set) var qualityRecoveryMessage: String?
     private(set) var qualities: [LiveQuality] = []
     private(set) var selectedQuality: LiveQuality?
@@ -76,6 +78,18 @@ final class RoomPlaybackSession {
         resources = []
         danmakuRefresh += 1
         restart()
+    }
+
+    func reconnectDanmaku() {
+        guard !isRetired else { return }
+        danmakuError = nil
+        danmakuRefresh += 1
+    }
+
+    func recordInteraction(_ stats: XiaohongshuInteraction.Stats) {
+        guard !Task.isCancelled, !isRetired else { return }
+        if let value = stats.audience { audience = value }
+        interaction = stats
     }
 
     func selectQuality(_ quality: LiveQuality, automatically: Bool = false) {
@@ -206,8 +220,11 @@ final class RoomPlaybackSession {
     }
 
     func runDanmaku(enabled: Bool, stream: () throws -> AsyncThrowingStream<DanmakuEvent, Error>) async {
+        guard !Task.isCancelled, !isRetired else { return }
         danmakuError = nil
-        guard enabled, !Task.isCancelled, !isRetired else { return }
+        audience = nil
+        interaction = nil
+        guard enabled else { return }
         do {
             for try await event in try stream() {
                 try Task.checkCancellation()
@@ -215,7 +232,12 @@ final class RoomPlaybackSession {
                 if engine.state == .playing { danmakuEvents.send(event) }
             }
         } catch {
-            if !Task.isCancelled { danmakuError = "弹幕暂不可用" }
+            guard !Task.isCancelled, !isRetired else { return }
+            if room.provider == "xiaohongshu", let failure = error as? LiveProviderError {
+                danmakuError = "弹幕：" + failure.localizedDescription
+            } else {
+                danmakuError = "弹幕暂不可用"
+            }
         }
     }
 }
@@ -233,12 +255,19 @@ struct RoomPlaybackActivity: ViewModifier {
     func body(content: Content) -> some View {
         let active = isEnabled && scenePhase == .active
         let playback = session.request(active: active)
-        let danmaku = DanmakuRequest(active: active && showsDanmaku, refresh: session.danmakuRefresh)
+        let danmaku = DanmakuRequest(active: active && showsDanmaku, refresh: session.danmakuRefresh,
+                                     account: session.room.provider == "xiaohongshu" ? core.xiaohongshuSession : nil)
         let shouldRecoverFromBuffering = active && autoQuality && session.engine.state == .buffering
         content
             .task(id: playback) { await session.run(playback, core: core, library: library) }
             .task(id: danmaku) {
-                await session.runDanmaku(enabled: danmaku.active) { try core.danmaku(for: session.room) }
+                await session.runDanmaku(enabled: danmaku.active) {
+                    try core.danmaku(for: session.room) { [weak session, weak core] stats in
+                        guard let session, session.danmakuRefresh == danmaku.refresh,
+                              core?.xiaohongshuSession == danmaku.account else { return }
+                        session.recordInteraction(stats)
+                    }
+                }
             }
             .onChange(of: session.engine.state) { _, state in
                 if autoQuality, active { session.observeQualityRecovery(state) }
@@ -259,5 +288,6 @@ struct RoomPlaybackActivity: ViewModifier {
     private struct DanmakuRequest: Equatable {
         let active: Bool
         let refresh: Int
+        let account: UUID?
     }
 }

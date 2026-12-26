@@ -146,29 +146,26 @@ actor XiaohongshuService: LiveProviderService, DanmakuService {
     }
 
     nonisolated func danmaku(roomId: String) -> AsyncThrowingStream<DanmakuEvent, Error> {
+        danmaku(roomId: roomId, report: { _ in })
+    }
+
+    nonisolated func danmaku(roomId: String, report: @escaping @MainActor @Sendable (XiaohongshuInteraction.Stats) -> Void)
+        -> AsyncThrowingStream<DanmakuEvent, Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(128)) { continuation in
             let task = Task {
                 do {
-                    var cursor = "0"
-                    var seen = Set<String>()
-                    var recent: [String] = []
+                    var interaction = XiaohongshuInteraction(roomID: roomId)
                     while !Task.isCancelled {
-                        let data = try await self.comments(roomId, cursor: cursor)
-                        for comment in data.objects("comments") {
-                            let message = comment.text("desc")
-                            let id = comment.text("id")
-                            guard !message.isEmpty, !id.isEmpty, seen.insert(id).inserted else { continue }
-                            recent.append(id)
-                            if recent.count > 300 { seen.remove(recent.removeFirst()) }
-                            let author = comment["profile"].text("nickname")
-                            continuation.yield(DanmakuEvent(
-                                id: id, room: RoomKey(provider: .xiaohongshu, roomId: roomId), userName: author, message: message,
-                                color: DanmakuColor(red: 255, green: 255, blue: 255), spans: [.text(message)]
-                            ))
+                        let batch = try await interaction.next { cursor in
+                            try await self.comments(roomId, cursor: cursor)
                         }
-                        if let timestamp = data.integer("endTimestamp"), timestamp > 0 { cursor = String(timestamp) }
-                        let interval = data.integer("nextRequestInterval") ?? 5000
-                        try await Task.sleep(for: .milliseconds(min(60000, max(1000, interval))))
+                        try Task.checkCancellation()
+                        await report(batch.stats)
+                        for event in batch.events {
+                            try Task.checkCancellation()
+                            continuation.yield(event)
+                        }
+                        try await Task.sleep(for: batch.delay)
                     }
                     continuation.finish()
                 } catch {
@@ -179,13 +176,21 @@ actor XiaohongshuService: LiveProviderService, DanmakuService {
         }
     }
 
-    private func comments(_ id: String, cursor: String) async throws -> JSONObject {
-        let result = try await http.json(Self.live + "/api/sns/red/live/h5/v1/interaction/get_simple_interaction", query: [
-            "roomId": id, "startTimestamp": cursor, "size": "10", "needPraise": "true", "needViewer": "true",
-        ], headers: accountHeaders)
-        guard result.fields["success"] as? Bool != false, result.fields["data"] is [String: Any] else {
-            throw LiveProviderError.authenticationRequired
+    private var retryAfter = [String: Date]()
+
+    func comments(_ id: String, cursor: Int) async throws -> Data {
+        let now = Date()
+        retryAfter = retryAfter.filter { $0.value > now }
+        if retryAfter[id] != nil { throw LiveProviderError.rateLimited }
+        let (data, response) = try await http.response(Self.live + "/api/sns/red/live/h5/v1/interaction/get_simple_interaction", query: [
+            "roomId": id, "startTimestamp": String(cursor), "size": "10", "needPraise": "true", "needViewer": "true",
+        ], headers: accountHeaders, returnRateLimit: true)
+        try Task.checkCancellation()
+        if [412, 429].contains(response.statusCode) {
+            let header = response.value(forHTTPHeaderField: "Retry-After")
+            retryAfter[id] = XiaohongshuInteraction.resumeDate(header, now: Date())
+            throw LiveProviderError.rateLimited
         }
-        return result["data"]
+        return data
     }
 }

@@ -190,6 +190,7 @@ struct PlayerView: View {
                     }
                 }
                 if let qualityRecoveryMessage = session.qualityRecoveryMessage { Text(qualityRecoveryMessage).font(.caption).foregroundStyle(.secondary) }
+                if let audience = session.audience { Text("在线 \(audience)").font(.caption).monospacedDigit() }
                 if let danmakuError = session.danmakuError { Text(danmakuError).font(.caption).foregroundStyle(.secondary) }
                 Spacer()
             }
@@ -261,6 +262,14 @@ struct PlayerView: View {
             .accessibilityLabel("弹幕")
             .accessibilityValue(danmaku.wrappedValue ? "开" : "关")
             .accessibilityIdentifier("player-danmaku")
+            if room.provider == "xiaohongshu", session.danmakuError != nil {
+                Button("重连弹幕") {
+                    focusedControl = .danmaku
+                    session.reconnectDanmaku()
+                }
+                .focused($focusedControl, equals: .reconnectDanmaku)
+                .accessibilityIdentifier("player-danmaku-reconnect")
+            }
             let isFavorite = library.isFavorite(room)
             Button {
                 library.toggleFavorite(room)
@@ -340,7 +349,7 @@ struct PlayerView: View {
 }
 
 private enum PlayerFocus: Hashable {
-    case video, playPause, refresh, channels, quality, line, danmaku, favorite, favoriteList, multiRoom, settings, retry, sleepExit
+    case video, playPause, refresh, channels, quality, line, danmaku, reconnectDanmaku, favorite, favoriteList, multiRoom, settings, retry, sleepExit
 }
 
 private enum PlayerSheet: String, Identifiable {

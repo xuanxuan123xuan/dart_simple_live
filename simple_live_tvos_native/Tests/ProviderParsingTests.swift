@@ -495,6 +495,27 @@ final class ProviderSmokeTests: XCTestCase {
         try await verifyPlayback(in: room, using: service, minimumPlaybackSeconds: 5)
     }
 
+    func testXiaohongshuInteractionCycles() async throws {
+        try requireNetwork()
+        guard let link = ProcessInfo.processInfo.environment["SIMPLELIVE_XIAOHONGSHU_SHARE_URL"], !link.isEmpty else {
+            throw XCTSkip("需要正在直播的公开分享链接")
+        }
+        let service = XiaohongshuService()
+        let room = try await service.resolveRoom(link)
+        var interaction = XiaohongshuInteraction(roomID: room.roomId)
+        var newEvents = 0
+        for index in 0...3 {
+            let batch = try await interaction.next { cursor in
+                try await service.comments(room.roomId, cursor: cursor)
+            }
+            let stats = batch.stats
+            print("小红书轮次 \(index) 收到 \(stats.received) 去重后 \(stats.emitted) 满页 \(stats.received >= 10)")
+            if index > 0 { newEvents += stats.emitted }
+            if index < 3 { try await Task.sleep(for: batch.delay) }
+        }
+        try XCTSkipIf(newEvents == 0, "首批后无新增评论，请换活跃直播间并对照官方观看页复测")
+    }
+
     @MainActor
     func testHLSAndFLVReachPlayingState() async throws {
         try requireNetwork()
