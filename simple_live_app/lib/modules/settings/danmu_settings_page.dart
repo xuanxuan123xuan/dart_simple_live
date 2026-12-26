@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
@@ -66,7 +67,37 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
     return (shortest * 9 / 16).clamp(180.0, size.height);
   }
 
-  Future<int?> _editDanmuLimit(BuildContext context, String title, int value) {
+  Future<int?> _editDanmuLimit(
+      BuildContext context, String title, int value) async {
+    final native = await IosPanel.show(
+      title: title,
+      message: '0 表示不限',
+      kind: 'form',
+      items: [
+        {
+          'id': 'limit',
+          'label': title,
+          'kind': 'text',
+          'value': '$value',
+          'keyboard': 'number'
+        },
+      ],
+      actions: [
+        {'id': 'save', 'label': '确定'},
+      ],
+      validate: (values) {
+        final limit =
+            int.tryParse((values['limit'] as String? ?? '').trim(), radix: 10);
+        return limit == null || limit < 0 ? '请输入非负整数' : null;
+      },
+    );
+    if (native.handled) {
+      return native.action == 'save'
+          ? int.tryParse((native.values['limit'] as String? ?? '').trim(),
+              radix: 10)
+          : null;
+    }
+    if (!context.mounted) return null;
     final formKey = GlobalKey<FormState>();
     var input = value.toString();
 

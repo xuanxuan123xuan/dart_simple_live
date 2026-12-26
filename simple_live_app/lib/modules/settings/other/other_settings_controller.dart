@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/mpv_options_service.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class OtherSettingsController extends BaseController {
   // Keep manual mpv.conf parsing independent of the curated picker choices.
@@ -92,6 +93,33 @@ class OtherSettingsController extends BaseController {
   });
 
   Future<void> editMpvAdvancedOptions() async {
+    final native = await IosPanel.show(
+      title: '高级 mpv options',
+      kind: 'form',
+      items: [
+        {
+          'id': 'options',
+          'label': 'options',
+          'kind': 'text',
+          'value': AppSettingsController.instance.mpvAdvancedOptions.value,
+          'placeholder': '每行一个，例如 scale=spline36',
+          'multiline': true,
+        },
+      ],
+      actions: [
+        {'id': 'save', 'label': '确定'},
+      ],
+    );
+    if (native.handled) {
+      if (native.action == 'save') {
+        AppSettingsController.instance.setMpvAdvancedOptions(
+          native.values['options'] as String? ?? '',
+        );
+        SmartDialog.showToast('已保存，重开直播间后生效');
+        update();
+      }
+      return;
+    }
     final textController = TextEditingController(
       text: AppSettingsController.instance.mpvAdvancedOptions.value,
     );

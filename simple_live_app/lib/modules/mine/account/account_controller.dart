@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/mine/account/douyin_cookie_display.dart';
 import 'package:simple_live_app/routes/account_route_target.dart';
 import 'package:simple_live_app/routes/route_path.dart';
@@ -284,9 +285,45 @@ class AccountController extends GetxController {
     );
   }
 
-  void doDouyuCookieConfig() {
+  Future<void> doDouyuCookieConfig() async {
     final account = DouyuAccountService.instance;
-    final cookieController = TextEditingController(text: account.cookie);
+    var cookie = account.cookie;
+    while (IosPanel.available) {
+      final native = await IosPanel.show(
+        title: '配置斗鱼 Cookie',
+        message:
+            '斗鱼登录凭据可能分布在 www.douyu.com 和 passport.douyu.com。请从同一个浏览器会话复制这两个域名的 Cookie，合并粘贴到下面同一输入框；包含 LTP0 和设备 ID 时才支持自动续期。不要单独填写账号密码。',
+        kind: 'form',
+        items: [
+          {
+            'id': 'cookie',
+            'label': '完整 Cookie',
+            'kind': 'text',
+            'value': cookie,
+            'placeholder': '粘贴 www 与 passport 域的 Cookie 文本',
+            'multiline': true
+          },
+        ],
+        actions: [
+          {'id': 'save', 'label': '保存'},
+        ],
+      );
+      if (!native.handled) break;
+      if (native.action != 'save') return;
+      cookie = native.values['cookie'] as String? ?? '';
+      try {
+        if (!await account.setCookie(cookie)) {
+          SmartDialog.showToast('Cookie 格式无效，请粘贴完整 Cookie');
+          continue;
+        }
+        SmartDialog.showToast(
+            account.hasCookie.value ? '斗鱼 Cookie 已保存' : '已清除斗鱼 Cookie');
+        return;
+      } catch (_) {
+        SmartDialog.showToast('保存斗鱼 Cookie 失败，请重试');
+      }
+    }
+    final cookieController = TextEditingController(text: cookie);
     Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (_) => AlertDialog(

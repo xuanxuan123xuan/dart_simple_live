@@ -4,6 +4,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class FollowPinManagementPage extends StatelessWidget {
   const FollowPinManagementPage({super.key});
@@ -92,6 +93,29 @@ class FollowPinManagementPage extends StatelessWidget {
       Get.snackbar('添加置顶主播', '没有可添加的关注主播');
       return;
     }
+    final native = await IosPanel.show(
+      title: '添加置顶主播',
+      items: [
+        for (var i = 0; i < candidates.length; i++)
+          {
+            'id': '$i',
+            'label': candidates[i].userName.isEmpty
+                ? candidates[i].roomId
+                : candidates[i].userName,
+            'subtitle':
+                '${Sites.allSites[candidates[i].siteId]?.name ?? candidates[i].siteId}'
+                    '${candidates[i].isSpecialFollow ? " · 特别关注" : ""}',
+          },
+      ],
+    );
+    if (native.handled) {
+      final index = int.tryParse(native.action ?? '');
+      if (index != null && index >= 0 && index < candidates.length) {
+        await service.setPinnedFollow(candidates[index], true);
+      }
+      return;
+    }
+    if (!context.mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(

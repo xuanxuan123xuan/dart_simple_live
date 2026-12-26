@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/models/danmu_shield_preset.dart';
 import 'package:simple_live_app/services/app_icon_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
@@ -689,7 +690,25 @@ class AppSettingsController extends GetxController {
     LocalStorageService.instance.setValue(LocalStorageService.kFirstRun, false);
   }
 
-  void changeTheme() {
+  Future<void> changeTheme() async {
+    final native = await IosPanel.show(
+      title: '设置主题',
+      items: [
+        for (final entry in {0: '跟随系统', 1: '浅色模式', 2: '深色模式'}.entries)
+          {
+            'id': '${entry.key}',
+            'label': entry.value,
+            'selected': themeMode.value == entry.key
+          },
+      ],
+    );
+    if (native.handled) {
+      final selected = int.tryParse(native.action ?? '');
+      if (selected != null && selected >= 0 && selected <= 2) {
+        setTheme(selected);
+      }
+      return;
+    }
     Utils.showDialogSafe<int>(
       context: Get.context!,
       builder: (_) => SimpleDialog(
