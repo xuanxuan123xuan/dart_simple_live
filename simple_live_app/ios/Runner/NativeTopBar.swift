@@ -45,10 +45,11 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
   private let id: Int64
   private let session: String
   private let root = BarContainer()
-  private let bar = UINavigationBar()
-  private let item = UINavigationItem()
-  private let tabs = NativeSiteTabs(items: [])
-  private let field = NativeSearchField(frame: .zero)
+  private var controls: NativeGlassControls?
+  private lazy var bar = UINavigationBar()
+  private lazy var item = UINavigationItem()
+  private lazy var tabs = NativeSiteTabs(items: [])
+  private lazy var field = NativeSearchField(frame: .zero)
   private var backButton: UIButton?
   private var modeButton: UIButton?
   private var inlineButton: UIButton?
@@ -67,9 +68,11 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     channel = FlutterMethodChannel(name: "simple_live/ios_top_bar/\(id)",
                                    binaryMessenger: registrar.messenger())
     super.init()
-    field.text = args["text"] as? String
-    field.onEdit = { [weak self] in self?.send("edit", ["text": $0]) }
-    field.onSubmit = { [weak self] in self?.send("submit", ["text": $0]) }
+    if let text = args["text"] as? String {
+      field.text = text
+      field.onEdit = { [weak self] in self?.send("edit", ["text": $0]) }
+      field.onSubmit = { [weak self] in self?.send("submit", ["text": $0]) }
+    }
     root.layout = { [weak self] in self?.layout() }
     // Glass rims and press animations extend beyond the toolbar's hit area.
     // Let UIKit paint them without increasing the height reported to Flutter.
@@ -168,6 +171,17 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     root.overrideUserInterfaceStyle = dark ? .dark : .light
     root.isUserInteractionEnabled = enabled
     root.accessibilityElementsHidden = !enabled
+    if let data = state["control"] as? Payload {
+      let view = controls ?? NativeGlassControls(frame: root.bounds)
+      if controls == nil {
+        controls = view
+        view.send = { [weak self] action, payload in self?.send(action, payload) }
+        root.addSubview(view)
+      }
+      view.apply(data, registrar: registrar)
+      root.setNeedsLayout()
+      return
+    }
     if !enabled && field.isFirstResponder { field.blur() }
     field.isEnabled = enabled
     let buttonKeys = ["actions", "mode", "inlineMenu", "width", "back", "backLabel", "scale", "active"]
@@ -343,6 +357,10 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
 
   private func layout() {
     let bounds = root.bounds
+    if let controls {
+      controls.frame = bounds
+      return
+    }
     if let inlineButton {
       inlineButton.frame = bounds
       return

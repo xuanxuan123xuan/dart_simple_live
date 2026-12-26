@@ -113,6 +113,25 @@ class _BarScope extends InheritedWidget {
       fallback != oldWidget.fallback;
 }
 
+/// An inline control shares the bar's platform view lifecycle and event guards,
+/// but owns its content and never reserves status or navigation bar space.
+class NativeInlineControl {
+  const NativeInlineControl(
+    this.data,
+    this.onIntent, {
+    required this.height,
+    this.width,
+    this.eager = false,
+    this.padding = EdgeInsets.zero,
+  });
+  final Map<String, Object> data;
+  final void Function(String action, Map args, RenderBox view) onIntent;
+  final double height;
+  final double? width;
+  final bool eager;
+  final EdgeInsets padding;
+}
+
 class NativeTopBar extends StatefulWidget {
   const NativeTopBar(
       {super.key,
@@ -135,6 +154,7 @@ class NativeTopBar extends StatefulWidget {
       this.onSearch,
       this.mode,
       this.inlineMenu,
+      this.control,
       this.sideWidth = 0,
       this.canInteract});
 
@@ -159,6 +179,7 @@ class NativeTopBar extends StatefulWidget {
 
   /// A single menu trigger sized by its parent, without navigation chrome.
   final BarAction? inlineMenu;
+  final NativeInlineControl? control;
   final double sideWidth;
   final bool Function()? canInteract;
 
@@ -388,6 +409,14 @@ class _NativeTopBarState extends State<NativeTopBar>
         _route?.secondaryAnimation?.isDismissed == false) {
       return;
     }
+    final control = widget.control;
+    if (control != null) {
+      final box = context.findRenderObject();
+      if (action is String && box is RenderBox && box.hasSize && box.attached) {
+        control.onIntent(action, args, box);
+      }
+      return;
+    }
     if (action == 'back' && widget.back) {
       _busy = true;
       try {
@@ -429,15 +458,19 @@ class _NativeTopBarState extends State<NativeTopBar>
       bool gesture) {
     final posture = IphoneDuoPostureService.instance.layout.value;
     final inlineMenu = widget.inlineMenu;
-    final padding = inlineMenu != null
+    final control = widget.control;
+    final padding = inlineMenu != null || control != null
         ? EdgeInsets.zero
         : widget.insets ?? MediaQuery.paddingOf(context);
     final pane = posture.isHorizontalBookMode ? posture.primaryPane : null;
-    final width = ((pane == null
-                ? constraints.maxWidth
-                : pane.width.clamp(0.0, constraints.maxWidth)) -
-            padding.horizontal)
-        .clamp(0.0, constraints.maxWidth);
+    final width = control != null
+        ? constraints.constrainWidth(control.width ?? constraints.maxWidth)
+        : ((pane == null
+                    ? constraints.maxWidth
+                    : pane.width.clamp(0.0, constraints.maxWidth)) -
+                padding.horizontal)
+            .clamp(0.0, constraints.maxWidth);
+    if (!width.isFinite) return _scope.fallback;
     final dark = widget.dark ||
         widget.overlay ||
         Theme.of(context).brightness == Brightness.dark;
@@ -474,6 +507,7 @@ class _NativeTopBarState extends State<NativeTopBar>
             width - (widget.actions.isEmpty ? 24 : 80) < sites.length * 80,
       },
       if (widget.mode != null) 'mode': _action(widget.mode!, 'mode'),
+      if (control != null) 'control': control.data,
       if (inlineMenu != null) 'inlineMenu': _action(inlineMenu, 'menu'),
       if (widget.site != null)
         'site': {'title': widget.site!.name, 'asset': widget.site!.logo},
@@ -485,6 +519,22 @@ class _NativeTopBarState extends State<NativeTopBar>
     }
     if (!widget.visible) return const SizedBox.shrink();
     if (!_ready) return _scope.fallback;
+    if (control != null) {
+      return Padding(
+        padding: control.padding,
+        child: SizedBox(
+          width: control.width ?? double.infinity,
+          height: control.height,
+          child: ExcludeSemantics(
+            excluding: !_active,
+            child: IgnorePointer(
+              ignoring: !_active,
+              child: _BarSurface(controller: _view!, eager: control.eager),
+            ),
+          ),
+        ),
+      );
+    }
     if (inlineMenu != null) {
       return ExcludeSemantics(
         excluding: !_active,
