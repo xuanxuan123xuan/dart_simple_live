@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/mine/history/history_controller.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/net_image.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
@@ -44,44 +45,83 @@ class HistoryPage extends GetView<HistoryController> {
                 controller.applyFilters();
               },
             )),
-            PopupMenuButton<HistorySort>(
-              icon: const Icon(Icons.sort),
-              onSelected: (value) {
-                controller.sort.value = value;
-                controller.applyFilters();
-              },
-              itemBuilder: (_) => HistorySort.values
-                  .map((value) => PopupMenuItem(
-                        value: value,
-                        child: Text(switch (value) {
-                          HistorySort.time => '按时间',
-                          HistorySort.name => '按名称',
-                          HistorySort.platform => '按平台'
-                        }),
-                      ))
-                  .toList(),
-            ),
-            Obx(() => TextButton(
-                onPressed: () {
-                  controller.selecting.toggle();
-                  controller.selected.clear();
-                },
-                child: Text(controller.selecting.value ? '取消' : '多选'))),
+            Obx(() => IosGlassButton(
+                  action: IosAction('排序', 'line.3.horizontal.decrease', null,
+                      selected: controller.sort.value != HistorySort.time,
+                      children: [
+                        for (final order in HistorySort.values)
+                          IosAction(
+                              switch (order) {
+                                HistorySort.time => '按时间',
+                                HistorySort.name => '按名称',
+                                HistorySort.platform => '按平台',
+                              },
+                              '', () {
+                            controller.sort.value = order;
+                            controller.applyFilters();
+                          }, selected: order == controller.sort.value),
+                      ]),
+                  fallback: PopupMenuButton<HistorySort>(
+                    icon: const Icon(Icons.sort),
+                    onSelected: (value) {
+                      controller.sort.value = value;
+                      controller.applyFilters();
+                    },
+                    itemBuilder: (_) => HistorySort.values
+                        .map((value) => PopupMenuItem(
+                              value: value,
+                              child: Text(switch (value) {
+                                HistorySort.time => '按时间',
+                                HistorySort.name => '按名称',
+                                HistorySort.platform => '按平台'
+                              }),
+                            ))
+                        .toList(),
+                  ),
+                )),
+            Obx(() {
+              final active = controller.selecting.value;
+              final title = active ? '取消' : '多选';
+              void toggle() {
+                controller.selecting.toggle();
+                controller.selected.clear();
+              }
+
+              return IosGlassButton(
+                width: 68,
+                action: IosAction(title, '', toggle, showLabel: true),
+                fallback: TextButton(onPressed: toggle, child: Text(title)),
+              );
+            }),
           ]),
         ),
-        Obx(() => controller.selecting.value
-            ? Wrap(children: [
-                TextButton(
-                    onPressed: controller.selectVisible,
-                    child: const Text('全选当前结果')),
-                TextButton(
-                    onPressed: controller.invertVisible,
-                    child: const Text('反选')),
-                TextButton(
-                    onPressed: controller.deleteSelected,
-                    child: Text('删除 (${controller.selected.length})')),
-              ])
-            : const SizedBox.shrink()),
+        Obx(() {
+          if (!controller.selecting.value) return const SizedBox.shrink();
+          final count = controller.selected.length;
+          return IosActionBar(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            actions: [
+              IosAction('全选当前结果', 'checkmark.circle', controller.selectVisible,
+                  showLabel: true),
+              IosAction(
+                  '反选', 'arrow.left.arrow.right', controller.invertVisible,
+                  showLabel: true),
+              IosAction('删除 ($count)', 'trash',
+                  count == 0 ? null : controller.deleteSelected,
+                  showLabel: true),
+            ],
+            fallback: Wrap(children: [
+              TextButton(
+                  onPressed: controller.selectVisible,
+                  child: const Text('全选当前结果')),
+              TextButton(
+                  onPressed: controller.invertVisible, child: const Text('反选')),
+              TextButton(
+                  onPressed: controller.deleteSelected,
+                  child: Text('删除 ($count)')),
+            ]),
+          );
+        }),
         Expanded(
             child: PageGridView(
           padding: AppStyle.pagePadding(),

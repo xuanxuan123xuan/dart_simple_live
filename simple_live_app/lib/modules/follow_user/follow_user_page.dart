@@ -20,9 +20,11 @@ import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 class FollowUserPage extends StatefulWidget {
   const FollowUserPage({Key? key}) : super(key: key);
@@ -43,7 +45,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
         fallback: _flutterBar(context, controller),
       ),
       body: IosScrollEdge(
-        child: Builder(builder: (bodyContext) => _body(bodyContext, controller)),
+        child:
+            Builder(builder: (bodyContext) => _body(bodyContext, controller)),
       ),
     );
   }
@@ -436,6 +439,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
     FollowUserController controller,
   ) {
     final topClearance = MediaQuery.paddingOf(context).top + 12;
+    final groups = controller.groupOptions;
+    final selectedGroup = controller.selectedGroupId.value;
     return [
       // Insert the refresh header after the app-bar clearance, as on home.
       SliverToBoxAdapter(child: SizedBox(height: topClearance)),
@@ -470,22 +475,32 @@ class _FollowUserPageState extends State<FollowUserPage> {
             ),
             Padding(
               padding: AppStyle.edgeInsetsA8.copyWith(top: 8),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Wrap(
-                  spacing: 8,
-                  children: controller.groupOptions.map((option) {
-                    return FilterButton(
-                      text: option.title,
-                      selected: controller.selectedGroupId.value == option.id,
-                      glass: true,
-                      onTap: () {
-                        controller.setGroupOption(option);
-                      },
-                    );
-                  }).toList(),
-                ),
-              ),
+              child: IosSegments(
+                  items: [
+                    for (final option in groups)
+                      IosSegment(option.id, option.title)
+                  ],
+                  selectedIndex:
+                      groups.indexWhere((option) => option.id == selectedGroup),
+                  onSelected: (index) =>
+                      controller.setGroupOption(groups[index]),
+                  height: 44,
+                  fallback: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Wrap(
+                      spacing: 8,
+                      children: groups.map((option) {
+                        return FilterButton(
+                          text: option.title,
+                          selected: selectedGroup == option.id,
+                          glass: true,
+                          onTap: () {
+                            controller.setGroupOption(option);
+                          },
+                        );
+                      }).toList(),
+                    ),
+                  )),
             ),
           ],
         ),
@@ -630,6 +645,11 @@ class _FollowUserPageState extends State<FollowUserPage> {
       child: Obx(
         () {
           final settings = AppSettingsController.instance;
+          const styles = [
+            IosSegment('default', '默认'),
+            IosSegment('compact', '紧凑'),
+            IosSegment('card', '卡片'),
+          ];
           return SingleChildScrollView(
             child: Padding(
               padding: AppStyle.edgeInsetsH8.copyWith(bottom: 12),
@@ -641,39 +661,30 @@ class _FollowUserPageState extends State<FollowUserPage> {
                     title: Text("显示样式"),
                     subtitle: Text("默认关闭封面时使用头像信息布局，开启后显示直播间封面图"),
                   ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      _buildStyleChip(
-                        controller,
-                        "default",
-                        "默认",
-                        settings.followDisplayStyle.value,
-                      ),
-                      _buildStyleChip(
-                        controller,
-                        "compact",
-                        "紧凑",
-                        settings.followDisplayStyle.value,
-                      ),
-                      _buildStyleChip(
-                        controller,
-                        "card",
-                        "卡片",
-                        settings.followDisplayStyle.value,
-                      ),
-                    ],
+                  IosSegments(
+                    items: styles,
+                    selectedIndex: styles.indexWhere((style) =>
+                        style.id == settings.followDisplayStyle.value),
+                    onSelected: (i) => controller.setDisplayStyle(styles[i].id),
+                    fallback: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final style in styles)
+                          _buildStyleChip(controller, style.id, style.label,
+                              settings.followDisplayStyle.value),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
+                  GlassSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("展示直播封面"),
                     subtitle: const Text("开启后显示直播间封面图；关闭时只显示主播头像和信息"),
                     value: settings.followShowLiveCover.value,
                     onChanged: controller.setShowLiveCover,
                   ),
-                  SwitchListTile(
+                  GlassSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("显示特别关注"),
                     subtitle: const Text("开启后在关注页列表中显示已标记为特别关注的主播"),
@@ -681,14 +692,14 @@ class _FollowUserPageState extends State<FollowUserPage> {
                     onChanged: controller.setShowSpecialFollow,
                   ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
+                  GlassSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("仅显示开播"),
                     subtitle: const Text("在当前分组中仅保留已开播主播"),
                     value: settings.followOnlyLive.value,
                     onChanged: controller.setOnlyLive,
                   ),
-                  SwitchListTile(
+                  GlassSwitchTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text("进入关注页后自动刷新"),
                     subtitle: const Text("先显示本地列表，再异步全量刷新；关注过多时极易触发抖音限制"),
@@ -736,62 +747,81 @@ class _FollowUserPageState extends State<FollowUserPage> {
     BuildContext context,
   ) {
     final compact = MediaQuery.sizeOf(context).width < 520;
+    final page = controller.currentDisplayPage.value;
+    final total = controller.totalDisplayPages.value;
     return SafeArea(
       top: false,
       child: Center(
-        child: GlassSurface(
-          role: GlassSurfaceRole.control,
-          radius: 18,
-          liveBackdrop: true,
-          padding: AppStyle.edgeInsetsH8.add(AppStyle.edgeInsetsV4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                tooltip: "上一页",
-                onPressed: controller.currentDisplayPage.value > 1
-                    ? controller.goToPreviousPage
-                    : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Text(
-                "${controller.currentDisplayPage.value}/${controller.totalDisplayPages.value}",
-              ),
-              IconButton(
-                tooltip: "下一页",
-                onPressed: controller.currentDisplayPage.value <
-                        controller.totalDisplayPages.value
-                    ? controller.goToNextPage
-                    : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-              AppStyle.hGap4,
-              if (compact) ...[
+        child: IosActionBar(
+          width: compact ? 286 : 440,
+          splitAt: 1,
+          status: '$page/$total',
+          actions: [
+            IosAction('上一页', 'chevron.left',
+                page > 1 ? controller.goToPreviousPage : null),
+            IosAction('下一页', 'chevron.right',
+                page < total ? controller.goToNextPage : null),
+            IosAction(
+                '刷新当前页', 'arrow.clockwise', controller.refreshCurrentPageStatus,
+                showLabel: !compact),
+            IosAction('刷新全部', 'arrow.triangle.2.circlepath',
+                controller.refreshAllStatus,
+                showLabel: !compact),
+          ],
+          fallback: GlassSurface(
+            role: GlassSurfaceRole.control,
+            radius: 18,
+            liveBackdrop: true,
+            padding: AppStyle.edgeInsetsH8.add(AppStyle.edgeInsetsV4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 IconButton(
-                  tooltip: "刷新当前页",
-                  onPressed: controller.refreshCurrentPageStatus,
-                  icon: const Icon(Icons.refresh),
+                  tooltip: "上一页",
+                  onPressed: controller.currentDisplayPage.value > 1
+                      ? controller.goToPreviousPage
+                      : null,
+                  icon: const Icon(Icons.chevron_left),
+                ),
+                Text(
+                  "${controller.currentDisplayPage.value}/${controller.totalDisplayPages.value}",
+                ),
+                IconButton(
+                  tooltip: "下一页",
+                  onPressed: controller.currentDisplayPage.value <
+                          controller.totalDisplayPages.value
+                      ? controller.goToNextPage
+                      : null,
+                  icon: const Icon(Icons.chevron_right),
                 ),
                 AppStyle.hGap4,
-                IconButton(
-                  tooltip: "刷新全部",
-                  onPressed: controller.refreshAllStatus,
-                  icon: const Icon(Icons.sync),
-                ),
-              ] else ...[
-                TextButton.icon(
-                  onPressed: controller.refreshCurrentPageStatus,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text("当前页"),
-                ),
-                AppStyle.hGap4,
-                TextButton.icon(
-                  onPressed: controller.refreshAllStatus,
-                  icon: const Icon(Icons.sync),
-                  label: const Text("全部"),
-                ),
+                if (compact) ...[
+                  IconButton(
+                    tooltip: "刷新当前页",
+                    onPressed: controller.refreshCurrentPageStatus,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  AppStyle.hGap4,
+                  IconButton(
+                    tooltip: "刷新全部",
+                    onPressed: controller.refreshAllStatus,
+                    icon: const Icon(Icons.sync),
+                  ),
+                ] else ...[
+                  TextButton.icon(
+                    onPressed: controller.refreshCurrentPageStatus,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text("当前页"),
+                  ),
+                  AppStyle.hGap4,
+                  TextButton.icon(
+                    onPressed: controller.refreshAllStatus,
+                    icon: const Icon(Icons.sync),
+                    label: const Text("全部"),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

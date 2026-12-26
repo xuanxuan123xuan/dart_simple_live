@@ -40,8 +40,16 @@ void main() {
       panel,
       contains('_activeItem != null && !widget.initialDiagnostics'),
     );
-    expect(panel, contains('tooltip: canReturn ? "返回快捷入口" : "关闭"'));
-    expect(panel, contains('if (canReturn && widget.isBottomSheet)'));
+    expect(panel, contains("final backLabel = canReturn ? '返回快捷入口' : '关闭'"));
+    expect(
+        panel,
+        contains(
+            'final goBack = canReturn ? _returnToQuickAccess : widget.onClose'));
+    expect(panel, contains('tooltip: backLabel'));
+    expect(panel, contains('IosAction(backLabel,'));
+    expect(
+        panel, contains('final showClose = canReturn && widget.isBottomSheet'));
+    expect('if (showClose)'.allMatches(panel), hasLength(2));
   });
 
   test('a pop closes the panel instead of stepping back to quick access', () {

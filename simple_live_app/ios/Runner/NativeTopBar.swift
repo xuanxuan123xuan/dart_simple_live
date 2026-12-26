@@ -193,13 +193,16 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
 
     if let menu = state["inlineMenu"] as? Payload {
       if changed {
-        let picker = inlineButton ?? UIButton(type: .system)
+        let picker = inlineButton ?? UIButton(configuration: .glass())
         if inlineButton == nil {
           root.addSubview(picker)
           inlineButton = picker
         }
-        picker.setImage(image(menu), for: .normal)
-        picker.tintColor = menu["selected"] as? Bool == true ? nil : .secondaryLabel
+        var configuration = UIButton.Configuration.glass()
+        configuration.image = image(menu)
+        configuration.contentInsets = .zero
+        configuration.baseForegroundColor = menu["selected"] as? Bool == true ? .systemBlue : .label
+        picker.configuration = configuration
         picker.accessibilityLabel = menu["label"] as? String
         picker.menu = menuElement(menu) as? UIMenu
         picker.showsMenuAsPrimaryAction = true
@@ -362,7 +365,8 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       return
     }
     if let inlineButton {
-      inlineButton.frame = bounds
+      inlineButton.bounds.size = bounds.size
+      inlineButton.center = CGPoint(x: bounds.midX, y: bounds.midY)
       return
     }
     let width = bounds.width

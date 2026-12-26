@@ -35,6 +35,8 @@ class IosNativeTabs extends StatefulWidget {
 
   static final _session = ValueNotifier<String?>(null);
   static ValueListenable<String?> get session => _session;
+  static final _reduceTransparency = ValueNotifier(false);
+  static ValueListenable<bool> get reduceTransparency => _reduceTransparency;
   static final _blocked = ValueNotifier(false);
   static ValueListenable<bool> get blocked => _blocked;
 
@@ -213,6 +215,9 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       return;
     }
     switch (call.method) {
+      case 'accessibilityChanged':
+        IosNativeTabs._reduceTransparency.value =
+            args['reduceTransparency'] == true;
       case 'layoutChanged':
         final next = _parseInsets(args['insets']);
         if (next == null || next == _insets) return;
@@ -255,6 +260,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
         if (IosNativeTabs._session.value == session) {
           IosNativeTabs._session.value = null;
           IosNativeTabs._blocked.value = false;
+          IosNativeTabs._reduceTransparency.value = false;
           IosNativeTabs._visibleInsets.value = null;
         }
       });

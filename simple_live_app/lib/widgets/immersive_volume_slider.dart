@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:remixicon/remixicon.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 
 /// Compact glass-style volume control intended to float over video content.
 class ImmersiveVolumeSlider extends StatelessWidget {
@@ -11,19 +13,36 @@ class ImmersiveVolumeSlider extends StatelessWidget {
     required this.onChanged,
     required this.onMute,
     this.muteTooltip = "静音",
+    this.inlineVisible = false,
   });
 
   final double value;
   final ValueChanged<double> onChanged;
   final VoidCallback onMute;
   final String muteTooltip;
+  // SmartDialog owns the attached volume popover outside a Flutter route.
+  // Only visible inline tiles can use the route-bound platform view.
+  final bool inlineVisible;
 
   static const double width = 184;
   static const double height = 42;
 
   @override
   Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: IosNativeTabs.reduceTransparency,
+      builder: (context, reduce, _) => _panel(context, reduce),
+    );
+  }
+
+  Widget _panel(BuildContext context, bool reduce) {
     const radius = BorderRadius.all(Radius.circular(height / 2));
+    final slider = Slider(
+      value: value.clamp(0, 100).toDouble(),
+      min: 0,
+      max: 100,
+      onChanged: onChanged,
+    );
     return DecoratedBox(
       decoration: const BoxDecoration(
         borderRadius: radius,
@@ -38,10 +57,11 @@ class ImmersiveVolumeSlider extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
+          enabled: !reduce,
           filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: const Color(0xB31A1A1A),
+              color: reduce ? const Color(0xFF1A1A1A) : const Color(0xB31A1A1A),
               borderRadius: radius,
               border: Border.all(
                 color: Colors.white.withAlpha(28),
@@ -88,12 +108,17 @@ class ImmersiveVolumeSlider extends StatelessWidget {
                               overlayRadius: 12,
                             ),
                           ),
-                          child: Slider(
-                            value: value.clamp(0, 100).toDouble(),
-                            min: 0,
-                            max: 100,
-                            onChanged: onChanged,
-                          ),
+                          child: inlineVisible
+                              ? IosGlassSlider(
+                                  dark: true,
+                                  height: height,
+                                  semanticLabel: '音量',
+                                  value: slider.value,
+                                  max: 100,
+                                  onChanged: onChanged,
+                                  fallback: slider,
+                                )
+                              : slider,
                         ),
                       ),
                     ),

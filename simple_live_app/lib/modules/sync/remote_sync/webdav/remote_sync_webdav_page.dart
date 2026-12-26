@@ -6,6 +6,7 @@ import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webd
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
   const RemoteSyncWebDAVPage({super.key});
@@ -140,7 +141,7 @@ class RemoteSyncWebDAVPage extends GetView<RemoteSyncWebDAVController> {
                     ),
                     AppStyle.divider,
                     if (selection.contains(WebDAVRestoreItem.follows))
-                      SwitchListTile(
+                      GlassSwitchTile(
                         title: const Text('覆盖本地关注和标签'),
                         subtitle: const Text('默认合并标签增删，保留本地新增关注。开启后用备份替换。'),
                         value: webDAVController.overwriteFollows.value,

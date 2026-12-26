@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 
 /// Shared treatment for controls that stay in Flutter (lists, text editing
 /// and dialogs). A translucent fill and hairline avoid a live blur per row.
@@ -38,17 +39,21 @@ class IosGlassTheme extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<String?>(
-        valueListenable: session,
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable:
+            Listenable.merge([session, IosNativeTabs.reduceTransparency]),
         child: child,
-        builder: (context, token, child) {
+        builder: (context, child) {
           final base = Theme.of(context);
           // Always keep the same ancestors around the Navigator when the
           // system bar is enabled, fails to load or gets disabled in settings.
           return Theme(
-            data: token == null
+            data: session.value == null
                 ? base
-                : _apply(base, MediaQuery.highContrastOf(context)),
+                : _apply(
+                    base,
+                    MediaQuery.highContrastOf(context) ||
+                        IosNativeTabs.reduceTransparency.value),
             child: child!,
           );
         },

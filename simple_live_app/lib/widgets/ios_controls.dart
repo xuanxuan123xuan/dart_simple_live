@@ -145,6 +145,7 @@ class IosSegments extends StatelessWidget {
       {super.key,
       required this.items,
       required this.selectedIndex,
+      this.enabled = true,
       required this.onSelected,
       required this.fallback,
       this.dark = false,
@@ -153,6 +154,7 @@ class IosSegments extends StatelessWidget {
       this.eager = false});
   final List<IosSegment> items;
   final int selectedIndex;
+  final bool enabled;
   final ValueChanged<int> onSelected;
   final Widget fallback;
   final bool dark;
@@ -172,6 +174,7 @@ class IosSegments extends StatelessWidget {
           dark: dark,
           control: NativeInlineControl({
             'kind': 'segments',
+            'enabled': enabled,
             'items': [
               for (final item in items)
                 {
@@ -184,7 +187,8 @@ class IosSegments extends StatelessWidget {
             'selected': selectedIndex,
           }, (action, args, _) {
             final index = args['index'];
-            if (action == 'select' &&
+            if (enabled &&
+                action == 'select' &&
                 index is int &&
                 index >= 0 &&
                 index < items.length &&

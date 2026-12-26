@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 
 class GlassPopupMenuItem<T> {
   const GlassPopupMenuItem(this.value, this.label,
@@ -18,12 +19,14 @@ class GlassPopupMenu<T> extends StatelessWidget {
     required this.items,
     required this.onSelected,
     this.selectedValue,
+    this.nativeSymbol,
     this.icon,
     this.child,
     super.key,
   }) : assert(icon == null || child == null);
 
   final String tooltip;
+  final String? nativeSymbol;
   final List<GlassPopupMenuItem<T>> items;
   final ValueChanged<T> onSelected;
   final T? selectedValue;
@@ -37,7 +40,7 @@ class GlassPopupMenu<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     // PopupMenuButton subtracts half the vertical padding for icon triggers.
     final gap = 4.0 + (child == null ? _padding.vertical / 2 : 0);
-    return PopupMenuButton<T>(
+    final menu = PopupMenuButton<T>(
       tooltip: tooltip,
       padding: _padding,
       position: PopupMenuPosition.under,
@@ -56,6 +59,19 @@ class GlassPopupMenu<T> extends StatelessWidget {
       ],
       icon: icon,
       child: child,
+    );
+    final symbol = nativeSymbol;
+    if (symbol == null || items.isEmpty) return menu;
+    return IosGlassButton(
+      fallback: menu,
+      action: IosAction(tooltip, symbol, null,
+          selected: selectedValue != null && selectedValue != items.first.value,
+          children: [
+            for (final item in items)
+              IosAction(item.label, '',
+                  item.enabled ? () => onSelected(item.value) : null,
+                  selected: selectedValue == item.value),
+          ]),
     );
   }
 }

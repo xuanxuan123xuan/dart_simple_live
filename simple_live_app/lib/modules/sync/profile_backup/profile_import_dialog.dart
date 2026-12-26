@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/services/profile_backup_service.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 /// 导入前的确认结果：勾选了哪些分类、是否覆盖本地数据。
 class ProfileImportDecision {
@@ -94,7 +95,7 @@ class _ProfileImportDialogState extends State<ProfileImportDialog> {
               ),
               ..._available.map(_buildCategoryTile),
               AppStyle.divider,
-              SwitchListTile(
+              GlassSwitchTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text("覆盖本地数据"),
                 subtitle: Text(

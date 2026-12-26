@@ -15,6 +15,7 @@ import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart'
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/live_room_page.dart';
@@ -25,6 +26,8 @@ import 'package:simple_live_app/modules/multi_room/multi_room_page.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/status/ios_toast.dart';
 
@@ -374,6 +377,98 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('减少透明度仅跟随当前 iOS 会话', (tester) async {
+    await mount(tester);
+    await send(tester, 'accessibilityChanged', {'reduceTransparency': true});
+    expect(IosNativeTabs.reduceTransparency.value, isTrue);
+    await send(tester, 'accessibilityChanged',
+        {'session': 'old', 'reduceTransparency': false});
+    expect(IosNativeTabs.reduceTransparency.value, isTrue);
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(IosNativeTabs.reduceTransparency.value, isFalse);
+  });
+
+  testWidgets('关注标题、两侧和状态栏在列表滚动与切换多选后仍有固定遮罩', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final scroll = ScrollController();
+    addTearDown(scroll.dispose);
+    final title = '关注'.obs;
+    await push(
+        tester,
+        Builder(
+            builder: (context) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(padding: const EdgeInsets.only(top: 47)),
+                  child: Scaffold(
+                    extendBodyBehindAppBar: true,
+                    appBar: AdaptiveBar(
+                      native: Obx(
+                          () => NativeTopBar(back: false, title: title.value)),
+                      fallback: AppBar(title: const Text('关注')),
+                    ),
+                    body: IosScrollEdge(
+                      child: ListView.builder(
+                        controller: scroll,
+                        itemCount: 60,
+                        itemExtent: 52,
+                        itemBuilder: (_, i) => Text('主播 $i'),
+                      ),
+                    ),
+                  ),
+                )));
+    final edge = find.byType(IosTopFade);
+    final solid = find.descendant(of: edge, matching: find.byType(ColoredBox));
+    final area = tester.getRect(solid);
+    expect(area, Rect.fromLTWH(0, 0, 800, 47 + host.height));
+    expect(tester.widget<ColoredBox>(solid).color.a, 1);
+    expect(tester.getRect(edge).bottom, area.bottom + 26);
+    await tester.dragFrom(Offset(200, area.bottom + 14), const Offset(0, -95));
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(0));
+    expect(tester.getRect(solid), area);
+    for (final text in ['已选 3', '同屏（2）']) {
+      title.value = text;
+      await tester.pumpAndSettle();
+      expect(host.state['title'], text);
+      expect(tester.getRect(solid), area);
+    }
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(edge, findsNothing);
+  });
+
+  testWidgets('分段选择拒绝错误标识和过期事件，失效后回退', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final selected = 0.obs;
+    await push(
+        tester,
+        Scaffold(
+            body: Obx(() => IosSegments(
+                  items: const [
+                    IosSegment('all', '全部'),
+                    IosSegment('live', '直播中')
+                  ],
+                  selectedIndex: selected.value,
+                  onSelected: (index) => selected.value = index,
+                  fallback: const Text('回退'),
+                ))));
+    final initial = host.state['version'];
+    await host.intent('select', {'index': 1, 'id': 'all'});
+    expect(selected.value, 0);
+    await host.intent('select', {'index': 1, 'id': 'live'});
+    await tester.pumpAndSettle();
+    expect(selected.value, 1);
+    await host.intent('select', {'index': 0, 'id': 'all', 'version': initial});
+    expect(selected.value, 1);
+    host.available = false;
+    selected.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('回退'), findsOneWidget);
+  });
+
   testWidgets('关注排序使用原生菜单，选中状态同步，通道失效后保留玻璃菜单', (tester) async {
     await mount(tester);
     final host = TopBarHost(tester);
@@ -393,11 +488,14 @@ void main() {
         ['默认排序', '关注时间', '名称', '平台', '直播状态', '最近观看']);
     expect(options().first['selected'], isTrue);
     expect(find.byTooltip('排序'), findsNothing);
-    final native = find.byType(NativeTopBar);
-    expect(tester.getCenter(native).dx,
-        greaterThan(tester.getCenter(find.text('按标签')).dx));
-    expect(tester.getCenter(native).dy,
-        closeTo(tester.getCenter(find.text('按标签')).dy, .5));
+    final native = find
+        .byWidgetPredicate((w) => w is NativeTopBar && w.inlineMenu != null);
+    final groups = find.byType(IosSegments);
+    expect(tester.widget<IosSegments>(groups).selectedIndex, 2);
+    expect(
+        tester.getRect(native).left, greaterThan(tester.getRect(groups).right));
+    expect(
+        tester.getCenter(native).dy, closeTo(tester.getCenter(groups).dy, .5));
     await host.intent(options().last['id']);
     await tester.pumpAndSettle();
     expect(sort.value, FollowSort.watched);

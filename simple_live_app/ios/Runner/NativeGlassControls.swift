@@ -17,6 +17,7 @@ final class NativeGlassControls: UIView {
   private var toggle: UISwitch?
   private var slider: UISlider?
   private var needsButtons = true
+  private var revealSelection = true
   private var lastSize = CGSize.zero
   private var kind: String { data["kind"] as? String ?? "" }
 
@@ -120,7 +121,10 @@ final class NativeGlassControls: UIView {
         }
       }
     }
-    control.selectedSegmentIndex = data["selected"] as? Int ?? 0
+    control.isEnabled = data["enabled"] as? Bool != false
+    let selection = data["selected"] as? Int ?? 0
+    if selection != control.selectedSegmentIndex || changed { revealSelection = true }
+    control.selectedSegmentIndex = selection
   }
 
   private func icon(_ item: DataMap, registrar: FlutterPluginRegistrar) -> UIImage? {
@@ -226,7 +230,9 @@ final class NativeGlassControls: UIView {
     let equalWidth = available / CGFloat(count)
     let labelCount = visible.filter { $0["showLabel"] as? Bool == true }.count
     let flexible = available - CGFloat(count - labelCount) * 44
-    let labelWidth = min(134, flexible / CGFloat(max(1, labelCount)))
+    let roomForText = max(0, available - CGFloat(count) * 44)
+    let reserve = caption.text?.isEmpty == false ? min(90, roomForText) : 0
+    let labelWidth = min(134, (flexible - reserve) / CGFloat(max(1, labelCount)))
     let widths: [CGFloat] = visible.map {
       if split == nil { return equalWidth }
       return $0["showLabel"] as? Bool == true ? labelWidth : min(44, equalWidth)
@@ -253,7 +259,7 @@ final class NativeGlassControls: UIView {
     if boundary == count { leading = x }
     let end = boundary < count ? buttons[boundary].center.x - widths[boundary]/2 - gap : bounds.width
     caption.frame = CGRect(x: leading, y: 0, width: max(0, end-leading), height: bounds.height)
-    caption.textAlignment = boundary == 0 ? .left : .center
+    caption.textAlignment = boundary <= 1 ? .left : .center
   }
 
   override func layoutSubviews() {
@@ -261,6 +267,7 @@ final class NativeGlassControls: UIView {
     guard bounds.width > 0, bounds.height > 0 else { return }
     if kind == "buttons" { layoutButtons() }
     if let selector, let scroller, !items.isEmpty {
+      if scroller.frame.size != bounds.size { revealSelection = true }
       scroller.frame = bounds
       let minimum = items.map { item -> CGFloat in
         let length = (item["label"] as? String)?.count ?? 0
@@ -271,8 +278,11 @@ final class NativeGlassControls: UIView {
       scroller.contentSize = selector.bounds.size
       let slot = width / CGFloat(items.count)
       let selected = CGFloat(max(0, selector.selectedSegmentIndex))
-      scroller.scrollRectToVisible(CGRect(x: selected * slot, y: 0,
-                                         width: slot, height: bounds.height), animated: false)
+      if revealSelection && !scroller.isDragging && !scroller.isDecelerating {
+        scroller.scrollRectToVisible(CGRect(x: selected * slot, y: 0,
+                                           width: slot, height: bounds.height), animated: false)
+        revealSelection = false
+      }
     }
     if let toggle {
       toggle.sizeToFit()

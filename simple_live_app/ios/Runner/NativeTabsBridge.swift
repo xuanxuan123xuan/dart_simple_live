@@ -49,6 +49,10 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       name: "simple_live/ios_tabs", binaryMessenger: registrar.messenger()
     )
     super.init()
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(accessibilityChanged),
+      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil
+    )
     if #available(iOS 26.0, *) {
       registrar.register(NativeTopBarFactory(registrar: registrar),
                          withId: "simple_live/ios_top_bar")
@@ -82,6 +86,13 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  @objc private func accessibilityChanged() {
+    guard let session else { return }
+    channel.invokeMethod("accessibilityChanged", arguments: [
+      "session": session, "reduceTransparency": UIAccessibility.isReduceTransparencyEnabled
+    ])
   }
 
   @available(iOS 26.0, *)
@@ -135,6 +146,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
       self.lastInsets = insets
       if let reply = self.pendingConfiguration {
         self.pendingConfiguration = nil
+        self.accessibilityChanged()
         reply(insets)
         return
       }

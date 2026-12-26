@@ -6152,6 +6152,7 @@ class LiveRoomController extends PlayerController
               tagMenu: tags.isEmpty
                   ? null
                   : GlassPopupMenu<String>(
+                      nativeSymbol: selected == null ? 'tag' : 'tag.fill',
                       tooltip:
                           selected == null ? '按标签筛选' : '当前标签：${selected.tag}',
                       selectedValue: selected?.id ?? '',
@@ -6426,7 +6427,7 @@ class LiveRoomController extends PlayerController
         shrinkWrap: true,
         children: [
           Obx(
-            () => SwitchListTile(
+            () => GlassSwitchTile(
               title: Text(
                 "启用定时关闭",
                 style: Get.textTheme.titleMedium,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class FollowGroupBar extends StatelessWidget {
@@ -35,6 +37,40 @@ class FollowGroupBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    return ValueListenableBuilder<String?>(
+      valueListenable: IosNativeTabs.session,
+      builder: (context, session, _) {
+        if (session == null) return _flutterGroup(context, colors);
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 334),
+          child: Row(
+            children: [
+              Expanded(
+                child: IosSegments(
+                  items: [
+                    for (final entry in _groups)
+                      IosSegment(entry.$1.name, entry.$2)
+                  ],
+                  height: 44,
+                  selectedIndex:
+                      _groups.indexWhere((entry) => entry.$1 == group),
+                  onSelected: (index) => onGroupChanged(_groups[index].$1),
+                  fallback: Row(children: [
+                    for (final (mode, label, _) in _groups)
+                      Expanded(child: _groupButton(context, mode, label, null)),
+                  ]),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SizedBox.square(dimension: 44, child: _sortButton(colors)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _flutterGroup(BuildContext context, ColorScheme colors) {
     final style = Theme.of(context).textTheme.labelLarge;
     return GlassSurface(
       radius: 18,

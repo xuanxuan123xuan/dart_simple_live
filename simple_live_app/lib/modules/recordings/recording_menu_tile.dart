@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/modules/live_room/live_room_recording_coordinator.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 /// Shared by the room's top-right More sheet and fullscreen More panel.
 class RecordingMenuTile extends StatelessWidget {
@@ -11,7 +12,7 @@ class RecordingMenuTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: recording,
-        builder: (context, _) => SwitchListTile(
+        builder: (context, _) => GlassSwitchTile(
           key: const ValueKey('live-room-recording-switch'),
           secondary: Icon(Icons.fiber_manual_record,
               color: recording.active ? Colors.redAccent : null),

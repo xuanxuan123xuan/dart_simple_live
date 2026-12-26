@@ -7,8 +7,10 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/app_update_model.dart';
 import 'package:simple_live_app/modules/mine/update/app_update_controller.dart';
 import 'package:simple_live_app/services/cache_service.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
+import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 class AppUpdatePage extends GetView<AppUpdateController> {
@@ -25,7 +27,7 @@ class AppUpdatePage extends GetView<AppUpdateController> {
           children: [
             _sectionTitle('自动检测'),
             SettingsCard(
-              child: SwitchListTile(
+              child: GlassSwitchTile(
                 secondary: const Icon(Remix.notification_badge_line),
                 title: const Text('自动检测更新'),
                 subtitle: const Text('启动后静默检查，发现新版时显示提示'),
@@ -40,24 +42,40 @@ class AppUpdatePage extends GetView<AppUpdateController> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SegmentedButton<AppUpdateChannel>(
-                      segments: const [
-                        ButtonSegment(
-                          value: AppUpdateChannel.stable,
-                          label: Text('stable'),
-                          icon: Icon(Icons.verified_outlined),
-                        ),
-                        ButtonSegment(
-                          value: AppUpdateChannel.dev,
-                          label: Text('dev'),
-                          icon: Icon(Icons.code),
-                        ),
-                      ],
-                      selected: {controller.selectedChannel.value},
-                      onSelectionChanged: controller.loading.value
-                          ? null
-                          : (value) => controller.changeChannel(value.first),
-                    ),
+                    IosSegments(
+                        items: const [
+                          IosSegment('stable', 'stable',
+                              symbol: 'checkmark.seal'),
+                          IosSegment('dev', 'dev',
+                              symbol: 'chevron.left.forwardslash.chevron.right')
+                        ],
+                        enabled: !controller.loading.value,
+                        selectedIndex: controller.selectedChannel.value ==
+                                AppUpdateChannel.stable
+                            ? 0
+                            : 1,
+                        onSelected: (i) => controller.changeChannel(i == 0
+                            ? AppUpdateChannel.stable
+                            : AppUpdateChannel.dev),
+                        fallback: SegmentedButton<AppUpdateChannel>(
+                          segments: const [
+                            ButtonSegment(
+                              value: AppUpdateChannel.stable,
+                              label: Text('stable'),
+                              icon: Icon(Icons.verified_outlined),
+                            ),
+                            ButtonSegment(
+                              value: AppUpdateChannel.dev,
+                              label: Text('dev'),
+                              icon: Icon(Icons.code),
+                            ),
+                          ],
+                          selected: {controller.selectedChannel.value},
+                          onSelectionChanged: controller.loading.value
+                              ? null
+                              : (value) =>
+                                  controller.changeChannel(value.first),
+                        )),
                     AppStyle.vGap12,
                     Row(
                       children: [

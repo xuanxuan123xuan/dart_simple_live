@@ -1355,6 +1355,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                   ignoring: !_showVolumeSlider,
                   child: Obx(
                     () => ImmersiveVolumeSlider(
+                      inlineVisible: _showVolumeSlider,
                       value: controller.volume.value,
                       muteTooltip: "静音此直播间",
                       onChanged: controller.setVolume,
