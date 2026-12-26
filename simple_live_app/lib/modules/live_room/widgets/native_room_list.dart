@@ -21,7 +21,10 @@ Map<String, Object> roomListRow(
       'label': label,
       if (section != null) 'section': section,
       if (subtitle != null && subtitle.isNotEmpty) 'subtitle': subtitle,
-      if (image != null && image.isNotEmpty) 'image': image,
+      if (image != null && image.startsWith('asset://'))
+        'asset': image.substring('asset://'.length)
+      else if (image != null && image.isNotEmpty)
+        'image': image.startsWith('//') ? 'https:$image' : image,
       if (symbol != null) 'symbol': symbol,
       if (kind != null) 'kind': kind,
       if (holdLabel != null) ...{'hold': true, 'holdLabel': holdLabel},

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
@@ -12,6 +13,7 @@ import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/modules/live_room/widgets/live_room_quick_access_panel.dart';
 import 'package:simple_live_app/services/live_link_health_models.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 void main() {
@@ -143,6 +145,84 @@ void main() {
     showQuickAccess(controller);
     expect(controller.historyPageCalls, 1);
     expect(find.byType(LiveRoomQuickAccessPanel), findsNothing);
+  });
+
+  testWidgets('native diagnostics copies playback values and retests',
+      (tester) async {
+    final controller = _PanelController();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    String? copied;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: LiveRoomQuickAccessPanel(
+          controller: controller,
+          onOpenItem: null,
+          onClose: () {},
+          initialDiagnostics: true,
+          nativeDiagnostics: true,
+        ),
+      ),
+    ));
+    await tester.pump();
+    IosNativeList list() => tester.widget(find.byType(IosNativeList));
+    expect(controller.diagnosticsActive, isTrue);
+    expect(controller.diagnosticReads, 1);
+    expect(
+        list().actions.any((action) => action['id'] == 'panel-back'), isFalse);
+    expect(
+        list()
+            .items
+            .singleWhere((row) => row['id'] == 'playback:视频编码')['subtitle'],
+        'H.264');
+    list().onEvent('playback:视频编码', 'tap', null);
+    await tester.pump();
+    expect(copied, '视频编码\nH.264');
+    list().onEvent('retry', 'tap', null);
+    await tester.pump();
+    expect(controller.diagnosticReads, 2);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(controller.diagnosticsActive, isFalse);
+  });
+
+  testWidgets('native Huya rank keeps visible scores and switches types',
+      (tester) async {
+    final controller = _PanelController()
+      ..rxSite.value = Sites.allSites[Constant.kHuya]!
+      ..contributionRanks.add(LiveContributionRankItem(
+        rank: 1,
+        userName: '主播',
+        avatar: '//example.test/avatar.png',
+        scoreText: '1000',
+      ));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: NativeLiveContributionRankPanel(
+          controller: controller,
+          onClose: () {},
+        ),
+      ),
+    ));
+    await tester.pump();
+    IosNativeList list() => tester.widget(find.byType(IosNativeList));
+    Map<String, Object> row() => list()
+        .items
+        .firstWhere((row) => (row['id'] as String).startsWith('rank:'));
+    expect(row()['subtitle'], '1,000');
+    expect(row()['image'], 'https://example.test/avatar.png');
+    expect(controller.rankRequests, 1);
+    list().onEvent('huya-rank', 'change', 4);
+    await tester.pump();
+    expect(controller.huyaRankType.value, HuyaRankType.vip);
+    expect(row()['subtitle'], isNull);
   });
 
   for (final size in [const Size(390, 700), const Size(1280, 720)]) {
@@ -311,18 +391,29 @@ class _PanelController extends Fake implements LiveRoomController {
   @override
   final contributionRankUpdatedAt = Rx<DateTime?>(null);
   @override
+  final huyaRankType = HuyaRankType.interaction.obs;
+  @override
+  String get contributionRankTitle => '排行榜';
+  @override
+  Future<void> selectHuyaRank(HuyaRankType type) async =>
+      huyaRankType.value = type;
+  @override
   Future<void> fetchContributionRank({bool forceRefresh = false}) async {
     if (forceRefresh) rankRequests++;
   }
 
   bool diagnosticsActive = false;
+  int diagnosticReads = 0;
   @override
   void setPlaybackDiagnosticsActive(bool active) => diagnosticsActive = active;
   @override
   String get currentNetworkDiagnosePlaybackUrl => '';
   @override
-  Future<List<MapEntry<String, String>>> readPlaybackDiagnosticRows() async =>
-      [];
+  Future<List<MapEntry<String, String>>> readPlaybackDiagnosticRows() async {
+    diagnosticReads++;
+    return const [MapEntry('视频编码', 'H.264')];
+  }
+
   @override
   LiveLinkHealthSnapshot? get currentLiveLinkHealthSnapshot => null;
 }

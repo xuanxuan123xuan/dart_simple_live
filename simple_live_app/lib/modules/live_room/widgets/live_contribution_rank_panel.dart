@@ -51,7 +51,8 @@ class _NativeLiveContributionRankPanelState
     return Obx(() {
       final isHuya = controller.site.id == Constant.kHuya;
       final isDouyu = controller.site.id == Constant.kDouyu;
-      final huyaType = controller.huyaRankType.value;
+      final huyaType =
+          isHuya ? controller.huyaRankType.value : HuyaRankType.interaction;
       final isVipList = isHuya && huyaType == HuyaRankType.vip;
       final huyaTypes = huyaRankTabs.keys.toList();
       final loading = controller.contributionRankLoading.value;
@@ -151,6 +152,7 @@ Map<String, Object> _nativeRankRow(
   required bool isVipList,
 }) {
   final subtitle = [
+    if (!isVipList) _formatRankMetric(item.scoreText),
     if ((item.userLevelText ?? '').isNotEmpty)
       item.userLevelText!
     else if ((item.userLevel ?? 0) > 0)
@@ -166,7 +168,6 @@ Map<String, Object> _nativeRankRow(
     id,
     '${item.rank}. ${item.userName}',
     subtitle: subtitle,
-    value: isVipList ? null : _formatRankMetric(item.scoreText),
     image: item.avatar,
     symbol: !isVipList && item.rank >= 1 && item.rank <= 3
         ? 'medal'
@@ -760,7 +761,7 @@ class _RankPanelState extends State<_RankPanel> {
   String get _scoreLabel => _rankScoreLabel(
         isHuya: _isHuya,
         isDouyu: _isDouyu,
-        huyaType: _huyaType,
+        huyaType: _isHuya ? _huyaType : HuyaRankType.interaction,
         scoresUnavailable: _scoresUnavailable,
       );
 }

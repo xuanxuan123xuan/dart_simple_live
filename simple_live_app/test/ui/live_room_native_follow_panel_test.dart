@@ -157,6 +157,8 @@ class _Room extends Fake implements LiveRoomController {
 
 class _Follows extends FollowService {
   @override
+  // Keep production refresh timers out of the widget tests.
+  // ignore: must_call_super
   void onInit() {}
 
   @override
