@@ -136,6 +136,40 @@ void main() {
     ]);
   });
 
+  test('manual Xiaohongshu room change drops the previous host', () async {
+    final site = _RecordingXiaohongshuSite();
+    final loader = LiveRoomDetailLoader(
+      site: site,
+      roomId: '12345678',
+      xiaohongshuHostId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    await loader.load(site: site, roomId: '87654321');
+    expect(site.calls.single, ('87654321', null));
+    expect(loader.xiaohongshuHostId, isNull);
+  });
+
+  test('late Xiaohongshu detail cannot overwrite a newer host', () async {
+    const host = 'bbbbbbbbbbbbbbbbbbbbbbbb';
+    final site = _RecordingXiaohongshuSite();
+    final loader = LiveRoomDetailLoader(
+      site: site,
+      roomId: '12345678',
+      xiaohongshuHostId: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+    );
+    final pending = site.nextRequest = Completer<void>();
+    final old = loader.load(site: site, roomId: '12345678');
+    await loader.load(
+      site: site,
+      roomId: '87654321',
+      xiaohongshuHostId: host,
+    );
+    pending.complete();
+    await old;
+    expect(loader.xiaohongshuHostId, host);
+    await loader.load(site: site, roomId: '87654321');
+    expect(site.calls.last, ('87654321', host));
+  });
+
   testWidgets('share anchor reaches the HTTP request through navigation',
       (tester) async {
     const roomId = '7696440023213673256';
@@ -300,6 +334,7 @@ class _RecordingDouyinSite extends DouyinSite {
 }
 
 class _RecordingXiaohongshuSite extends XiaohongshuSite {
+  Completer<void>? nextRequest;
   final calls = <(String, String?)>[];
   String? resolvedRoomId;
 
@@ -309,6 +344,9 @@ class _RecordingXiaohongshuSite extends XiaohongshuSite {
     String? hostId,
   }) async {
     calls.add((roomId, hostId));
+    final pending = nextRequest;
+    nextRequest = null;
+    if (pending != null) await pending.future;
     final resolved = resolvedRoomId ?? roomId;
     final snapshot = XiaohongshuRoomSnapshot(
       roomId: resolved,
