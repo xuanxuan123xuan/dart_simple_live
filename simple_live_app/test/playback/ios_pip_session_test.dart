@@ -15,6 +15,11 @@ void main() {
   bool? needsSwitch;
   late bool prepare;
   PlatformException? startFailure;
+  final rejected = PlatformException(code: 'pip_start_failed', details: {
+    'domain': 'AVKitErrorDomain',
+    'code': -1001,
+    'reason': '视频窗口未激活',
+  });
 
   Future<void> open({Future<void> Function()? activateAudio}) => session.start(
         handle: 42,
@@ -139,7 +144,80 @@ void main() {
     expect(calls, ['check', 'audio', 'start', 'restore:false']);
   });
 
-  test('AVKit failure preserves the native error and allows another request',
+  test('AVKit -1001 retries once without replacing the renderer again',
+      () async {
+    const audio = MethodChannel('simple_live/ios_pip_active_audio_test');
+    final service = BackgroundPlaybackService.test(channel: audio);
+    messenger.setMockMethodCallHandler(audio, (call) async {
+      calls.add('audio:${call.method}');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(audio, null));
+    await service.start();
+    await service.start();
+    expect(calls, ['audio:start']);
+    calls.clear();
+    startFailure = rejected;
+    await open(activateAudio: () async {
+      if (calls.contains('start')) startFailure = null;
+      await service.start(requireAudioSession: true);
+    });
+    await send('pause');
+    await session.stop();
+    expect(calls, [
+      'check',
+      'audio:start',
+      'video:false',
+      'prepare',
+      'video:true',
+      'start',
+      'audio:start',
+      'start',
+      'pause',
+      'stop',
+    ]);
+  });
+
+  test('persistent -1001 reports the system reason and detaches', () async {
+    needsSwitch = false;
+    startFailure = rejected;
+    await expectLater(
+      open(),
+      throwsA(isA<PlatformException>().having(
+        IosPipSession.failureMessage,
+        'user message',
+        allOf(contains('-1001'), contains('视频窗口未激活')),
+      )),
+    );
+    await send('pause');
+    await session.stop();
+    expect(calls, ['check', 'audio', 'start', 'audio', 'start']);
+  });
+
+  test('closing during reactivation cancels the retry', () async {
+    needsSwitch = false;
+    startFailure = rejected;
+    await expectLater(
+      open(activateAudio: () async {
+        calls.add('audio');
+        if (calls.contains('start')) await session.stop();
+      }),
+      throwsStateError,
+    );
+    expect(calls, ['check', 'audio', 'start', 'audio', 'stop']);
+  });
+
+  test('a different error domain with code -1001 does not retry', () async {
+    needsSwitch = false;
+    startFailure = PlatformException(code: 'pip_start_failed', details: {
+      'domain': 'NSURLErrorDomain',
+      'code': -1001,
+    });
+    await expectLater(open(), throwsA(isA<PlatformException>()));
+    expect(calls, ['check', 'audio', 'start']);
+  });
+
+  test('legacy failure preserves the native error and allows another request',
       () async {
     needsSwitch = false;
     startFailure = PlatformException(code: 'pip_start_failed', details: -1001);

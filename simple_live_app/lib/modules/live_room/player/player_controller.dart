@@ -234,8 +234,9 @@ mixin PlayerMixin {
           UnsupportedError() => '设备不支持小窗播放',
           PlatformException(code: 'AUDIO_SESSION_START_FAILED') =>
             '小窗启动失败，无法激活音频会话',
-          PlatformException(code: 'pip_start_failed', details: final code) =>
-            '系统未能启动画中画（错误 $code）',
+          PlatformException(code: 'pip_no_window') => '请回到直播间前台后再开启画中画',
+          PlatformException(code: 'pip_start_failed') =>
+            IosPipSession.failureMessage(error),
           PlatformException(code: 'pip_timeout', message: 'no_frame') =>
             '小窗未收到视频画面，请刷新直播后重试',
           PlatformException(code: 'pip_timeout') => '等待系统启动画中画超时',

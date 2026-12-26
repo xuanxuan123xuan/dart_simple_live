@@ -8,8 +8,8 @@ public class VideoOutputManager: NSObject {
   private let registry: FlutterTextureRegistry
   private var videoOutputs = [Int64: VideoOutput]()
 
-  func registerPictureInPicture(messenger: FlutterBinaryMessenger) {
-    let channel = FlutterMethodChannel(name: "simple_live/ios_pip", binaryMessenger: messenger)
+  func registerPictureInPicture(registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(name: "simple_live/ios_pip", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [weak self] call, result in
       guard let args = call.arguments as? [String: Any],
             let handle = args["handle"] as? Int64,
@@ -23,7 +23,12 @@ public class VideoOutputManager: NSObject {
       case "prepare":
         output.prepareSoftwareOutput { ready in result(ready) }
       case "start":
-        output.startPictureInPicture(handle: handle, channel: channel, result: result)
+        // The implicit engine can register before the Flutter view is attached.
+        guard let host = registrar.viewController?.viewIfLoaded else {
+          result(FlutterError(code: "pip_no_window", message: nil, details: nil))
+          return
+        }
+        output.startPictureInPicture(handle: handle, channel: channel, host: host, result: result)
       case "playing":
         output.pictureInPicture?.playing = args["playing"] as? Bool ?? false
         result(nil)

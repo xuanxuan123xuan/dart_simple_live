@@ -28,7 +28,7 @@ public class MediaKitVideoPlugin: NSObject, FlutterPlugin {
       utils: utils
     )
     registrar.addMethodCallDelegate(instance, channel: channel)
-    instance.videoOutputManager.registerPictureInPicture(messenger: binaryMessenger)
+    instance.videoOutputManager.registerPictureInPicture(registrar: registrar)
   }
 
   private let channel: FlutterMethodChannel

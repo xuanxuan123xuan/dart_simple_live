@@ -14,6 +14,16 @@ class IosPipSession {
   int? _handle;
   bool _requested = false;
 
+  static String failureMessage(PlatformException error) {
+    final details = error.details;
+    if (details is! Map) return '系统未能启动画中画（错误 $details）';
+    final reason = details['reason'] ?? details['underlying'];
+    final code = details['code'];
+    return reason == null
+        ? '系统未能启动画中画（${details['domain']} $code）'
+        : '画中画启动失败（$code）\n$reason';
+  }
+
   Future<void> start({
     required int handle,
     required Future<void> Function(bool) setVideoEnabled,
@@ -51,8 +61,27 @@ class IosPipSession {
       checkCurrent();
       channel.setMethodCallHandler(_receive);
       _requested = true;
-      if (await channel.invokeMethod<bool>('start', args) != true) {
-        throw StateError('PiP failed to start');
+      Future<void> startNative() async {
+        if (await channel.invokeMethod<bool>('start', args) != true) {
+          throw StateError('PiP failed to start');
+        }
+      }
+
+      try {
+        await startNative();
+      } on PlatformException catch (error) {
+        // AVKit has already torn down the rejected source. Retry once with
+        // a fresh controller, keeping the live connection and renderer.
+        if (error.code != 'pip_start_failed' ||
+            error.details is! Map ||
+            error.details['domain'] != 'AVKitErrorDomain' ||
+            error.details['code'] != -1001) {
+          rethrow;
+        }
+        checkCurrent();
+        await activateAudio();
+        checkCurrent();
+        await startNative();
       }
     } catch (_) {
       if (_handle == handle) _detach();

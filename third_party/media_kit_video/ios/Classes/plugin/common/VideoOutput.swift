@@ -131,10 +131,14 @@ public class VideoOutput: NSObject {
     }
   }
 
-  func startPictureInPicture(handle: Int64, channel: FlutterMethodChannel, result: @escaping FlutterResult) {
-    guard !needsSoftwareOutput, pictureInPicture == nil,
-          let session = LivePictureInPicture(handle: handle, channel: channel) else {
+  func startPictureInPicture(handle: Int64, channel: FlutterMethodChannel, host: UIView,
+                             result: @escaping FlutterResult) {
+    guard !needsSoftwareOutput, pictureInPicture == nil else {
       result(false)
+      return
+    }
+    guard let session = LivePictureInPicture(handle: handle, channel: channel, host: host) else {
+      result(FlutterError(code: "pip_no_window", message: nil, details: nil))
       return
     }
     pictureInPicture = session

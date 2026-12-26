@@ -52,8 +52,11 @@ class BackgroundPlaybackService {
       return;
     }
     return _enqueue(() async {
-      if (_running) return;
+      // Another player can release the shared iOS audio session while the
+      // background service is still running. PiP needs a fresh activation.
+      if (_running && !requireAudioSession) return;
       await _channel.invokeMethod('start');
+      if (_running) return;
       _running = true;
       final metadata = _metadata;
       if (metadata != null) {

@@ -1,6 +1,13 @@
 import AVFoundation
 import AVKit
 import Flutter
+import UIKit
+
+// Give AVKit a view-backed layer with an unambiguous owning UIWindowScene.
+private final class PipSourceView: UIView {
+  override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+  var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+}
 
 /// A single manual PiP session, owned by the existing libmpv video output.
 /// All AVKit operations and Flutter messages run on the platform thread.
@@ -12,11 +19,12 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
 
   private let handle: Int64
   private let channel: FlutterMethodChannel
-  private let layer = AVSampleBufferDisplayLayer()
+  private weak var host: UIView?
+  private let sourceView = PipSourceView()
+  private var layer: AVSampleBufferDisplayLayer { sourceView.displayLayer }
   private var controller: AVPictureInPictureController!
   private var startResult: FlutterResult?
   private var onFinish: (() -> Void)?
-  private var readiness: NSKeyValueObservation?
   private var requested = false
   private var restoring = false
   private var format: CMVideoFormatDescription?
@@ -27,21 +35,21 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
     }
   }
 
-  init?(handle: Int64, channel: FlutterMethodChannel) {
-    guard Self.isSupported, UIApplication.shared.applicationState == .active,
-          let window = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive })?.keyWindow else {
+  init?(handle: Int64, channel: FlutterMethodChannel, host: UIView) {
+    guard Self.isSupported, let window = host.window,
+          window.windowScene?.activationState == .foregroundActive else {
       return nil
     }
     self.handle = handle
     self.channel = channel
+    self.host = host
     super.init()
-    // Keep the source in the window hierarchy behind Flutter. No overlay
-    // obscures the room controls, and AVKit can animate back into this window.
-    layer.frame = window.bounds
+    // Keep the source behind the Flutter surface without hiding or detaching it.
+    sourceView.frame = window.bounds
+    sourceView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    sourceView.isUserInteractionEnabled = false
     layer.videoGravity = .resizeAspect
-    window.layer.insertSublayer(layer, at: 0)
+    window.insertSubview(sourceView, at: 0)
     let source = AVPictureInPictureController.ContentSource(
       sampleBufferDisplayLayer: layer, playbackDelegate: self)
     controller = AVPictureInPictureController(contentSource: source)
@@ -53,13 +61,11 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
   func start(result: @escaping FlutterResult, onFinish: @escaping () -> Void) {
     self.startResult = result
     self.onFinish = onFinish
-    readiness = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
-      DispatchQueue.main.async { self?.startIfReady() }
-    }
+    waitForDisplay()
     DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
       guard let self = self, self.startResult != nil else { return }
-      let reason = !self.lastFrame.isValid ? "no_frame" :
-        (self.requested ? "start_timeout" : "not_possible")
+      let reason = self.requested ? "start_timeout" :
+        (self.frameReady ? "not_possible" : "no_frame")
       if self.requested { self.controller.stopPictureInPicture() }
       self.finish(error: FlutterError(code: "pip_timeout", message: reason, details: nil))
     }
@@ -92,14 +98,30 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
     }
     layer.enqueue(sample)
     lastFrame = now
-    startIfReady()
   }
 
-  private func startIfReady() {
-    guard !requested, startResult != nil, lastFrame.isValid,
-          controller.isPictureInPicturePossible else { return }
+  private var frameReady: Bool {
+    guard lastFrame.isValid, layer.status == .rendering else { return false }
+    if #available(iOS 17.4, *) { return layer.isReadyForDisplay }
+    return true
+  }
+
+  // Enqueueing a sample and presenting it are asynchronous. Check both the
+  // renderer and AVKit outside the render callback, even for a stalled stream.
+  private func waitForDisplay() {
+    guard !requested, startResult != nil else { return }
+    guard let window = sourceView.window, window === host?.window,
+          window.windowScene?.activationState == .foregroundActive else {
+      finish(error: FlutterError(code: "pip_no_window", message: nil, details: nil))
+      return
+    }
+    guard frameReady, controller.isPictureInPicturePossible else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self] in
+        self?.waitForDisplay()
+      }
+      return
+    }
     requested = true
-    readiness = nil
     controller.startPictureInPicture()
   }
 
@@ -111,11 +133,10 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
   private func finish(error: FlutterError? = nil) {
     guard let cleanup = onFinish else { return }
     onFinish = nil
-    readiness = nil
     controller.delegate = nil
     controller.contentSource = nil
     layer.flushAndRemoveImage()
-    layer.removeFromSuperlayer()
+    sourceView.removeFromSuperview()
     cleanup()
     if let result = startResult {
       startResult = nil
@@ -137,10 +158,16 @@ final class LivePictureInPicture: NSObject, AVPictureInPictureControllerDelegate
   func pictureInPictureController(_ controller: AVPictureInPictureController,
                                   failedToStartPictureInPictureWithError error: Error) {
     let failure = error as NSError
+    let underlying = failure.userInfo[NSUnderlyingErrorKey] as? NSError
+    var details: [String: Any] = ["domain": failure.domain, "code": failure.code]
+    details["reason"] = failure.localizedFailureReason ?? underlying?.localizedFailureReason
+    if let cause = underlying {
+      details["underlying"] = "\(cause.domain) (\(cause.code))"
+    }
     finish(error: FlutterError(
       code: "pip_start_failed",
-      message: "\(failure.domain): \(failure.localizedDescription)",
-      details: failure.code
+      message: failure.localizedDescription,
+      details: details
     ))
   }
 
