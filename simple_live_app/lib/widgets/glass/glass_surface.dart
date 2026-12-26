@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
@@ -112,7 +113,10 @@ class GlassSurface extends StatelessWidget {
       final side =
           showBorder ? BorderSide(color: borderColor) : BorderSide.none;
       return Material(
-        color: fallbackColor,
+        color: Theme.of(context).iosGlass?.reduceTransparency == true
+            ? Color.alphaBlend(fallbackColor,
+                isVideoChrome ? Colors.black : colors.surface.withAlpha(255))
+            : fallbackColor,
         clipBehavior: clipBehavior,
         shape: circular
             ? CircleBorder(side: side)

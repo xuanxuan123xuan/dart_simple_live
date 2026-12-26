@@ -14,7 +14,7 @@ class SettingsCard extends StatelessWidget {
     if (glass != null) {
       return Material(
         color: theme.colorScheme.surfaceContainerLow.withAlpha(
-          MediaQuery.highContrastOf(context) ? 255 : 218,
+          glass.reduceTransparency ? 255 : 218,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),

@@ -1,12 +1,40 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 void main() {
+  testWidgets('reduce transparency alone makes cards and overlays opaque',
+      (tester) async {
+    final session = ValueNotifier<String?>('ready');
+    final reduce = IosNativeTabs.reduceTransparency as ValueNotifier<bool>;
+    addTearDown(() {
+      reduce.value = false;
+      session.dispose();
+    });
+    await tester.pumpWidget(MaterialApp(
+      builder: (_, child) => IosGlassTheme(session: session, child: child!),
+      home: const SettingsCard(
+        child: GlassSurface(
+          fallbackColor: Color(0x55003377),
+          child: Text('内容'),
+        ),
+      ),
+    ));
+    final surfaces = find.descendant(
+        of: find.byType(SettingsCard), matching: find.byType(Material));
+    expect(tester.widgetList<Material>(surfaces).first.color!.a, lessThan(1));
+    reduce.value = true;
+    await tester.pumpAndSettle();
+    expect(tester.widgetList<Material>(surfaces).map((m) => m.color!.a),
+        [1.0, 1.0]);
+  });
+
   testWidgets(
       'theme follows the native session without resetting routes or input',
       (tester) async {

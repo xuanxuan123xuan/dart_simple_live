@@ -6,6 +6,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/log.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 /// Process-wide bridge between app settings and liquid_glass_widgets.
 class AppGlassController {
@@ -43,6 +44,7 @@ class AppGlassController {
     required GlassSurfaceRole role,
   }) {
     final selectedMode = AppSettingsController.instance.glassMode.value;
+    if (Theme.of(context).iosGlass?.reduceTransparency == true) return null;
     final capabilities = AppGlassPlatformCapabilities(
       platform: defaultTargetPlatform,
       isWeb: kIsWeb,

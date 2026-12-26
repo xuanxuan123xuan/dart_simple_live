@@ -5,10 +5,15 @@ import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 /// Shared treatment for controls that stay in Flutter (lists, text editing
 /// and dialogs). A translucent fill and hairline avoid a live blur per row.
 class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
-  const IosGlassStyle({required this.fill, required this.rim});
+  const IosGlassStyle({
+    required this.fill,
+    required this.rim,
+    this.reduceTransparency = false,
+  });
 
   final Color fill;
   final Color rim;
+  final bool reduceTransparency;
 
   ShapeDecoration get capsule => ShapeDecoration(
         color: fill,
@@ -17,7 +22,11 @@ class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
 
   @override
   IosGlassStyle copyWith({Color? fill, Color? rim}) =>
-      IosGlassStyle(fill: fill ?? this.fill, rim: rim ?? this.rim);
+      IosGlassStyle(
+        fill: fill ?? this.fill,
+        rim: rim ?? this.rim,
+        reduceTransparency: reduceTransparency,
+      );
 
   @override
   IosGlassStyle lerp(IosGlassStyle? other, double t) => other == null
@@ -25,6 +34,7 @@ class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
       : IosGlassStyle(
           fill: Color.lerp(fill, other.fill, t)!,
           rim: Color.lerp(rim, other.rim, t)!,
+          reduceTransparency: other.reduceTransparency,
         );
 }
 
@@ -63,6 +73,7 @@ class IosGlassTheme extends StatelessWidget {
     final colors = base.colorScheme;
     final dark = base.brightness == Brightness.dark;
     final glass = IosGlassStyle(
+      reduceTransparency: highContrast,
       fill: highContrast
           ? colors.surfaceContainerHighest
           : colors.onSurface.withAlpha(dark ? 28 : 15),
