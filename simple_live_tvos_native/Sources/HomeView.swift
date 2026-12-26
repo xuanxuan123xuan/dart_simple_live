@@ -45,6 +45,12 @@ struct HomeView: View {
                         .navigationTitle(category?.name ?? "全部直播")
                 case let .openRoom(provider):
                     OpenRoomView(provider: provider) { path = [.room($0)] }
+                case let .xiaohongshuFavorite(room, rooms):
+                    XiaohongshuFavoriteView(room: room) { current in
+                        guard path.last == route else { return }
+                        let queue = rooms.map { $0.key == room.key ? current : $0 }
+                        path[path.count - 1] = .room(current, queue: queue)
+                    }
                 case let .room(room, rooms):
                     ChannelPlayerView(room: room, rooms: rooms, openMultiRoom: openMultiRoom)
                 case let .sync(category):
@@ -217,7 +223,8 @@ struct HomeView: View {
 
             Group {
                 if provider == "xiaohongshu" {
-                    ContentUnavailableView("小红书支持用直播链接进房", systemImage: "link")
+                    ContentUnavailableView("小红书暂不支持搜索主播和直播间", systemImage: "link",
+                                           description: Text("选择「房间号 / 链接」即可通过直播分享链接进房。"))
                 } else if term.isEmpty {
                     ContentUnavailableView("输入主播名或关键词", systemImage: "magnifyingglass")
                 } else {
@@ -268,9 +275,41 @@ enum HomeRoute: Hashable {
     case room(RoomDescriptor, queue: [RoomDescriptor] = [])
     case sync(SyncCategory?)
     case xiaohongshuPhone
+    case xiaohongshuFavorite(RoomDescriptor, queue: [RoomDescriptor])
     case selectMultiRoom
     case multiRoom([RoomDescriptor], seed: RoomPlaybackHandoff?)
     case singleFromMulti(RoomPlaybackHandoff, queue: [RoomDescriptor])
+}
+
+private struct XiaohongshuFavoriteView: View {
+    @EnvironmentObject private var core: NativeCoreClient
+    @EnvironmentObject private var library: LibraryStore
+    @State private var retry = 0
+    @State private var message: String?
+    let room: RoomDescriptor
+    let open: (RoomDescriptor) -> Void
+
+    var body: some View {
+        VStack {
+            if let message {
+                Text(message)
+                Button("重试") { retry += 1 }
+            } else {
+                ProgressView("正在确认主播当前场次")
+            }
+        }
+        .task(id: retry) {
+            message = nil
+            do {
+                let current = try await core.resolveFavorite(room, library: library)
+                try Task.checkCancellation()
+                if current.isLive == true { open(current) }
+                else { message = current.isLive == false ? "主播未开播" : "暂无法确认主播当前场次" }
+            } catch {
+                if !Task.isCancelled { message = "暂无法确认主播当前场次" }
+            }
+        }
+    }
 }
 
 private struct CategoryListView: View {

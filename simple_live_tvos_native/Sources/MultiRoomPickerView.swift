@@ -17,6 +17,7 @@ struct MultiRoomPickerView: View {
     @State private var search = ""
     @State private var link = ""
     @State private var linkAttempt: LinkAttempt?
+    @State private var favoriteAttempt: RoomDescriptor?
     @State private var retry = 0
     @State private var pagination: PageRequest?
     @FocusState private var focusedSource: Source?
@@ -50,6 +51,7 @@ struct MultiRoomPickerView: View {
                         message = nil
                         pagination = nil
                         linkAttempt = nil
+                        favoriteAttempt = nil
                     } label: {
                         HomePill(selected: source == item, quiet: false) { Text(item.rawValue) }
                     }
@@ -98,6 +100,20 @@ struct MultiRoomPickerView: View {
             guard let page else { return }
             await load(page.query, next: true)
             if pagination == page { pagination = nil }
+        }
+        .task(id: favoriteAttempt) {
+            guard let saved = favoriteAttempt else { return }
+            do {
+                let room = try await core.resolveFavorite(saved, library: library)
+                try Task.checkCancellation()
+                guard favoriteAttempt == saved else { return }
+                if room.isLive != true { message = room.isLive == false ? "主播未开播" : "暂无法确认主播当前场次" }
+                else if selection.contains(room) { message = "此房间已选" }
+                else { message = selection.add(room) ? nil : "最多可选 4 路" }
+            } catch {
+                if !Task.isCancelled, favoriteAttempt == saved { message = "暂无法确认主播当前场次" }
+            }
+            if !Task.isCancelled, favoriteAttempt == saved { favoriteAttempt = nil }
         }
         .task(id: resolution) {
             guard let request = resolution else { return }
@@ -213,7 +229,12 @@ struct MultiRoomPickerView: View {
             List(ordered) { room in
                 let included = selection.contains(room)
                 Button {
-                    message = selection.toggle(room) ? nil : "最多可选 4 路"
+                    if source == .favorites, room.provider == "xiaohongshu", !included {
+                        message = "正在确认主播当前场次"
+                        favoriteAttempt = room
+                    } else {
+                        message = selection.toggle(room) ? nil : "最多可选 4 路"
+                    }
                 } label: {
                     HStack {
                         Image(systemName: included ? "checkmark.circle.fill" : "circle")

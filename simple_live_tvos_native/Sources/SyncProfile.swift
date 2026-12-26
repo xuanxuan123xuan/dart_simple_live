@@ -249,7 +249,8 @@ struct SyncProfile {
             rooms.append((RoomDescriptor(provider: site, roomId: id,
                                          title: title.isEmpty ? (name.isEmpty ? id : name) : title,
                                          cover: normalizedImage(cover.isEmpty ? (row["face"] as? String ?? "") : cover),
-                                         userName: name), row))
+                                         userName: name, xiaohongshuHostId: site == "xiaohongshu"
+                                            ? (row["xiaohongshuHostId"] as? String).flatMap(XiaohongshuFavorite.hostID) : nil), row))
         }
         return rooms
     }

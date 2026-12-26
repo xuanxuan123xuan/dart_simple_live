@@ -325,6 +325,9 @@ private struct MultiRoomPaneControls: View {
                 Toggle("本路弹幕", isOn: Binding(get: { session.danmakuOverride == true },
                                                set: { session.danmakuOverride = $0 }))
                 if let audience = session.audience { Text("在线 \(audience)").monospacedDigit() }
+                if let stats = session.interaction, session.danmakuError == nil {
+                    Text("本轮评论 \(stats.received) · 新增 \(stats.emitted)").font(.caption).foregroundStyle(.secondary)
+                }
                 if let message = session.danmakuError {
                     Text(message).font(.caption).foregroundStyle(.secondary)
                     if session.room.provider == "xiaohongshu" {

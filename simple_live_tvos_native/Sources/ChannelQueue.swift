@@ -79,7 +79,7 @@ struct ChannelPlayerView: View {
         for target in targets {
             guard canRotate(request, from: original) else { return }
             do {
-                let resolved = try await core.service(target.provider).resolveRoom(target.roomId)
+                let resolved = try await core.resolveFavorite(target, library: library)
                 guard canRotate(request, from: original) else { return }
                 let alreadyAttempted = rotation.hasAttempted(resolved)
                 rotation.markAttempted(target)
@@ -112,6 +112,10 @@ struct ChannelPlayerView: View {
 
 struct PlayerChannelList: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var core: NativeCoreClient
+    @EnvironmentObject private var library: LibraryStore
+    @State private var checking: RoomDescriptor?
+    @State private var message: String?
     let current: RoomDescriptor
     let rooms: [RoomDescriptor]
     let title: String
@@ -152,6 +156,7 @@ struct PlayerChannelList: View {
             if rooms.isEmpty {
                 ContentUnavailableView("暂无收藏", systemImage: "star")
             }
+            if let message { Text(message).font(.caption) }
             List(rooms) { room in
                 Button { choose(room) } label: {
                     VStack(alignment: .leading, spacing: 3) {
@@ -164,10 +169,32 @@ struct PlayerChannelList: View {
             }
         }
         .padding(32)
+        .task(id: checking) {
+            guard let saved = checking else { return }
+            do {
+                let resolved = try await core.resolveFavorite(saved, library: library)
+                try Task.checkCancellation()
+                guard checking == saved else { return }
+                if resolved.isLive == true {
+                    dismiss()
+                    if resolved.key != current.key { select(resolved) }
+                } else {
+                    message = resolved.isLive == false ? "主播未开播" : "暂无法确认主播当前场次"
+                }
+            } catch {
+                if !Task.isCancelled { message = "暂无法确认主播当前场次" }
+            }
+            if !Task.isCancelled, checking == saved { checking = nil }
+        }
     }
 
     private func choose(_ room: RoomDescriptor?) {
         guard let room else { return }
+        if queue == nil, room.provider == "xiaohongshu", room.key != current.key {
+            checking = room
+            message = "正在确认主播当前场次"
+            return
+        }
         dismiss()
         if room.key != current.key { select(room) }
     }

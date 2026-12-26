@@ -40,6 +40,7 @@ struct RoomDescriptor: Identifiable, Hashable, Codable, Sendable {
     let userName: String
     var isLive: Bool? = nil
     var audience: String? = nil
+    var xiaohongshuHostId: String? = nil
 
     var id: String { key }
     var key: String { "\(provider):\(roomId)" }
@@ -173,7 +174,7 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
     }
 
     func response(_ endpoint: String, query: [String: String] = [:], headers: [String: String] = [:],
-                  form: [String: String]? = nil, returnRateLimit: Bool = false) async throws -> (Data, HTTPURLResponse) {
+                  form: [String: String]? = nil, acceptedStatusCodes: Set<Int> = []) async throws -> (Data, HTTPURLResponse) {
         guard var parts = URLComponents(string: endpoint), parts.scheme == "https", parts.host != nil,
               parts.user == nil, parts.password == nil else {
             throw LiveProviderError.invalidResponse
@@ -205,13 +206,12 @@ final class ProviderHTTP: NSObject, URLSessionTaskDelegate, @unchecked Sendable 
             throw LiveProviderError.serviceUnavailable
         }
         guard let response = result.1 as? HTTPURLResponse else { throw LiveProviderError.invalidResponse }
+        if acceptedStatusCodes.contains(response.statusCode) { return (result.0, response) }
         switch response.statusCode {
         case 200..<300: return (result.0, response)
         case 300..<400 where !followsRedirects: return (result.0, response)
         case 401, 403, 406: throw LiveProviderError.authenticationRequired
-        case 412, 429:
-            if returnRateLimit { return (result.0, response) }
-            throw LiveProviderError.rateLimited
+        case 412, 429: throw LiveProviderError.rateLimited
         default: throw LiveProviderError.serviceUnavailable
         }
     }

@@ -191,7 +191,11 @@ struct PlayerView: View {
                 }
                 if let qualityRecoveryMessage = session.qualityRecoveryMessage { Text(qualityRecoveryMessage).font(.caption).foregroundStyle(.secondary) }
                 if let audience = session.audience { Text("在线 \(audience)").font(.caption).monospacedDigit() }
-                if let danmakuError = session.danmakuError { Text(danmakuError).font(.caption).foregroundStyle(.secondary) }
+                if let danmakuError = session.danmakuError {
+                    Text(danmakuError).font(.caption).foregroundStyle(.secondary)
+                } else if let stats = session.interaction {
+                    Text("本轮评论 \(stats.received) · 新增 \(stats.emitted)").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
             }
             playbackActions
@@ -270,9 +274,9 @@ struct PlayerView: View {
                 .focused($focusedControl, equals: .reconnectDanmaku)
                 .accessibilityIdentifier("player-danmaku-reconnect")
             }
-            let isFavorite = library.isFavorite(room)
+            let isFavorite = library.isFavorite(session.libraryRoom)
             Button {
-                library.toggleFavorite(room)
+                library.toggleFavorite(session.libraryRoom)
                 controlsActivity += 1
             } label: {
                 Label(isFavorite ? "取消收藏" : "收藏", systemImage: isFavorite ? "star.fill" : "star")

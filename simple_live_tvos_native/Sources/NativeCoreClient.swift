@@ -156,6 +156,16 @@ final class NativeCoreClient: ObservableObject {
         return cache.snapshot.categories
     }
 
+    func resolveFavorite(_ room: RoomDescriptor, library: LibraryStore) async throws -> RoomDescriptor {
+        guard room.provider == "xiaohongshu" else { return try await service(room.provider).resolveRoom(room.roomId) }
+        let account = xiaohongshuSession
+        let resolved = try await xiaohongshu.resolveFavorite(room)
+        try Task.checkCancellation()
+        guard account == xiaohongshuSession else { throw CancellationError() }
+        library.updateXiaohongshuFavorite(room, with: resolved)
+        return resolved
+    }
+
     func resolveRoomInput(_ input: String, provider: String) async throws -> RoomDescriptor {
         let target = try await LiveRoomInput { try await ProviderHTTP.publicShare.shareLocation($0) }
             .resolve(input, defaultProvider: provider)

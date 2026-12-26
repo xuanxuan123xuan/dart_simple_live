@@ -57,12 +57,17 @@ struct XiaohongshuInteraction {
     mutating func consume(_ result: JSONObject) throws -> Batch {
         switch result.integer("code") {
         case -101, 401: throw LiveProviderError.authenticationRequired
+        case 403, 406: throw LiveProviderError.remote("评论访问受限，请检查小红书网页会话")
         case 429: throw LiveProviderError.rateLimited
         case nil, 0: break
         default: throw LiveProviderError.invalidResponse
         }
-        let data = result["data"]
-        guard result.bool("success") != false else { throw LiveProviderError.invalidResponse }
+        let data = result.fields["data"] == nil ? result : result["data"]
+        guard result.bool("success") != false,
+              result.fields["code"] == nil || result.integer("code") != nil,
+              data.fields["endTimestamp"] == nil || (data.integer("endTimestamp") ?? -1) >= 0 else {
+            throw LiveProviderError.invalidResponse
+        }
         let audience = Self.firstText(data, ["displayViewerCount", "viewerCount"])
         if let raw = data.fields["comments"] {
             guard raw is [[String: Any]] else { throw LiveProviderError.invalidResponse }
@@ -71,9 +76,12 @@ struct XiaohongshuInteraction {
         }
         let comments = data.objects("comments")
         var events = [DanmakuEvent]()
+        var validMessage = false
         for comment in comments {
-            let message = comment.text("desc").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let raw = comment.fields["desc"] as? String else { continue }
+            let message = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !message.isEmpty else { continue }
+            validMessage = true
             let name = comment["profile"].text("nickname").trimmingCharacters(in: .whitespacesAndNewlines)
             let author = name.isEmpty ? "小红书用户" : name
             let id = Self.firstText(comment, ["id", "commentId"])
@@ -93,10 +101,11 @@ struct XiaohongshuInteraction {
                 userName: author, message: message, color: DanmakuColor(red: 255, green: 255, blue: 255), spans: [.text(message)]
             ))
         }
+        guard validMessage || comments.isEmpty else { throw LiveProviderError.invalidResponse }
         cursor = max(cursor, data.integer("endTimestamp") ?? 0)
         let interval = data.integer("nextRequestInterval") ?? data.integer("next_request_interval") ?? 0
         let stats = Stats(audience: audience.isEmpty ? nil : audience, received: comments.count, emitted: events.count)
-        return Batch(events: events, stats: stats, delay: .milliseconds(interval > 0 ? max(1000, interval) : 5000))
+        return Batch(events: events, stats: stats, delay: .milliseconds(interval > 0 ? interval : 5000))
     }
 
     private static func firstText(_ source: JSONObject, _ names: [String]) -> String {

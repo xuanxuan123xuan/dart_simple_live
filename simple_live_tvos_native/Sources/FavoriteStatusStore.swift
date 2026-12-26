@@ -76,7 +76,8 @@ final class FavoriteStatusStore: ObservableObject {
                         do {
                             let result = try await fetch(room)
                             try Task.checkCancellation()
-                            await self?.record(Snapshot(presence: FavoritePresence(result.isLive), cover: result.cover), for: room.key)
+                            let snapshot = Snapshot(presence: FavoritePresence(result.isLive), cover: result.cover)
+                            await self?.record(snapshot, for: room, resolved: result)
                         } catch {
                             if Task.isCancelled { break }
                             await self?.record(Snapshot(presence: .unknown, cover: nil), for: room.key)
@@ -94,6 +95,17 @@ final class FavoriteStatusStore: ObservableObject {
         let ids = Set(rooms.map(\.key))
         validKeys = ids
         snapshots = snapshots.filter { ids.contains($0.key) }
+    }
+
+    private func record(_ snapshot: Snapshot, for room: RoomDescriptor, resolved: RoomDescriptor) {
+        guard !Task.isCancelled else { return }
+        if room.provider == "xiaohongshu", room.key != resolved.key, resolved.isLive == true,
+           resolved.xiaohongshuHostId != nil, validKeys?.contains(room.key) != false {
+            // The favorite was migrated before SwiftUI had a chance to publish its new key.
+            snapshots[resolved.key] = snapshot
+        } else {
+            record(snapshot, for: room.provider == "xiaohongshu" ? resolved.key : room.key)
+        }
     }
 
     private func record(_ snapshot: Snapshot, for key: String) {

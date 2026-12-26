@@ -33,6 +33,9 @@ final class RoomPlaybackSession {
 
     private var resources: [PlaybackResource] = []
     private var preferredLine: Int?
+    private var previousPlayback: (quality: LiveQuality, resources: [PlaybackResource], line: Int?)?
+    private(set) var verifiedRoom: RoomDescriptor?
+    var libraryRoom: RoomDescriptor { verifiedRoom ?? room }
     private var retry = 0
     private var isRetired = false
     private var qualityRecovery = AutoQualityRecovery()
@@ -68,13 +71,14 @@ final class RoomPlaybackSession {
     }
 
     func handoff(danmakuEnabled: Bool) -> RoomPlaybackHandoff {
-        .init(room: room, volume: engine.volume, muted: engine.isMuted, paused: engine.pausedByUser,
+        .init(room: libraryRoom, volume: engine.volume, muted: engine.isMuted, paused: engine.pausedByUser,
               danmakuEnabled: danmakuEnabled, qualities: qualities, quality: selectedQuality,
               line: engine.currentLine ?? preferredLine)
     }
 
     func refresh() {
         qualityRecoveryMessage = nil
+        previousPlayback = nil
         resources = []
         danmakuRefresh += 1
         restart()
@@ -94,6 +98,9 @@ final class RoomPlaybackSession {
 
     func selectQuality(_ quality: LiveQuality, automatically: Bool = false) {
         guard selectedQuality != quality else { return }
+        if room.provider == "xiaohongshu", let selectedQuality, engine.state == .playing, !resources.isEmpty {
+            previousPlayback = (selectedQuality, resources, engine.currentLine)
+        }
         qualityRecoveryMessage = automatically ? "网络波动，已切换至\(quality.name)" : nil
         resources = []
         preferredLine = nil
@@ -158,6 +165,7 @@ final class RoomPlaybackSession {
         guard !Task.isCancelled, request.retry == retry, !isRetired else { return }
         guard request.active else {
             stop()
+            previousPlayback = nil
             resources = []
             return
         }
@@ -166,7 +174,15 @@ final class RoomPlaybackSession {
         do {
             let service = try core.service(room.provider)
             guard let quality = request.quality else {
-                let values = try await service.qualities(roomId: room.roomId)
+                let values: [LiveQuality]
+                if let provider = service as? XiaohongshuService {
+                    let options = try await provider.playbackOptions(room.roomId, expectedHost: room.xiaohongshuHostId)
+                    try check(request)
+                    verifiedRoom = options.room
+                    values = options.variants.map(\.quality)
+                } else {
+                    values = try await service.qualities(roomId: room.roomId)
+                }
                 try check(request)
                 qualities = values
                 guard let first = PlaybackTuning().defaultQuality.select(from: values) else {
@@ -175,15 +191,21 @@ final class RoomPlaybackSession {
                 selectedQuality = first
                 return
             }
-            let current = resources.isEmpty
-                ? try await service.playback(roomId: room.roomId, quality: quality)
-                : resources
+            func fetchPlayback() async throws -> [PlaybackResource] {
+                if let provider = service as? XiaohongshuService {
+                    return try await provider.playback(roomId: room.roomId, quality: quality,
+                                                       expectedHost: libraryRoom.xiaohongshuHostId)
+                }
+                return try await service.playback(roomId: room.roomId, quality: quality)
+            }
+            let current = resources.isEmpty ? try await fetchPlayback() : resources
             try check(request)
 
             let history = Task {
                 while !Task.isCancelled {
                     if engine.state == .playing {
-                        library.visit(room)
+                        previousPlayback = nil
+                        library.visit(libraryRoom)
                         return
                     }
                     try await Task.sleep(for: .milliseconds(300))
@@ -195,13 +217,22 @@ final class RoomPlaybackSession {
                 try await play(current, preferredLine: requestedLine)
             } catch LiveProviderError.noPlayback {
                 try check(request)
-                let fresh = try await service.playback(roomId: room.roomId, quality: quality)
+                let fresh = try await fetchPlayback()
                 try check(request)
                 if fresh == current { throw LiveProviderError.noPlayback }
                 try await play(fresh, preferredLine: requestedLine)
             }
         } catch {
             guard !Task.isCancelled, request.retry == retry, !isRetired else { return }
+            if let saved = previousPlayback {
+                previousPlayback = nil
+                selectedQuality = saved.quality
+                preferredLine = saved.line
+                resources = saved.resources
+                qualityRecoveryMessage = "切换失败，正在恢复\(saved.quality.name)"
+                restart()
+                return
+            }
             let issue = await PlaybackIssue.classify(error) {
                 try await core.service(room.provider).resolveRoom(room.roomId).isLive
             }

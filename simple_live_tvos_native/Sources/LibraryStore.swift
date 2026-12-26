@@ -28,7 +28,7 @@ struct FavoriteTagState: Codable, Equatable {
 }
 
 struct FavoriteEntry: Codable, Equatable, Identifiable {
-    let room: RoomDescriptor
+    var room: RoomDescriptor
     var isPriority = false
     var tagState: FavoriteTagState? = nil
     var addedAt: Date? = nil
@@ -79,11 +79,40 @@ final class LibraryStore: ObservableObject {
     }
 
     func isFavorite(_ room: RoomDescriptor) -> Bool {
-        favoriteEntries.contains { $0.id == room.key }
+        favoriteIndex(room) != nil
+    }
+
+    private func favoriteIndex(_ room: RoomDescriptor) -> Int? {
+        favoriteEntries.firstIndex { item in
+            if item.id == room.key { return true }
+            guard room.provider == "xiaohongshu", item.room.provider == room.provider,
+                  let host = room.xiaohongshuHostId else { return false }
+            return item.room.xiaohongshuHostId == host
+        }
+    }
+
+    /// Only replace a still-present snapshot after the service has verified its current host.
+    func updateXiaohongshuFavorite(_ saved: RoomDescriptor, with verified: RoomDescriptor) {
+        guard saved.provider == "xiaohongshu", verified.provider == saved.provider, verified.isLive == true,
+              let host = verified.xiaohongshuHostId, saved.xiaohongshuHostId == nil || saved.xiaohongshuHostId == host,
+              let index = favoriteEntries.firstIndex(where: { $0.room == saved }), saved != verified else { return }
+        var entries = favoriteEntries
+        entries[index].room = verified
+        if let other = entries.indices.first(where: { $0 != index && entries[$0].id == verified.key }) {
+            let duplicate = entries[other]
+            guard duplicate.room.xiaohongshuHostId == nil || duplicate.room.xiaohongshuHostId == host else { return }
+            var state = entries[index].tagState ?? FavoriteTagState()
+            state.merge(duplicate.tagState ?? FavoriteTagState())
+            entries[index].tagState = state
+            if duplicate.isPriority { entries[index].isPriority = true }
+            entries.remove(at: other)
+        }
+        favoriteEntries = entries
+        saveFavorites()
     }
 
     func toggleFavorite(_ room: RoomDescriptor) {
-        if let index = favoriteEntries.firstIndex(where: { $0.id == room.key }) {
+        if let index = favoriteIndex(room) {
             favoriteEntries.remove(at: index)
         } else {
             favoriteEntries.insert(FavoriteEntry(room: room, addedAt: Date()), at: 0)

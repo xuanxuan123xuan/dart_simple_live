@@ -318,7 +318,10 @@ struct FavoritesView: View {
                                 }
                             }
                         } else {
-                            NavigationLink(value: HomeRoute.room(entry.room, queue: queue)) { card(entry) }
+                            let route = entry.room.provider == "xiaohongshu"
+                                ? HomeRoute.xiaohongshuFavorite(entry.room, queue: queue)
+                                : HomeRoute.room(entry.room, queue: queue)
+                            NavigationLink(value: route) { card(entry) }
                                 .contextMenu { actions(entry) }
                         }
                     }
@@ -343,7 +346,8 @@ struct FavoritesView: View {
         let presence = status.presence(for: entry.room)
         let platform = core.providers.first(where: { $0.id == entry.room.provider })?.title ?? entry.room.provider
         let title = entry.isPriority ? "★ \(entry.displayName)" : entry.displayName
-        return RoomTile(room: entry.room, heading: title, caption: "\(platform) · \(presence.title)" + (entry.tags.isEmpty ? "" : " · " + entry.tags.joined(separator: "、")),
+        let label = entry.room.provider == "xiaohongshu" && presence == .unknown ? "暂无法确认" : presence.title
+        return RoomTile(room: entry.room, heading: title, caption: "\(platform) · \(label)" + (entry.tags.isEmpty ? "" : " · " + entry.tags.joined(separator: "、")),
                         showCover: showLiveCover && presence == .live,
                         coverOverride: presence == .live ? status.snapshots[entry.id]?.cover : nil)
     }
@@ -369,7 +373,7 @@ struct FavoritesView: View {
 
     private func refresh(_ rooms: [RoomDescriptor]) async {
         await status.refresh(rooms) { room in
-            try await core.service(room.provider).resolveRoom(room.roomId)
+            try await core.resolveFavorite(room, library: library)
         }
     }
 

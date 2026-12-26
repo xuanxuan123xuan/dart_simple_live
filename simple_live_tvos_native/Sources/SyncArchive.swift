@@ -87,8 +87,10 @@ enum SyncArchive {
         }
         let stamp = timestamp(now)
         func roomFields(_ room: RoomDescriptor) -> [String: Any] {
-            ["id": "\(room.provider)_\(room.roomId)", "siteId": room.provider, "roomId": room.roomId,
-             "userName": room.userName, "face": room.cover]
+            var row = ["id": "\(room.provider)_\(room.roomId)", "siteId": room.provider, "roomId": room.roomId,
+                       "userName": room.userName, "face": room.cover]
+            if room.provider == "xiaohongshu" { row["xiaohongshuHostId"] = room.xiaohongshuHostId }
+            return row
         }
         var profile: [String: Any] = ["schema": "simple_live_profile", "schemaVersion": 4, "platform": "tvos",
                                      "exportedAt": stamp]

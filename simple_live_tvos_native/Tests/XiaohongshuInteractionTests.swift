@@ -27,6 +27,8 @@ final class XiaohongshuInteractionTests: XCTestCase {
         XCTAssertEqual(first.cursor, 15)
         XCTAssertEqual(try first.consume(JSONObject(["data": ["displayViewerCount": "1万+"]])).stats.audience, "1万+")
         XCTAssertThrowsError(try first.consume(JSONObject(["data": ["comments": "bad"]])))
+        XCTAssertThrowsError(try first.consume(JSONObject(["data": ["comments": [["desc": 4]]]])))
+        XCTAssertThrowsError(try first.consume(JSONObject(["data": ["endTimestamp": -1]])))
         XCTAssertThrowsError(try first.consume(JSONObject(["data": [:] as [String: Any]])))
         XCTAssertThrowsError(try first.consume(JSONObject(["success": false, "data": ["comments": []]])))
     }
