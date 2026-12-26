@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show HttpDate;
 
 import 'package:simple_live_core/src/common/core_error.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
@@ -42,17 +43,44 @@ class XiaohongshuInteractionPage {
   final bool hasViewerCount;
 
   factory XiaohongshuInteractionPage.fromResponse(dynamic response) {
-    final root = response is Map ? response : const <dynamic, dynamic>{};
-    final data = root['data'] is Map ? root['data'] as Map : root;
+    Never invalid([int status = 0]) => throw CoreError(
+          '小红书评论响应异常',
+          kind: CoreErrorKind.response,
+          statusCode: status,
+        );
+    if (response is! Map) invalid();
+    final code = response['code']?.toString();
+    if (response['success'] == false || (code != null && code != '0')) {
+      invalid(switch (code) {
+        '-101' || '401' => 401,
+        '403' => 403,
+        '429' => 429,
+        _ => 0,
+      });
+    }
+    final data = response.containsKey('data') ? response['data'] : response;
+    if (data is! Map) invalid();
     final comments = <XiaohongshuComment>[];
     final rawComments = data['comments'];
+    final viewerValue = data['displayViewerCount'] ?? data['viewerCount'];
+    if (data.containsKey('comments') && rawComments is! List) invalid();
+    if (rawComments == null &&
+        viewerValue == null &&
+        data['endTimestamp'] == null) {
+      invalid();
+    }
+    if (data.containsKey('endTimestamp') &&
+        (int.tryParse('${data['endTimestamp']}') ?? -1) < 0) {
+      invalid();
+    }
     if (rawComments is List) {
       for (final raw in rawComments) {
         if (raw is! Map) continue;
         final profile = raw['profile'] is Map
             ? raw['profile'] as Map
             : const <dynamic, dynamic>{};
-        final message = raw['desc']?.toString().trim() ?? '';
+        if (raw['desc'] is! String) continue;
+        final message = (raw['desc'] as String).trim();
         final userName = profile['nickname']?.toString().trim() ?? '';
         if (message.isEmpty) continue;
         comments.add(XiaohongshuComment(
@@ -69,17 +97,17 @@ class XiaohongshuInteractionPage {
           avatar: _firstText([profile['avatar'], profile['images']]),
         ));
       }
+      if (rawComments.isNotEmpty && comments.isEmpty) invalid();
     }
     final interval = _int(
       data['nextRequestInterval'] ?? data['next_request_interval'],
     );
-    final viewerValue = data['displayViewerCount'] ?? data['viewerCount'];
     final praiseValue = data['displayPraiseCount'] ?? data['praiseCount'];
     return XiaohongshuInteractionPage(
       comments: comments,
       endTimestamp: _int(data['endTimestamp']),
       nextRequestInterval: Duration(
-        milliseconds: (interval > 0 ? interval : 5000).clamp(1000, 60000),
+        milliseconds: interval > 0 ? interval : 5000,
       ),
       viewerCount: _count(viewerValue),
       praiseCount: _count(praiseValue),
@@ -141,6 +169,10 @@ class XiaohongshuDanmakuArgs {
 }
 
 class XiaohongshuDanmaku implements LiveDanmaku {
+  XiaohongshuDanmaku() : _limit = _RateLimit();
+  XiaohongshuDanmaku._(this._limit);
+
+  final _RateLimit _limit;
   static const int _maxAttempts = 3;
 
   Timer? _timer;
@@ -178,8 +210,9 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     final page = await _fetchPageWithRetries(nextArgs, 0, generation);
     if (page == null || !_isCurrent(generation)) return;
 
-    _consume(page, requestCursor: 0);
-    _cursor = page.endTimestamp;
+    _consume(page, generation);
+    if (!_isCurrent(generation)) return;
+    if (page.endTimestamp > _cursor) _cursor = page.endTimestamp;
     onReady?.call();
     _schedule(nextArgs, page.nextRequestInterval, generation);
   }
@@ -204,7 +237,8 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     final page = await _fetchPageWithRetries(args, cursor, generation);
     if (page == null || !_isCurrent(generation)) return;
 
-    _consume(page, requestCursor: cursor);
+    _consume(page, generation);
+    if (!_isCurrent(generation)) return;
     if (page.endTimestamp > _cursor) _cursor = page.endTimestamp;
     _schedule(args, page.nextRequestInterval, generation);
   }
@@ -217,12 +251,24 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     Object? lastError;
     for (var attempt = 0; attempt < _maxAttempts; attempt++) {
       if (!_isCurrent(generation)) return null;
+      if (_limit.remainingSeconds > 0) {
+        _finishWithError(CoreError('限流', statusCode: 429), generation);
+        return null;
+      }
       try {
         final page = await args.fetchPage(cursor);
         return _isCurrent(generation) ? page : null;
       } catch (error) {
         if (!_isCurrent(generation)) return null;
-        if (error is CoreError && error.kind == CoreErrorKind.cancelled) {
+        if (error is CoreError && error.statusCode == 429) {
+          _limit.pause(error.retryAfter);
+        }
+        if (error is CoreError &&
+            (error.kind == CoreErrorKind.cancelled ||
+                error.kind == CoreErrorKind.response ||
+                (error.statusCode >= 400 &&
+                    error.statusCode < 500 &&
+                    error.statusCode != 408))) {
           _finishWithError(error, generation);
           return null;
         }
@@ -247,10 +293,7 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     onClose?.call(_messageForError(error));
   }
 
-  void _consume(
-    XiaohongshuInteractionPage page, {
-    required int requestCursor,
-  }) {
+  void _consume(XiaohongshuInteractionPage page, int generation) {
     if (page.hasViewerCount) {
       onMessage?.call(LiveMessage(
         type: LiveMessageType.online,
@@ -261,7 +304,8 @@ class XiaohongshuDanmaku implements LiveDanmaku {
       ));
     }
     for (final comment in page.comments) {
-      final fingerprint = _fingerprint(comment, page, requestCursor);
+      if (!_isCurrent(generation)) return;
+      final fingerprint = _fingerprint(comment);
       if (!_seen.add(fingerprint)) continue;
       if (_seen.length > 1000) _seen.remove(_seen.first);
       onMessage?.call(LiveMessage(
@@ -273,18 +317,11 @@ class XiaohongshuDanmaku implements LiveDanmaku {
     }
   }
 
-  String _fingerprint(
-    XiaohongshuComment comment,
-    XiaohongshuInteractionPage page,
-    int requestCursor,
-  ) {
+  String _fingerprint(XiaohongshuComment comment) {
     if (comment.id.isNotEmpty) return 'id:${comment.id}';
-    final timestamp = comment.timestamp.isNotEmpty
-        ? comment.timestamp
-        : page.endTimestamp != 0
-            ? page.endTimestamp.toString()
-            : requestCursor.toString();
-    return 'text:$timestamp|${comment.userName}|${comment.message}';
+    // Page cursors change even when the same comment is repeated. Without
+    // timestamps identical messages from one author can therefore coalesce.
+    return 'text:${comment.timestamp}|${comment.userName.length}:${comment.userName}|${comment.message}';
   }
 
   String _messageForError(Object error) {
@@ -294,12 +331,13 @@ class XiaohongshuDanmaku implements LiveDanmaku {
       case 406:
         return '小红书评论请求需要重新建立网页会话';
       case 401:
+        return '小红书评论需要登录，请重新登录后重连弹幕';
       case 403:
         return '小红书评论访问受限，请检查网页会话';
       case 404:
         return '小红书直播间评论不可用';
       case 429:
-        return '小红书评论请求过于频繁，请稍后再试';
+        return '小红书评论请求过于频繁，请在${_limit.remainingSeconds}秒后重连';
     }
 
     return switch (error.kind) {
@@ -362,5 +400,113 @@ class XiaohongshuDanmaku implements LiveDanmaku {
   @override
   Future<void> stop() async {
     await _invalidateCurrentRun(null);
+  }
+}
+
+class _RateLimit {
+  DateTime? _until;
+
+  int get remainingSeconds {
+    final ms = _until?.difference(DateTime.now()).inMilliseconds ?? 0;
+    return ms <= 0 ? 0 : (ms + 999) ~/ 1000;
+  }
+
+  void pause(String? header) {
+    final value = header?.trim() ?? '';
+    final seconds = int.tryParse(value);
+    if (seconds != null && seconds > 0 && seconds <= 8640000000) {
+      _until = DateTime.now().add(Duration(seconds: seconds));
+    } else {
+      try {
+        _until = HttpDate.parse(value);
+      } catch (_) {
+        _until = null;
+      }
+    }
+    if (remainingSeconds == 0) {
+      _until = DateTime.now().add(const Duration(seconds: 5));
+    }
+  }
+}
+
+/// One polling loop per room, even if a full-screen view and a tile coexist.
+class XiaohongshuDanmakuPool {
+  final _rooms = <String, _RoomFeed>{};
+  final _limit = _RateLimit();
+
+  LiveDanmaku subscribe() => _Subscription(this);
+
+  void accountChanged() {
+    for (final feed in _rooms.values.toList()) {
+      feed.close('小红书账号已切换，请重连弹幕');
+    }
+  }
+}
+
+class _RoomFeed {
+  _RoomFeed(this.pool, this.id) : receiver = XiaohongshuDanmaku._(pool._limit) {
+    receiver.onMessage = (message) {
+      for (final listener in listeners.toList()) {
+        if (listener.feed == this) listener.onMessage?.call(message);
+      }
+    };
+    receiver.onReady = () {
+      ready = true;
+      for (final listener in listeners.toList()) {
+        if (listener.feed == this) listener.onReady?.call();
+      }
+    };
+    receiver.onClose = close;
+  }
+
+  final XiaohongshuDanmakuPool pool;
+  final String id;
+  final XiaohongshuDanmaku receiver;
+  final listeners = <_Subscription>{};
+  bool ready = false;
+
+  void close(String reason) {
+    pool._rooms.remove(id);
+    unawaited(receiver.stop());
+    for (final listener in listeners.toList()) {
+      if (listener.feed != this) continue;
+      listener.feed = null;
+      listener.onClose?.call(reason);
+    }
+    listeners.clear();
+  }
+}
+
+class _Subscription extends LiveDanmaku {
+  _Subscription(this.pool);
+  final XiaohongshuDanmakuPool pool;
+  _RoomFeed? feed;
+
+  @override
+  Future<void> start(dynamic args) async {
+    if (args is! XiaohongshuDanmakuArgs) return stop();
+    if (feed?.id == args.roomId) return;
+    unawaited(stop());
+    final room = pool._rooms
+        .putIfAbsent(args.roomId, () => _RoomFeed(pool, args.roomId));
+    feed = room;
+    room.listeners.add(this);
+    if (room.listeners.length == 1) {
+      await room.receiver.start(args);
+    } else if (room.ready) {
+      onReady?.call();
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    final room = feed;
+    if (room == null) return;
+    feed = null;
+    room.listeners.remove(this);
+    if (room.listeners.isEmpty) {
+      pool._rooms.remove(room.id);
+      await room.receiver.stop();
+    }
   }
 }

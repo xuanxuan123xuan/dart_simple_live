@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:simple_live_core/src/common/core_cancellation.dart';
 import 'package:simple_live_core/src/common/core_error.dart';
 import 'model/live_anchor_item.dart';
 import 'model/live_category.dart';
@@ -180,15 +181,21 @@ class XiaohongshuDiscoveryClient {
     return LiveCategoryResult(hasMore: canContinue, items: items);
   }
 
-  Future<LiveSearchRoomResult> searchRooms() async => LiveSearchRoomResult(
-        items: <LiveRoomItem>[],
-        metadata: unavailableMetadata,
-      );
-  Future<LiveSearchAnchorResult> searchAnchors() async =>
-      LiveSearchAnchorResult(
-        items: <LiveAnchorItem>[],
-        metadata: unavailableMetadata,
-      );
+  // Neither search has a verified live endpoint. A cancelled query must
+  // still be discarded, including when the fallback completes immediately.
+  Future<LiveSearchRoomResult> searchRooms(String keyword,
+      {int page = 1, CoreCancellation? cancellation}) async {
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
+    return LiveSearchRoomResult(
+        items: <LiveRoomItem>[], metadata: unavailableMetadata);
+  }
+
+  Future<LiveSearchAnchorResult> searchAnchors(String keyword,
+      {int page = 1, CoreCancellation? cancellation}) async {
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
+    return LiveSearchAnchorResult(
+        items: <LiveAnchorItem>[], metadata: unavailableMetadata);
+  }
 
   Future<dynamic> _send(String path, Map<String, dynamic> query) {
     final request = _request;
@@ -269,6 +276,6 @@ class _ChannelPagination {
   int nextPage = 1;
   bool stopped = false;
   bool requesting = false;
-  final Set<String> seenCursors = <String>{};
+  final Set<String> seenCursors = <String>{'0'};
   final Set<String> roomIds = <String>{};
 }

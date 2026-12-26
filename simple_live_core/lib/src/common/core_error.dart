@@ -9,12 +9,14 @@ class CoreError extends Error {
 
   final CoreErrorKind kind;
   final Object? cause;
+  final String? retryAfter;
 
   CoreError(
     this.message, {
     this.statusCode = 0,
     this.kind = CoreErrorKind.unknown,
     this.cause,
+    this.retryAfter,
   });
   @override
   String toString() {

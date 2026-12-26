@@ -158,11 +158,22 @@ class XiaohongshuSite implements RefreshableCategories {
     if (identical(_discoveryRequestBridge, value)) return;
     _discoveryRequestBridge = value;
     discovery.resetPagination();
+    _categories.invalidatePending();
   }
 
   late final XiaohongshuDiscoveryClient discovery;
   bool _requiresSignature = false;
-  String cookie = '';
+  final _comments = XiaohongshuDanmakuPool();
+  String _cookie = '';
+  String get cookie => _cookie;
+  set cookie(String value) {
+    if (_cookie == value) return;
+    _cookie = value;
+    _requiresSignature = false;
+    discovery.resetPagination();
+    _categories.invalidatePending();
+    _comments.accountChanged();
+  }
 
   Future<dynamic> _requestDiscovery(
     String path,
@@ -184,7 +195,7 @@ class XiaohongshuSite implements RefreshableCategories {
   String name = '小红书直播';
 
   @override
-  LiveDanmaku getDanmaku() => XiaohongshuDanmaku();
+  LiveDanmaku getDanmaku() => _comments.subscribe();
 
   @override
   Future<LiveRoomDetail> getRoomDetail({
@@ -219,11 +230,19 @@ class XiaohongshuSite implements RefreshableCategories {
       return _toDetail(await _resolveCurrentHostRoom(empty, suppliedHostId));
     }
 
+    if (requestedRoom.statusMessage != null) {
+      // A conflicting response must not supply the identity for a new lookup.
+      return _toDetail(_unknownSnapshot(
+        roomId: normalized,
+        hostId: suppliedHostId,
+        statusMessage: requestedRoom.statusMessage!,
+      ));
+    }
     if (suppliedHostId != null &&
         requestedRoom.hostId != null &&
         requestedRoom.hostId != suppliedHostId) {
       return _toDetail(_unknownSnapshot(
-        source: requestedRoom,
+        roomId: normalized,
         hostId: suppliedHostId,
         statusMessage: '直播链接与主播标识不匹配，无法确认当前直播场次',
       ));
@@ -279,6 +298,7 @@ class XiaohongshuSite implements RefreshableCategories {
     required LiveRoomDetail detail,
   }) async {
     final snapshot = detail.data as XiaohongshuRoomSnapshot;
+    if (!snapshot.live || detail.roomId != snapshot.roomId) return [];
     final grouped = <String, List<XiaohongshuStreamVariant>>{};
     for (final stream in snapshot.streams) {
       final quality = stream.quality.isEmpty ? '原画' : stream.quality;
@@ -298,17 +318,27 @@ class XiaohongshuSite implements RefreshableCategories {
     required LiveRoomDetail detail,
     required LivePlayQuality quality,
   }) async {
-    final variants = quality.data is List
-        ? quality.data.whereType<XiaohongshuStreamVariant>().toList()
-        : <XiaohongshuStreamVariant>[];
-    final urls = <String>[];
-    for (final variant in variants) {
-      if (variant.url.isNotEmpty) urls.add(variant.url);
-      if (variant.flvUrl?.isNotEmpty ?? false) urls.add(variant.flvUrl!);
+    final snapshot = detail.data;
+    if (snapshot is! XiaohongshuRoomSnapshot ||
+        !snapshot.live ||
+        snapshot.roomId != detail.roomId) {
+      return LivePlayUrl(urls: []);
+    }
+    // Status polling may replace the snapshot while the quality picker is open.
+    // Resolve against the current room so a previous session's URLs never win.
+    final urls = <String>{};
+    for (final variant in snapshot.streams) {
+      final name = variant.quality.isEmpty ? '原画' : variant.quality;
+      if (name != quality.quality) continue;
+      for (final url in [variant.url, variant.flvUrl]) {
+        if (url != null && _streamUri(url) != null) urls.add(url);
+      }
     }
     return LivePlayUrl(
-        urls: urls.toSet().toList(),
-        headers: {..._headers(), 'Referer': detail.url});
+      urls: urls.toList(),
+      // Media requests can go to third-party CDNs.
+      headers: {'User-Agent': defaultUserAgent, 'Referer': detail.url},
+    );
   }
 
   late final XiaohongshuCategoryCache _categories;
@@ -328,7 +358,10 @@ class XiaohongshuSite implements RefreshableCategories {
   Future<({List<LiveCategory> categories, int maxAgeSeconds})>
       categoriesForRelay() async {
     final categories = await _categories.read(waitForRefresh: true);
-    return (categories: categories, maxAgeSeconds: _categories.remainingSeconds);
+    return (
+      categories: categories,
+      maxAgeSeconds: _categories.remainingSeconds
+    );
   }
 
   @override
@@ -348,7 +381,7 @@ class XiaohongshuSite implements RefreshableCategories {
     int page = 1,
     CoreCancellation? cancellation,
   }) async =>
-      discovery.searchRooms();
+      discovery.searchRooms(keyword, page: page, cancellation: cancellation);
 
   @override
   Future<LiveSearchAnchorResult> searchAnchors(
@@ -356,7 +389,7 @@ class XiaohongshuSite implements RefreshableCategories {
     int page = 1,
     CoreCancellation? cancellation,
   }) async =>
-      discovery.searchAnchors();
+      discovery.searchAnchors(keyword, page: page, cancellation: cancellation);
 
   @override
   Future<List<LiveSuperChatMessage>> getSuperChatMessage({
@@ -374,34 +407,46 @@ class XiaohongshuSite implements RefreshableCategories {
 
   Future<XiaohongshuInteractionPage> getInteractionPage(
     String roomId,
-    int startTimestamp,
-  ) async {
-    final response = await _requestH5(interactionPath, {
-      'roomId': roomId,
-      'startTimestamp': startTimestamp,
-      'size': 10,
-      'needPraise': true,
-      'needViewer': true,
-    });
+    int startTimestamp, {
+    CoreCancellation? cancellation,
+  }) async {
+    final response = await _requestH5(
+        interactionPath,
+        {
+          'roomId': roomId,
+          'startTimestamp': startTimestamp,
+          'size': 10,
+          'needPraise': true,
+          'needViewer': true,
+        },
+        cancellation: cancellation);
     return XiaohongshuInteractionPage.fromResponse(response);
   }
 
-  Future<dynamic> _requestH5(String path, Map<String, dynamic> query) async {
+  Future<dynamic> _requestH5(String path, Map<String, dynamic> query,
+      {CoreCancellation? cancellation}) async {
+    final interaction = path == interactionPath;
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
     if (!_requiresSignature) {
       try {
         final response = await HttpClient.instance.getJson(
             '$liveRoomBaseUrl$path',
             queryParameters: query,
             header: _headers(),
+            cancellation: cancellation,
             redactResponse: true);
-        _responseData(response);
+        if (!interaction) _responseData(response);
         return response;
       } catch (error) {
+        if (cancellation?.isCancelled == true) throw CoreCancelledError();
         if (error is CoreCancelledError) rethrow;
         if (requestBridge == null) rethrow;
         if (error is CoreError &&
             (error.statusCode == 403 || error.statusCode == 406)) {
           _requiresSignature = true;
+        } else if (interaction ||
+            (error is CoreError && error.statusCode == 429)) {
+          rethrow;
         }
       }
     }
@@ -412,7 +457,8 @@ class XiaohongshuSite implements RefreshableCategories {
     }
     final response =
         await bridge.request(method: 'GET', path: path, query: query);
-    _responseData(response);
+    if (cancellation?.isCancelled == true) throw CoreCancelledError();
+    if (!interaction) _responseData(response);
     return response;
   }
 
@@ -439,19 +485,26 @@ class XiaohongshuSite implements RefreshableCategories {
         status: snapshot.live,
         liveStatusState: snapshot.liveStatusState,
         data: snapshot,
-        danmakuData: XiaohongshuDanmakuArgs(
-          roomId: snapshot.roomId,
-          fetchPage: (cursor) => getInteractionPage(snapshot.roomId, cursor),
-          onStop: () async {
-            final bridge = requestBridge;
-            if (bridge is XiaohongshuSessionLifecycle) {
-              await (bridge as XiaohongshuSessionLifecycle)
-                  .releaseRoom(snapshot.roomId);
-            }
-          },
-        ),
+        danmakuData: _interactionArgs(snapshot.roomId),
         url: snapshot.url,
       );
+
+  XiaohongshuDanmakuArgs _interactionArgs(String roomId) {
+    CoreCancellationToken? token;
+    return XiaohongshuDanmakuArgs(
+      roomId: roomId,
+      fetchPage: (cursor) => getInteractionPage(roomId, cursor,
+          cancellation: token ??= CoreCancellationToken()),
+      onStop: () async {
+        token?.cancel();
+        token = null;
+        final bridge = requestBridge;
+        if (bridge is XiaohongshuSessionLifecycle) {
+          await (bridge as XiaohongshuSessionLifecycle).releaseRoom(roomId);
+        }
+      },
+    );
+  }
 
   static String normalizeCookie(String input) {
     final value = input
@@ -534,8 +587,7 @@ class XiaohongshuSite implements RefreshableCategories {
       );
     }
 
-    final profileIdentity = _profileIdentity(profile);
-    if (profileIdentity != null && profileIdentity != targetHostId) {
+    if (!_profileMatchesHost(profile, targetHostId)) {
       return _unknownSnapshot(
         source: requestedRoom,
         hostId: targetHostId,
@@ -657,7 +709,7 @@ class XiaohongshuSite implements RefreshableCategories {
     }
   }
 
-  static String? _profileIdentity(dynamic profile) {
+  static bool _profileMatchesHost(dynamic profile, String targetHostId) {
     final data = _asMap(profile) ?? const <dynamic, dynamic>{};
     final basicInfo = _asMap(data['basic_info']) ??
         _asMap(data['basicInfo']) ??
@@ -673,9 +725,9 @@ class XiaohongshuSite implements RefreshableCategories {
       data['targetUserId'],
     ]) {
       final raw = _text(candidate);
-      if (raw.isNotEmpty) return _normalizeHostId(raw) ?? '';
+      if (raw.isNotEmpty && _normalizeHostId(raw) != targetHostId) return false;
     }
-    return null;
+    return true;
   }
 
   static bool? _profileLiveStatus(dynamic profile) {
@@ -786,13 +838,18 @@ class XiaohongshuSite implements RefreshableCategories {
             .toLowerCase() ??
         '';
     final rawStatus = roomInfo['status'] ?? roomData['status'];
-    final roomStatus = rawStatus == null ? -1 : _int(rawStatus);
-    final streams =
-        _parseStreams(roomData['pullConfig'] ?? roomInfo['pullConfig']);
+    final roomStatus = int.tryParse(_text(rawStatus)) ?? -1;
     final deeplink = Uri.tryParse(_text(roomInfo['deeplink']));
     final deeplinkHostId = deeplink?.queryParameters['host_id'] ??
         deeplink?.queryParameters['hostId'];
-    final hostId = _firstHostId([
+    final roomIds = [
+      roomInfo['roomIdStr'],
+      roomInfo['roomId'],
+      roomInfo['room_id'],
+      deeplink?.queryParameters['room_id'],
+      deeplink?.queryParameters['roomId'],
+    ].map(_text).where((value) => value.isNotEmpty);
+    final hostIds = [
       host['user_id'],
       host['userId'],
       host['host_id'],
@@ -803,7 +860,21 @@ class XiaohongshuSite implements RefreshableCategories {
       roomInfo['user_id'],
       roomInfo['userId'],
       deeplinkHostId,
-    ]);
+    ].map(_text).map(_normalizeHostId).whereType<String>().toSet();
+    if (roomIds.any((id) => id != roomId) || hostIds.length > 1) {
+      return _unknownSnapshot(
+        roomId: roomId,
+        statusMessage: '直播间或主播标识不匹配，暂无法确认当前场次',
+      );
+    }
+    if (statusText == 'end' && roomStatus == 2) {
+      return _unknownSnapshot(
+        roomId: roomId,
+        statusMessage: '直播间状态不一致，暂无法确认当前场次',
+      );
+    }
+    final hostId = hostIds.isEmpty ? null : hostIds.single;
+    final live = statusText == 'success' && roomStatus == 2;
     return XiaohongshuRoomSnapshot(
       roomId: roomId,
       title: _text(
@@ -813,10 +884,12 @@ class XiaohongshuSite implements RefreshableCategories {
       userAvatar: _text(host['avatar'] ?? host['avatarUrl'] ?? host['image']),
       online: _int(
           roomInfo['displayViewerCount'] ?? roomData['displayViewerCount']),
-      live: statusText == 'success' && roomStatus == 2,
+      live: live,
       liveStatus: statusText,
       roomStatus: roomStatus,
-      streams: streams,
+      streams: live
+          ? _parseStreams(roomData['pullConfig'] ?? roomInfo['pullConfig'])
+          : const [],
       url: _roomUrl(roomId, hostId),
       hostId: hostId,
     );
@@ -825,12 +898,16 @@ class XiaohongshuSite implements RefreshableCategories {
   static String _roomUrl(String roomId, String? hostId) =>
       '$webBaseUrl/livestream/$roomId${hostId == null ? '' : '?host_id=$hostId'}';
 
-  static String? _firstHostId(Iterable<dynamic> candidates) {
-    for (final candidate in candidates) {
-      final hostId = _normalizeHostId(_text(candidate));
-      if (hostId != null) return hostId;
+  static Uri? _streamUri(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
     }
-    return null;
+    final path = uri.path.toLowerCase();
+    return path.endsWith('.m3u8') || path.endsWith('.flv') ? uri : null;
   }
 
   static List<XiaohongshuStreamVariant> _parseStreams(dynamic value) {
@@ -860,18 +937,20 @@ class XiaohongshuSite implements RefreshableCategories {
       final rawCodec = _text(node['codec'] ?? node['videoCodec']);
       final nextQuality = rawQuality.isEmpty ? quality : rawQuality;
       final nextCodec = rawCodec.isEmpty ? codec : rawCodec;
-      final hls = _text(
-          node['master_url'] ?? node['hlsUrl'] ?? node['hls'] ?? node['url']);
-      final flv = _text(node['flvUrl'] ?? node['flv']);
-      if (hls.isNotEmpty || flv.isNotEmpty) {
-        final url = hls.isNotEmpty ? hls : flv;
-        final parsedUrl = Uri.tryParse(url);
-        if (parsedUrl != null &&
-            (parsedUrl.scheme == 'https' || parsedUrl.scheme == 'http') &&
-            parsedUrl.host.isNotEmpty) {
+      final urls = [
+        node['master_url'],
+        node['hlsUrl'],
+        node['hls'],
+        node['url'],
+        node['flvUrl'],
+        node['flv'],
+      ].map(_text).where((url) => url.isNotEmpty).toSet();
+      for (final url in urls) {
+        final parsedUrl = _streamUri(url);
+        if (parsedUrl != null) {
           result.add(XiaohongshuStreamVariant(
             url: url,
-            flvUrl: flv.isEmpty ? null : flv,
+            flvUrl: parsedUrl.path.toLowerCase().endsWith('.flv') ? url : null,
             quality: _qualityName(nextQuality),
             codec: nextCodec,
             width: _nullableInt(node['width']) ?? width,
@@ -901,17 +980,20 @@ class XiaohongshuSite implements RefreshableCategories {
       unique['${item.url}|${item.flvUrl}'] = item;
     }
     final variants = unique.values.toList();
-    final h264 = variants
-        .where((item) =>
-            !item.codec.toLowerCase().contains('265') &&
-            !item.codec.toLowerCase().contains('hevc'))
-        .toList();
-    return h264.isNotEmpty ? h264 : variants;
+    bool isHevc(XiaohongshuStreamVariant item) =>
+        item.codec.toLowerCase().contains('265') ||
+        item.codec.toLowerCase().contains('hevc');
+    // Prefer AVC without dropping a quality or HLS line offered only in HEVC.
+    return [
+      ...variants.where((item) => !isHevc(item)),
+      ...variants.where(isHevc),
+    ];
   }
 
   static String _qualityName(String value) {
     final text = value.trim().toUpperCase();
     if (text.contains('ORIGINAL') || text.contains('原画')) return '原画';
+    if (text == 'UHD' || text == 'FHD' || text == '超高清') return text;
     if (text.contains('HD') || text.contains('高清')) return 'HD';
     if (text.contains('SD') || text.contains('标清')) return 'SD';
     if (text.contains('LD') || text.contains('流畅')) return 'LD';
@@ -922,14 +1004,19 @@ class XiaohongshuSite implements RefreshableCategories {
     switch (value.toUpperCase()) {
       case '原画':
         return 0;
-      case 'HD':
+      case 'UHD':
+      case '超高清':
         return 1;
-      case 'SD':
+      case 'FHD':
         return 2;
-      case 'LD':
+      case 'HD':
         return 3;
-      default:
+      case 'SD':
         return 4;
+      case 'LD':
+        return 5;
+      default:
+        return 6;
     }
   }
 

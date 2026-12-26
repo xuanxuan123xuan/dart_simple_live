@@ -79,12 +79,14 @@ class _XhsHttpFixture {
     this.profile,
     this.profileStatusCode = 200,
     this.cancelRooms = const {},
+    this.timeoutRooms = const {},
   });
 
   final Map<String, String> rooms;
   final dynamic profile;
   final int profileStatusCode;
   final Set<String> cancelRooms;
+  final Set<String> timeoutRooms;
   final requests = <RequestOptions>[];
   InterceptorsWrapper? interceptor;
 
@@ -93,10 +95,12 @@ class _XhsHttpFixture {
       requests.add(options);
       if (options.uri.path.startsWith('/livestream/')) {
         final roomId = options.uri.path.substring('/livestream/'.length);
-        if (cancelRooms.contains(roomId)) {
+        if (cancelRooms.contains(roomId) || timeoutRooms.contains(roomId)) {
           handler.reject(DioException(
             requestOptions: options,
-            type: DioExceptionType.cancel,
+            type: cancelRooms.contains(roomId)
+                ? DioExceptionType.cancel
+                : DioExceptionType.receiveTimeout,
           ));
           return;
         }
@@ -166,7 +170,7 @@ Map<String, dynamic> profileResponse({
 }) =>
     {
       'success': true,
-      'data': {
+      'data': <String, dynamic>{
         camelCase ? 'basicInfo' : 'basic_info': {
           if (identity != null) (camelCase ? 'userId' : 'user_id'): identity,
           'live': {
@@ -237,7 +241,62 @@ void main() {
         await site.getPlayUrls(detail: roomDetail, quality: qualities.first);
     expect(urls.urls, ['https://cdn.example/原画.flv']);
     expect(urls.headers?['Referer'], room.url);
-    expect(urls.headers?['Cookie'], 'a1=private');
+    expect(urls.headers, isNot(contains('Cookie')));
+  });
+  test('validates each media URL and keeps HLS when AVC only has FLV',
+      () async {
+    final state = fixture();
+    state['liveStream']['roomData']['roomInfo']['pullConfig'] = {
+      'h265': [
+        {'master_url': 'https://cdn.example/main.m3u8?x=1', 'quality': 'HD'},
+        {'master_url': 'https://cdn.example/hd.m3u8', 'quality': 'FHD'},
+      ],
+      'h264': [
+        {
+          'hls': 'file:///tmp/local.m3u8',
+          'flv': 'https://cdn.example/main.flv',
+          'quality': 'HD'
+        },
+        {
+          'hls': 'https://cdn.example/main.flv',
+          'flv': 'javascript:bad',
+          'quality': 'HD'
+        },
+        {'url': 'https://cdn.example/preview.png', 'quality': 'SD'},
+        {'url': 'https://bad:secret@cdn.example/line.flv', 'quality': 'LD'},
+      ],
+    };
+    final site = XiaohongshuSite();
+    final room = detail(snapshot(state));
+    final qualities = await site.getPlayQualites(detail: room);
+    expect(qualities.map((q) => q.quality), ['FHD', 'HD']);
+    final urls = await site.getPlayUrls(detail: room, quality: qualities.last);
+    expect(urls.urls, [
+      'https://cdn.example/main.flv',
+      'https://cdn.example/main.m3u8?x=1',
+    ]);
+  });
+  test('quality lookup uses the fresh snapshot and never reopens ended URLs',
+      () async {
+    final state = fixture();
+    final site = XiaohongshuSite();
+    final qualities =
+        await site.getPlayQualites(detail: detail(snapshot(state)));
+    expect(qualities.single.quality, '原画');
+    final info = state['liveStream']['roomData']['roomInfo'];
+    info['pullConfig'] = {'url': 'https://cdn.example/new.m3u8'};
+    final urls = await site.getPlayUrls(
+      detail: detail(snapshot(state)),
+      quality: qualities.single,
+    );
+    expect(urls.urls, ['https://cdn.example/new.m3u8']);
+    state['liveStream']['liveStatus'] = 'end';
+    info['status'] = 0;
+    final ended = detail(snapshot(state));
+    expect(await site.getPlayQualites(detail: ended), isEmpty);
+    expect(
+        (await site.getPlayUrls(detail: ended, quality: qualities.single)).urls,
+        isEmpty);
   });
   test(
       'explicit end is offline, missing status unknown and malformed data fails',
@@ -442,6 +501,77 @@ void main() {
       http.remove();
     }
   });
+  test('expired link resolves with a saved identity and a verified live room',
+      () async {
+    final http = _XhsHttpFixture(
+      rooms: {
+        currentRoomId: roomHtml(currentRoomId, hostId: oldHostId, live: true),
+      },
+      profile: profileResponse(status: 2, roomId: currentRoomId),
+    )..install();
+    addTearDown(http.remove);
+    final room = await XiaohongshuSite()
+        .getRoomDetail(roomId: oldRoomId, hostId: oldHostId);
+    expect(room.resolvedLiveStatus, LiveStatusState.live);
+    expect(room.roomId, currentRoomId);
+    expect((room.danmakuData as XiaohongshuDanmakuArgs).roomId, currentRoomId);
+  });
+  test('replacement timeout leaves the original room with unknown status',
+      () async {
+    final http = _XhsHttpFixture(
+      rooms: {oldRoomId: roomHtml(oldRoomId, hostId: oldHostId, live: false)},
+      profile: profileResponse(status: 2, roomId: currentRoomId),
+      timeoutRooms: {currentRoomId},
+    )..install();
+    addTearDown(http.remove);
+    final room = await XiaohongshuSite()
+        .getRoomDetail(roomId: oldRoomId, hostId: oldHostId);
+    expect(room.roomId, oldRoomId);
+    expect(room.resolvedLiveStatus, LiveStatusState.unknown);
+    expect((room.data as XiaohongshuRoomSnapshot).hostId, oldHostId);
+    expect(await XiaohongshuSite().getPlayQualites(detail: room), isEmpty);
+  });
+  test('same host in a different returned room cannot verify a replacement',
+      () async {
+    final http = _XhsHttpFixture(
+      rooms: {
+        oldRoomId: roomHtml(oldRoomId, hostId: oldHostId, live: false),
+        currentRoomId: roomHtml(oldRoomId, hostId: oldHostId, live: true),
+      },
+      profile: profileResponse(status: 2, roomId: currentRoomId),
+    )..install();
+    addTearDown(http.remove);
+    final room = await XiaohongshuSite()
+        .getRoomDetail(roomId: oldRoomId, hostId: oldHostId);
+    expect(room.roomId, oldRoomId);
+    expect(room.resolvedLiveStatus, LiveStatusState.unknown);
+    expect((room.data as XiaohongshuRoomSnapshot).streams, isEmpty);
+  });
+  test('contradictory profile fields never confirm offline', () async {
+    final http = _XhsHttpFixture(
+      rooms: {oldRoomId: roomHtml(oldRoomId, hostId: oldHostId, live: false)},
+      profile: profileResponse(status: 0)..['data']['userId'] = otherHostId,
+    )..install();
+    addTearDown(http.remove);
+    final room = await XiaohongshuSite()
+        .getRoomDetail(roomId: oldRoomId, hostId: oldHostId);
+    expect(room.resolvedLiveStatus, LiveStatusState.unknown);
+    expect(http.roomRequests, hasLength(1));
+  });
+  test('conflicting host and status fields cannot provide live media', () {
+    final state = fixture();
+    final stream = state['liveStream'];
+    stream['roomData']['hostInfo']['userId'] = otherHostId;
+    expect(snapshot(state).liveStatusState, LiveStatusState.unknown);
+    expect(snapshot(state).streams, isEmpty);
+    stream['roomData']['hostInfo']['userId'] = oldHostId;
+    stream['liveStatus'] = 'end';
+    expect(snapshot(state).liveStatusState, LiveStatusState.unknown);
+    expect(snapshot(state).streams, isEmpty);
+    stream['liveStatus'] = 'success';
+    stream['roomData']['roomInfo']['status'] = 'invalid';
+    expect(snapshot(state).liveStatusState, LiveStatusState.unknown);
+  });
   test('unidentified live room and host offline is an unknown contradiction',
       () async {
     final http = _XhsHttpFixture(
@@ -594,8 +724,7 @@ void main() {
       final room = await XiaohongshuSite(requestBridge: bridge)
           .getRoomDetail(roomId: oldRoomId, hostId: oldHostId);
       expect(room.resolvedLiveStatus, LiveStatusState.unknown);
-      expect(room.data.statusMessage,
-          '未检测到可用的 Linux WebKitGTK 运行库，请安装后重试');
+      expect(room.data.statusMessage, '未检测到可用的 Linux WebKitGTK 运行库，请安装后重试');
       expect((room.data as XiaohongshuRoomSnapshot).streams, isEmpty);
       expect(bridge.hostCalls, 1);
       expect(http.profileRequests, hasLength(1));

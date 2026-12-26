@@ -385,4 +385,46 @@ void main() {
     expect(rooms.metadata.origin, SearchOrigin.fallback);
     expect(rooms.metadata.continuation, SearchContinuation.unknown);
   });
+
+  test('both live searches honor cancellation and never borrow feed entries',
+      () async {
+    final bridge = _DiscoveryBridge((_, __) => fail('unexpected request'));
+    final site = XiaohongshuSite()..discoveryRequestBridge = bridge;
+    final token = CoreCancellationToken()..cancel();
+    for (final search in [site.searchRooms, site.searchAnchors]) {
+      await expectLater(search('old', cancellation: token),
+          throwsA(isA<CoreCancelledError>()));
+    }
+    final anchors = await site.searchAnchors('new', page: 2);
+    expect(anchors.items, isEmpty);
+    expect(anchors.metadata.origin, SearchOrigin.fallback);
+    expect(bridge.requests, isEmpty);
+  });
+
+  test('cookie change retires both pending categories and page cursors',
+      () async {
+    final pending = Completer<dynamic>();
+    final requested = Completer<void>();
+    final site = XiaohongshuSite()
+      ..discoveryRequestBridge = _DiscoveryBridge((path, query) {
+        if (path == XiaohongshuDiscoveryClient.categoryPath) {
+          requested.complete();
+          return pending.future;
+        }
+        return _response({
+          'feeds': [_feed(roomId: '570493541297105190', cursorScore: 'next')],
+        });
+      });
+    final categories = site.getCategores();
+    await requested.future;
+    expect((await site.getRecommendRooms()).hasMore, isTrue);
+    site.cookie = 'account=changed';
+    pending.complete(_response({
+      'categories': [
+        {'id': '1', 'desc': 'old'}
+      ],
+    }));
+    expect(await categories, isEmpty);
+    expect((await site.getRecommendRooms(page: 2)).items, isEmpty);
+  });
 }

@@ -4,6 +4,152 @@ import 'package:simple_live_core/simple_live_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('rejects broken envelopes and login failures but accepts quiet pages',
+      () {
+    for (final invalid in [
+      null,
+      {},
+      {'data': null},
+      {
+        'data': {'comments': 'unexpected'}
+      },
+      {
+        'comments': [
+          {'desc': {}}
+        ]
+      },
+      {'comments': [], 'endTimestamp': 'bad'},
+      {'success': false, 'comments': []},
+      {
+        'code': 99,
+        'data': {'comments': []}
+      },
+    ]) {
+      expect(() => XiaohongshuInteractionPage.fromResponse(invalid),
+          throwsA(isA<CoreError>()));
+    }
+    final quiet = XiaohongshuInteractionPage.fromResponse(
+        {'comments': [], 'nextRequestInterval': 90000});
+    expect(quiet.hasViewerCount, isFalse);
+    expect(quiet.nextRequestInterval, const Duration(seconds: 90));
+  });
+
+  test('login and malformed pages never announce readiness or retry', () async {
+    for (final code in [-101, 999]) {
+      var attempts = 0;
+      final errors = <String>[];
+      final receiver = XiaohongshuDanmaku()
+        ..onClose = errors.add
+        ..onReady = () => fail('unexpected ready');
+      await receiver.start(XiaohongshuDanmakuArgs(
+        roomId: 'a',
+        retryDelay: Duration.zero,
+        fetchPage: (_) async {
+          attempts++;
+          return XiaohongshuInteractionPage.fromResponse(
+              {'code': code, 'success': false, 'msg': 'private'});
+        },
+      ));
+      expect(attempts, 1);
+      expect(errors.single, contains(code == -101 ? '登录' : '响应异常'));
+      expect(errors.single, isNot(contains('private')));
+    }
+  });
+
+  test('429 pauses manual reconnect including a newly created receiver',
+      () async {
+    final site = XiaohongshuSite();
+    var calls = 0;
+    for (var i = 0; i < 2; i++) {
+      final errors = <String>[];
+      final receiver = site.getDanmaku()..onClose = errors.add;
+      await receiver.start(XiaohongshuDanmakuArgs(
+        roomId: 'a',
+        fetchPage: (_) async {
+          calls++;
+          throw CoreError('secret', statusCode: 429, retryAfter: '120');
+        },
+      ));
+      expect(errors.single, matches(RegExp('1[12][0-9]秒')));
+    }
+    expect(calls, 1);
+  });
+
+  test(
+      'cursor never rolls back, attempts reset per page, untimed repeats merge',
+      () async {
+    final cursors = <int>[];
+    final chats = <String>[];
+    final closed = Completer<String>();
+    final receiver = XiaohongshuDanmaku()
+      ..onClose = closed.complete
+      ..onMessage = (msg) {
+        if (msg.type == LiveMessageType.chat) chats.add(msg.message);
+      };
+    await receiver.start(XiaohongshuDanmakuArgs(
+      roomId: 'a',
+      retryDelay: Duration.zero,
+      pollingIntervalOverride: Duration.zero,
+      fetchPage: (cursor) async {
+        cursors.add(cursor);
+        if (![1, 4, 5].contains(cursors.length)) {
+          throw CoreError('network', kind: CoreErrorKind.network);
+        }
+        return _page(
+            endTimestamp: {1: 50, 4: 33, 5: 77}[cursors.length]!,
+            comments: [_comment(message: 'repeat')]);
+      },
+    ));
+    expect(await closed.future, contains('网络'));
+    expect(cursors, [0, 50, 50, 50, 50, 77, 77, 77]);
+    expect(chats, ['repeat']);
+  });
+
+  test('two views share one feed and an account change cancels in-flight pages',
+      () async {
+    final site = XiaohongshuSite();
+    final pending = Completer<XiaohongshuInteractionPage>();
+    final received = <String>[];
+    final stopped = <String>[];
+    final errors = <String>[];
+    var requests = 0;
+    LiveDanmaku subscribe(String view) => site.getDanmaku()
+      ..onMessage = (msg) {
+        if (msg.type == LiveMessageType.chat) received.add(view);
+      }
+      ..onClose = errors.add;
+    final args = XiaohongshuDanmakuArgs(
+      roomId: 'a',
+      onStop: () async => stopped.add('a'),
+      fetchPage: (_) {
+        requests++;
+        return pending.future;
+      },
+    );
+    final first = subscribe('first');
+    final second = subscribe('second');
+    final other = subscribe('other');
+    final started = first.start(args);
+    await _waitUntil(() => requests == 1);
+    await second.start(args);
+    await first.stop();
+    expect(stopped, isEmpty);
+    await other.start(XiaohongshuDanmakuArgs(
+      roomId: 'b',
+      onStop: () async => stopped.add('b'),
+      fetchPage: (_) async => _page(comments: [_comment(message: 'hello')]),
+    ));
+    await other.stop();
+    expect(stopped, ['b']);
+    site.cookie = 'new=session';
+    pending.complete(_page(comments: [_comment(message: 'late')]));
+    await started;
+    expect(received, ['other']);
+    expect(errors.single, contains('账号'));
+    expect(requests, 1);
+    expect(stopped, ['b', 'a']);
+  });
+
   test('parses comments, server cursor, default interval, and display counts',
       () {
     final page = XiaohongshuInteractionPage.fromResponse({

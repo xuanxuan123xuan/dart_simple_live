@@ -46,12 +46,25 @@ class XiaohongshuCategoryCache {
     return _render();
   }
 
-  Future<List<LiveCategory>> refresh() =>
-      _pending ??= _refresh().whenComplete(() => _pending = null);
+  int _revision = 0;
 
-  Future<List<LiveCategory>> _refresh() async {
+  void invalidatePending() {
+    _revision++;
+    _pending = null;
+  }
+
+  Future<List<LiveCategory>> refresh() {
+    final revision = _revision;
+    return _pending ??= _refresh(revision).whenComplete(() {
+      if (revision == _revision) _pending = null;
+    });
+  }
+
+  Future<List<LiveCategory>> _refresh(int revision) async {
     await (_restoration ??= _restore());
+    if (revision != _revision) return _render();
     final result = await _fetch();
+    if (revision != _revision) return _render();
     if (result.isEmpty || result.single.children.isEmpty) return _render();
     _root = result.single;
     _savedAt = _now().toUtc();
@@ -65,7 +78,7 @@ class XiaohongshuCategoryCache {
       CoreLog.i('[xhs-category] snapshot write failed: ${error.runtimeType}');
     }
     final categories = _render();
-    _updates.add(categories);
+    if (revision == _revision) _updates.add(categories);
     return categories;
   }
 
