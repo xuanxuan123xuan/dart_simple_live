@@ -6,9 +6,13 @@ import 'package:simple_live_app/models/danmu_shield_preset.dart';
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_controller.dart';
 import 'package:simple_live_app/modules/settings/danmu_shield/danmu_shield_input_dialog.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
+
+part 'native_danmu_shield.dart';
 
 class DanmuShieldPage extends GetView<DanmuShieldController> {
   const DanmuShieldPage({Key? key}) : super(key: key);
@@ -18,17 +22,20 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("弹幕屏蔽"),
-      body: ListView(
-        padding: AppStyle.pagePadding(),
-        children: [
-          _buildSwitchSection(),
-          AppStyle.vGap24,
-          _buildKeywordSection(),
-          AppStyle.vGap24,
-          _buildUserSection(),
-          AppStyle.vGap24,
-          _buildPresetSection(),
-        ],
+      body: _NativeDanmuShield(
+        page: this,
+        fallback: ListView(
+          padding: AppStyle.pagePadding(),
+          children: [
+            _buildSwitchSection(),
+            AppStyle.vGap24,
+            _buildKeywordSection(),
+            AppStyle.vGap24,
+            _buildUserSection(),
+            AppStyle.vGap24,
+            _buildPresetSection(),
+          ],
+        ),
       ),
     );
   }

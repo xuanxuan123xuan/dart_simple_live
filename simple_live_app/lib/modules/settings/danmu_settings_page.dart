@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/routes/route_path.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/settings/settings_action.dart';
@@ -14,6 +15,8 @@ import 'package:simple_live_app/widgets/settings/settings_number.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 import 'package:simple_live_app/widgets/staggered_children.dart';
 
+part 'native_danmu_settings.dart';
+
 class DanmuSettingsPage extends StatelessWidget {
   const DanmuSettingsPage({Key? key}) : super(key: key);
 
@@ -22,12 +25,7 @@ class DanmuSettingsPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("弹幕设置"),
-      body: ListView(
-        padding: AppStyle.pagePadding(),
-        children: const [
-          DanmuSettingsView(),
-        ],
-      ),
+      body: const NativeDanmuSettingsView(),
     );
   }
 }
@@ -64,7 +62,8 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
     }
     final size = MediaQuery.sizeOf(context);
     final shortest = size.width < size.height ? size.width : size.height;
-    return (shortest * 9 / 16).clamp(180.0, size.height);
+    return (shortest * 9 / 16)
+        .clamp(size.height < 180 ? size.height : 180.0, size.height);
   }
 
   Future<int?> _editDanmuLimit(
@@ -143,57 +142,54 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
     );
   }
 
+  void _updatePreviewOption(double viewportHeight, DanmakuController? preview) {
+    if (preview == null) return;
+    final settings = controller;
+    final hidden = settings.resolveDanmuTargetLineCount(
+          viewportHeight: viewportHeight,
+        ) <=
+        0;
+    if (hidden) preview.clear();
+    preview.updateOption(
+      preview.option.copyWith(
+        area:
+            settings.resolveDanmuEffectiveArea(viewportHeight: viewportHeight),
+        lineHeight:
+            settings.resolveDanmuLineHeight(viewportHeight: viewportHeight),
+        fontSize: settings.danmuSize.value,
+        fontWeight: settings.danmuFontWeight.value,
+        duration: settings.danmuSpeed.value.toInt(),
+        opacity: settings.danmuOpacity.value,
+        hideTop: hidden,
+        hideBottom: hidden,
+        hideScroll: hidden,
+        hideSpecial: hidden,
+      ),
+    );
+  }
+
+  void _clampLineCount(double viewportHeight) {
+    final maxLines = controller.estimateDanmuMaxVisibleLineCount(
+        viewportHeight: viewportHeight);
+    if (controller.danmuLineCount.value > maxLines) {
+      controller.setDanmuLineCount(maxLines);
+    }
+  }
+
+  void _setDedupeWindow(int value) {
+    controller.setDanmuDedupeWindow(value);
+    if (controller.danmuDedupeStrictMode &&
+        controller.danmuDedupeWindow.value >
+            AppSettingsController.kDanmuDedupeStrictWarnWindow) {
+      SmartDialog.showToast("过滤窗口超过 20 条后，弹幕可能会明显变少");
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final effectiveViewportHeight = _resolvePreviewViewportHeight(context);
-
-    void updatePreviewOption({
-      double? area,
-      double? fontSize,
-      int? fontWeight,
-      int? duration,
-      double? opacity,
-    }) {
-      final previewController = danmakuController;
-      if (previewController == null) {
-        return;
-      }
-      final resolvedFontSize = fontSize ?? controller.danmuSize.value;
-      final resolvedLineCount = controller.resolveDanmuTargetLineCount(
-        viewportHeight: effectiveViewportHeight,
-        area: area ?? controller.danmuArea.value,
-        fontSize: resolvedFontSize,
-        lineCount: controller.danmuLineCount.value,
-      );
-      final hideDanmu = resolvedLineCount <= 0;
-      final resolvedArea = controller.resolveDanmuEffectiveArea(
-        viewportHeight: effectiveViewportHeight,
-        area: area ?? controller.danmuArea.value,
-        fontSize: resolvedFontSize,
-        lineCount: controller.danmuLineCount.value,
-      );
-      if (hideDanmu) {
-        previewController.clear();
-      }
-      updateDanmuOption(
-        previewController.option.copyWith(
-          area: resolvedArea,
-          lineHeight: controller.resolveDanmuLineHeight(
-            viewportHeight: effectiveViewportHeight,
-            area: area ?? controller.danmuArea.value,
-            fontSize: resolvedFontSize,
-            lineCount: controller.danmuLineCount.value,
-          ),
-          fontSize: resolvedFontSize,
-          fontWeight: fontWeight ?? controller.danmuFontWeight.value,
-          duration: duration ?? controller.danmuSpeed.value.toInt(),
-          opacity: opacity ?? controller.danmuOpacity.value,
-          hideTop: hideDanmu,
-          hideBottom: hideDanmu,
-          hideScroll: hideDanmu,
-          hideSpecial: hideDanmu,
-        ),
-      );
+    void updatePreviewOption() {
+      _updatePreviewOption(effectiveViewportHeight, danmakuController);
     }
 
     return StaggeredChildren(
@@ -370,15 +366,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   value: controller.danmuDedupeWindow.value,
                   min: controller.danmuDedupeWindowMin,
                   max: AppSettingsController.kDanmuDedupeMaxWindow,
-                  onChanged: (e) {
-                    controller.setDanmuDedupeWindow(e);
-                    if (controller.danmuDedupeStrictMode &&
-                        controller.danmuDedupeWindow.value >
-                            AppSettingsController
-                                .kDanmuDedupeStrictWarnWindow) {
-                      SmartDialog.showToast("过滤窗口超过 20 条后，弹幕可能会明显变少");
-                    }
-                  },
+                  onChanged: _setDedupeWindow,
                 );
               }),
               Obx(() {
@@ -454,17 +442,9 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   step: 10,
                   unit: "%",
                   onChanged: (e) {
-                    final nextArea = e / 100.0;
-                    controller.setDanmuArea(nextArea);
-                    final nextMaxLines =
-                        controller.estimateDanmuMaxVisibleLineCount(
-                      viewportHeight: effectiveViewportHeight,
-                      area: nextArea,
-                    );
-                    if (controller.danmuLineCount.value > nextMaxLines) {
-                      controller.setDanmuLineCount(nextMaxLines);
-                    }
-                    updatePreviewOption(area: nextArea);
+                    controller.setDanmuArea(e / 100);
+                    _clampLineCount(effectiveViewportHeight);
+                    updatePreviewOption();
                   },
                 ),
               ),
@@ -512,7 +492,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   unit: "%",
                   onChanged: (e) {
                     controller.setDanmuOpacity(e / 100.0);
-                    updatePreviewOption(opacity: e / 100.0);
+                    updatePreviewOption();
                   },
                 ),
               ),
@@ -524,17 +504,9 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   min: 8,
                   max: 72,
                   onChanged: (e) {
-                    final nextFontSize = e.toDouble();
-                    controller.setDanmuSize(nextFontSize);
-                    final nextMaxLines =
-                        controller.estimateDanmuMaxVisibleLineCount(
-                      viewportHeight: effectiveViewportHeight,
-                      fontSize: nextFontSize,
-                    );
-                    if (controller.danmuLineCount.value > nextMaxLines) {
-                      controller.setDanmuLineCount(nextMaxLines);
-                    }
-                    updatePreviewOption(fontSize: nextFontSize);
+                    controller.setDanmuSize(e.toDouble());
+                    _clampLineCount(effectiveViewportHeight);
+                    updatePreviewOption();
                   },
                 ),
               ),
@@ -550,7 +522,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                       _fontWeightNames[value] ?? '$value',
                   onChanged: (e) {
                     controller.setDanmuFontWeight(e);
-                    updatePreviewOption(fontWeight: e);
+                    updatePreviewOption();
                   },
                 ),
               ),
@@ -564,7 +536,7 @@ class DanmuSettingsView extends GetView<AppSettingsController> {
                   max: 20,
                   onChanged: (e) {
                     controller.setDanmuSpeed(e.toDouble());
-                    updatePreviewOption(duration: e);
+                    updatePreviewOption();
                   },
                 ),
               ),
