@@ -9,6 +9,7 @@ import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/services/guide_service.dart';
 import 'package:simple_live_app/services/live_room_link_parser.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({Key? key}) : super(key: key);
@@ -119,13 +120,15 @@ class _SearchPageState extends State<SearchPage> {
           ),
         ),
       ),
-      body: Builder(
-          builder: (bodyContext) => Obx(
-                () => SearchAggregateView(
-                  result: controller.result.value,
-                  topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
-                ),
-              )),
+      body: IosScrollEdge(
+        child: Builder(
+            builder: (bodyContext) => Obx(
+                  () => SearchAggregateView(
+                    result: controller.result.value,
+                    topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
+                  ),
+                )),
+      ),
     );
   }
 }

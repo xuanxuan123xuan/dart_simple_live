@@ -5,6 +5,7 @@ import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/search/search_list_controller.dart';
 import 'package:simple_live_app/modules/search/search_list_view.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 
 class SearchSiteRouteArgs {
   const SearchSiteRouteArgs({
@@ -80,11 +81,13 @@ class SearchSitePage extends StatelessWidget {
           ),
         ),
       ),
-      body: Builder(
-          builder: (bodyContext) => SearchListView(
-                controller: controller,
-                topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
-              )),
+      body: IosScrollEdge(
+        child: Builder(
+            builder: (bodyContext) => SearchListView(
+                  controller: controller,
+                  topClearance: MediaQuery.paddingOf(bodyContext).top + 12,
+                )),
+      ),
     );
   }
 }

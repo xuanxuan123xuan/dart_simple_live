@@ -4,6 +4,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:simple_live_app/modules/category/category_controller.dart';
 import 'package:simple_live_app/modules/category/category_list_view.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class CategoryPage extends GetView<CategoryController> {
@@ -41,19 +42,21 @@ class CategoryPage extends GetView<CategoryController> {
               ),
             ),
           ),
-          body: GlassBackgroundSource(
-            child: ColoredBox(
-              color: scaffoldBackground,
-              child: TabBarView(
-                controller: tabs.controller,
-                children: tabs.sites
-                    .map(
-                      (e) => CategoryListView(
-                        e.id,
-                        key: ValueKey(e.id),
-                      ),
-                    )
-                    .toList(),
+          body: IosScrollEdge(
+            child: GlassBackgroundSource(
+              child: ColoredBox(
+                color: scaffoldBackground,
+                child: TabBarView(
+                  controller: tabs.controller,
+                  children: tabs.sites
+                      .map(
+                        (e) => CategoryListView(
+                          e.id,
+                          key: ValueKey(e.id),
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
             ),
           ),

@@ -20,6 +20,7 @@ import 'package:simple_live_app/widgets/filter_button.dart';
 import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_popup_menu.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/page_grid_view.dart';
 
@@ -41,7 +42,9 @@ class _FollowUserPageState extends State<FollowUserPage> {
         native: Obx(() => _nativeBar(context, controller)),
         fallback: _flutterBar(context, controller),
       ),
-      body: Builder(builder: (bodyContext) => _body(bodyContext, controller)),
+      body: IosScrollEdge(
+        child: Builder(builder: (bodyContext) => _body(bodyContext, controller)),
+      ),
     );
   }
 

@@ -7,6 +7,7 @@ import 'package:simple_live_app/modules/home/home_controller.dart';
 import 'package:simple_live_app/modules/home/home_list_view.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/glass/site_glass_tab_bar.dart';
+import 'package:simple_live_app/widgets/ios_scroll_edge.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 const double _homeTopBarCompactLeftInset = 12;
@@ -134,19 +135,21 @@ class HomePage extends GetView<HomeController> {
             onSearch: controller.toSearch,
             sites: tabs.sites,
           ),
-          body: GlassBackgroundSource(
-            child: ColoredBox(
-              color: scaffoldBackground,
-              child: TabBarView(
-                controller: tabs.controller,
-                children: tabs.sites
-                    .map(
-                      (e) => HomeListView(
-                        e.id,
-                        key: ValueKey(e.id),
-                      ),
-                    )
-                    .toList(),
+          body: IosScrollEdge(
+            child: GlassBackgroundSource(
+              child: ColoredBox(
+                color: scaffoldBackground,
+                child: TabBarView(
+                  controller: tabs.controller,
+                  children: tabs.sites
+                      .map(
+                        (e) => HomeListView(
+                          e.id,
+                          key: ValueKey(e.id),
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
             ),
           ),

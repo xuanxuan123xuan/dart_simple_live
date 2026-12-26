@@ -235,20 +235,29 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
         modeButton = picker
       }
     } else {
-      if bar.superview == nil {
+      let overlay = state["overlay"] as? Bool == true
+      let back = state["back"] as? Bool == true
+      if bar.superview == nil || previous["overlay"] as? Bool != overlay ||
+          previous["back"] as? Bool != back {
         let appearance = UINavigationBarAppearance()
-        appearance.configureWithDefaultBackground()
-        if state["overlay"] as? Bool == true {
-          appearance.backgroundEffect = UIBlurEffect(style: .systemThinMaterialDark)
+        // Flutter supplies the fixed scroll edge on root pages. Over video
+        // only the individual UIKit controls should have glass behind them.
+        if overlay || !back {
+          appearance.configureWithTransparentBackground()
+          appearance.shadowColor = .clear
+        } else {
+          appearance.configureWithDefaultBackground()
         }
         bar.standardAppearance = appearance
         bar.compactAppearance = appearance
         bar.scrollEdgeAppearance = appearance
+        bar.compactScrollEdgeAppearance = appearance
+      }
+      if bar.superview == nil {
         bar.setItems([item], animated: false)
         root.addSubview(bar)
       }
       height = barHeight(width)
-      let back = state["back"] as? Bool == true
       // Reserve title space and keep all overflow actions accessible as a menu.
       let capacity = max(1, Int((width - (back ? 80 : 20) - 112) / 54))
       if changed {
@@ -274,7 +283,8 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     let title = state["title"] as? String ?? ""
     let subtitle = state["subtitle"] as? String ?? ""
     let side = CGFloat(state["sideWidth"] as? Double ?? 0)
-    if subtitle.isEmpty && side == 0 {
+    let overlay = state["overlay"] as? Bool == true
+    if !overlay && subtitle.isEmpty && side == 0 {
       item.titleView = nil
       item.title = title
       return
@@ -290,7 +300,15 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       label.font = UIFontMetrics(forTextStyle: style).scaledFont(
         for: base, maximumPointSize: style == .headline ? 20 : 14)
       label.lineBreakMode = .byTruncatingTail
-      label.textColor = style == .headline ? .label : .secondaryLabel
+      if overlay {
+        label.textColor = .white
+        label.layer.shadowColor = UIColor.black.cgColor
+        label.layer.shadowOpacity = 0.95
+        label.layer.shadowRadius = 2
+        label.layer.shadowOffset = CGSize(width: 0, height: 1)
+      } else {
+        label.textColor = style == .headline ? .label : .secondaryLabel
+      }
       stack.addArrangedSubview(label)
     }
     stack.isAccessibilityElement = true
