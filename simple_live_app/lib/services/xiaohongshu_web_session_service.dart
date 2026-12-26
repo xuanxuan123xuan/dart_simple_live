@@ -62,7 +62,7 @@ class XiaohongshuWebSessionService extends GetxService
   final _activeRooms = <String>{};
   Future<void> _queue = Future.value();
   Future<void> _hostQueue = Future.value();
-  Future<void> _discoveryCookieChange = Future<void>.value();
+  Future<void> _cookieChange = Future<void>.value();
   bool _closed = false;
   int _sequence = 0;
   final _roomEpoch = <String, int>{};
@@ -205,7 +205,7 @@ class XiaohongshuWebSessionService extends GetxService
 
   Future<XiaohongshuDiscoveryPage> _openDiscoveryPage(
       void Function(dynamic) receive) async {
-    await _discoveryCookieChange;
+    await _cookieChange;
     if (_closed || !_platformSupported()) {
       throw CoreError('此设备未提供小红书网页签名能力');
     }
@@ -249,7 +249,8 @@ class XiaohongshuWebSessionService extends GetxService
     }
     final epoch = _roomEpoch[normalizedRoom] ?? 0;
     final sessionEpoch = _hostSessionEpoch;
-    final task = _hostQueue.then((_) {
+    final task = _hostQueue.then((_) async {
+      await _cookieChange;
       if (_hostSessionEpoch != sessionEpoch) throw CoreCancelledError();
       _checkRoom(normalizedRoom, epoch);
       return _requestHost(normalizedHost, normalizedRoom, epoch, sessionEpoch);
@@ -321,6 +322,7 @@ class XiaohongshuWebSessionService extends GetxService
         pending.completeError(CoreError(
           status == 406 ? '小红书网页签名已失效' : '小红书网页请求不可用',
           statusCode: status,
+          retryAfter: data['retryAfter']?.toString(),
           kind: status == 0 ? CoreErrorKind.network : CoreErrorKind.http,
         ));
       } else {
@@ -398,10 +400,21 @@ class XiaohongshuWebSessionService extends GetxService
   }
 
   Future<void> cookieChanged(String previousCookie) {
-    final update = _discoveryCookieChange.then((_) async {
+    // Retire old callbacks synchronously, before the browser jar is updated.
+    _roomSessionEpoch++;
+    _hostSessionEpoch++;
+    _cancelRoomRequests();
+    _resetRoomPage(clearUrl: true);
+    _cancelHostRequests();
+    _resetHostPage(clearUrl: true);
+    final closingDirectory = discoverySession.reset();
+    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
+        .resetDiscoveryPagination();
+    final update = _cookieChange.then((_) async {
+      await closingDirectory;
       await _changeCookie(previousCookie);
     });
-    _discoveryCookieChange = update;
+    _cookieChange = update;
     return update;
   }
 
@@ -427,15 +440,6 @@ class XiaohongshuWebSessionService extends GetxService
       }
     } catch (_) {}
     _injectedCookieNames.clear();
-    _roomSessionEpoch++;
-    _hostSessionEpoch++;
-    _cancelRoomRequests();
-    _resetRoomPage(clearUrl: true);
-    await discoverySession.reset();
-    _cancelHostRequests();
-    _resetHostPage(clearUrl: true);
-    (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
-        .resetDiscoveryPagination();
   }
 
   Future<void> reset() async {
@@ -487,7 +491,7 @@ class XiaohongshuWebSessionService extends GetxService
         isAllowedRoomRequest(path, parameters);
     final isInteraction =
         eligible && path == XiaohongshuSite.interactionPath;
-    if (eligible && roomId != null) {
+    if (eligible) {
       if (isInteraction) {
         _activeRooms.add(roomId);
       } else {
@@ -498,15 +502,20 @@ class XiaohongshuWebSessionService extends GetxService
     }
     final epoch = roomId == null ? 0 : (_roomEpoch[roomId] ?? 0);
     final sessionEpoch = _roomSessionEpoch;
-    final task = _queue.then((_) {
+    final task = _queue.then((_) async {
+      await _cookieChange;
       if (_closed ||
           (roomId != null && (_roomEpoch[roomId] ?? 0) != epoch) ||
           _roomSessionEpoch != sessionEpoch) throw CoreCancelledError();
-      return _request(method, path, query, body);
+      return _request(method, path, query, body, epoch);
     });
     _queue = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});
     if (!eligible || isInteraction) return task;
-    return task.whenComplete(() => _releaseTransientReference(roomId!));
+    return task.whenComplete(() {
+      if (sessionEpoch == _roomSessionEpoch) {
+        _releaseTransientReference(roomId);
+      }
+    });
   }
 
   void _releaseTransientReference(String roomId) {
@@ -529,7 +538,7 @@ class XiaohongshuWebSessionService extends GetxService
   }
 
   Future<dynamic> _request(String method, String path,
-      Map<String, dynamic>? query, dynamic body) async {
+      Map<String, dynamic>? query, dynamic body, int epoch) async {
     if (_closed) throw CoreCancelledError();
     if (!_platformSupported()) throw CoreError('此设备未提供小红书网页签名能力');
     final parameters = query ?? const <String, dynamic>{};
@@ -554,6 +563,7 @@ class XiaohongshuWebSessionService extends GetxService
         final ready = _ready!;
         await ready.future.timeout(requestTimeout);
         if (sessionEpoch != _roomSessionEpoch) throw CoreCancelledError();
+        _checkRoom(roomId, epoch);
         final run = evaluate;
         if (run == null) throw CoreError('此设备无法建立小红书网页会话');
         completer.future.ignore();
@@ -564,8 +574,10 @@ class XiaohongshuWebSessionService extends GetxService
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
+          if (path == XiaohongshuSite.interactionPath) rethrow;
           continue;
         }
+        if (error is CoreCancelledError) rethrow;
         await releaseRoom(roomId);
         rethrow;
       } on TimeoutException {
@@ -607,6 +619,11 @@ class XiaohongshuWebSessionService extends GetxService
           typeof window.f === 'function' ? window.f() : {});
         const response = await fetch('https://live-room.xiaohongshu.com' + path,
           {method: 'GET', headers, credentials: 'include'});
+        if (response.status === 429) {
+          send({id: args.id, ok: false, status: 429,
+            retryAfter: response.headers.get('Retry-After')});
+          return;
+        }
         const data = await response.json();
         send({id: args.id, ok: response.ok, status: response.status, data});
       } catch (_) { send({id: args.id, ok: false, status: 0}); }
