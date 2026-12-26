@@ -11,6 +11,7 @@ import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
 import 'package:simple_live_app/modules/follow_user/follow_group_bar.dart';
@@ -510,6 +511,8 @@ void main() {
   testWidgets('a visible toast follows native bottom tabs and route changes',
       (tester) async {
     await mount(tester);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('simple_live/ios_feedback'), (call) async => false);
     SmartDialog.showToast('请求失败', displayTime: const Duration(seconds: 10));
     await tester.pumpAndSettle();
     final screenBottom = tester.getBottomLeft(find.byType(IndexedStack)).dy;
@@ -592,6 +595,194 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('原生列表保留连续输入，拒绝过期点击、错误行和重置前的文本', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final revision = 0.obs;
+    final received = <String>[];
+    await push(
+        tester,
+        Scaffold(
+            body: Obx(() => IosNativeList(
+                  fallback: const Text('原列表'),
+                  searchHint: '搜索',
+                  actions: const [
+                    {'id': 'save'}
+                  ],
+                  items: [
+                    {
+                      'id': 'form',
+                      'kind': 'text',
+                      'textRevision': revision.value
+                    },
+                    const {'id': 'disabled', 'enabled': false},
+                    const {'id': 'preview', 'hold': true},
+                    const {'id': 'range', 'kind': 'slider'},
+                    const {
+                      'id': 'choice',
+                      'kind': 'segments',
+                      'labels': ['一', '二']
+                    },
+                  ],
+                  onEvent: (id, event, value) =>
+                      received.add('$id/$event/$value'),
+                ))));
+    expect(host.state['control']['kind'], 'list');
+    expect(find.text('原列表'), findsNothing);
+    final old = host.state['version'];
+    revision.value++;
+    await tester.pumpAndSettle();
+    Future<void> emit(String id, String event, [Map extra = const {}]) =>
+        host.intent('list', {'row': id, 'type': event, ...extra});
+    await emit('save', 'tap', {'version': old});
+    await emit('save', 'tap', {'session': 'stale'});
+    await emit('unknown', 'tap');
+    await emit('disabled', 'tap');
+    await emit('choice', 'change', {'value': 2});
+    await emit(
+        'form', 'change', {'textRevision': 0, 'value': '旧值', 'version': old});
+    await emit('form', 'submit', {'textRevision': 0, 'value': '旧值'});
+    expect(received, isEmpty);
+    await emit('form', 'change', {'textRevision': 1, 'value': '新值'});
+    await emit('range', 'change', {'value': 0.8, 'version': old});
+    await emit('preview', 'holdStart');
+    await emit('preview', 'holdEnd', {'version': old});
+    await emit('save', 'tap');
+    expect(received, [
+      'form/change/新值',
+      'range/change/0.8',
+      'preview/holdStart/null',
+      'preview/holdEnd/null',
+      'save/tap/null',
+    ]);
+    host.available = false;
+    revision.value++;
+    await tester.pumpAndSettle();
+    expect(find.text('原列表'), findsOneWidget);
+  });
+
+  testWidgets('列表创建失败保留原交互，按标签重复关闭不影响下一页', (tester) async {
+    await mount(tester);
+    TopBarHost(tester).failCreate = true;
+    final panel = IosListPanel.show<void>(
+      Get.context!,
+      tag: 'playerSide',
+      child: IosNativeList(
+        fallback: const Text('备用列表'),
+        items: const [],
+        onEvent: (_, __, ___) {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('备用列表'), findsOneWidget);
+    await push(tester, const Scaffold(body: Text('新页面')));
+    await IosPanel.dismiss('playerSide');
+    await IosPanel.dismiss('playerSide');
+    await tester.pumpAndSettle();
+    await panel;
+    expect(find.text('新页面'), findsOneWidget);
+    Get.back();
+    await tester.pumpAndSettle();
+    expect(find.text('备用列表'), findsNothing);
+    expect(Get.key.currentState!.canPop(), isFalse);
+  });
+
+  testWidgets('全局提示跟随底栏并在关闭原生会话时撤销加载和提示', (tester) async {
+    await mount(tester);
+    const channel = MethodChannel('simple_live/ios_feedback');
+    final feedback = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel,
+        (call) async {
+      feedback.add(call);
+      return true;
+    });
+    SmartDialog.showToast('通知', displayTime: const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    final first = feedback.last.arguments;
+    expect(first['kind'], 'toast');
+    expect(first['session'], session);
+    expect(first['bottom'], 50);
+    await send(tester, 'layoutChanged', {
+      'insets': [0, 0, 110]
+    });
+    expect(feedback.last.arguments['id'], first['id']);
+    expect(feedback.last.arguments['bottom'], 122);
+    final msg = '载入一'.obs;
+    await push(
+        tester,
+        Scaffold(
+            body: Obx(() => IosFeedback(
+                message: msg.value,
+                loading: true,
+                fallback: const Text('原加载框')))));
+    final loading =
+        feedback.lastWhere((call) => call.arguments['kind'] == 'loading');
+    expect(loading.arguments['id'], isNot(first['id']));
+    msg.value = '载入二';
+    await tester.pumpAndSettle();
+    expect(feedback.last.arguments['id'], loading.arguments['id']);
+    expect(feedback.last.arguments['message'], '载入二');
+    settings.iosNativeTabs.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('原加载框'), findsOneWidget);
+    expect(
+        feedback
+            .where((call) => call.method == 'hide')
+            .map((call) => call.arguments['id']),
+        unorderedEquals([first['id'], loading.arguments['id']]));
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('主题和高对比度同步到已挂载的原生会话', (tester) async {
+    await mount(tester);
+    final configured = calls.firstWhere((call) => call.method == 'configure');
+    expect(configured.arguments['dark'], false);
+    expect(configured.arguments['contrast'], false);
+    final dispatcher = tester.binding.platformDispatcher;
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+    dispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    Get.changeTheme(ThemeData.dark());
+    await tester.pumpAndSettle();
+    expect(getState()['dark'], true);
+    expect(getState()['contrast'], true);
+    expect(getState()['session'], session);
+  });
+
+  testWidgets('用户菜单仅处理当前房间的操作，跳过已变化的禁言状态', (tester) async {
+    await mount(tester);
+    final player = _Player();
+    late Map sheet;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(panels,
+        (call) async {
+      if (call.method == 'present') sheet = call.arguments as Map;
+      return true;
+    });
+    final pending = player.showUserActions(' 小明 ', messageContent: ' 消息 ');
+    await tester.pump();
+    expect(sheet['title'], '小明');
+    Map item(String id) =>
+        (sheet['items'] as List).singleWhere((row) => row['id'] == id);
+    expect(item('restore')['enabled'], isFalse);
+    expect(item('message')['subtitle'], '消息');
+    await reply(tester, {...sheet, 'action': 'message'});
+    await pending;
+    expect(player.copied, ['消息']);
+    final stale = player.showUserActions('小明');
+    await tester.pump();
+    player.rxRoomId.value = '2';
+    await reply(tester, {...sheet, 'action': 'name'});
+    await stale;
+    expect(player.copied, ['消息']);
+    final changed = player.showUserActions('小明');
+    await tester.pump();
+    player.tempMutedUsers.add('小明');
+    await reply(tester, {...sheet, 'action': 'mute'});
+    await changed;
+    expect(player.tempMutedUsers, contains('小明'));
+  });
 
   testWidgets('减少透明度仅跟随当前 iOS 会话', (tester) async {
     await mount(tester);
@@ -994,6 +1185,11 @@ class _Rooms extends MultiRoomController {
 
 class _Player extends LiveRoomController {
   _Player() : super(pSite: Sites.allSites[Constant.kBiliBili]!, pRoomId: '1');
+  final copied = <String>[];
+  @override
+  void copyUserName(String userName) => copied.add(userName);
+  @override
+  void copyMessageContent(String message) => copied.add(message);
   @override
   // ignore: must_call_super
   void onInit() {}

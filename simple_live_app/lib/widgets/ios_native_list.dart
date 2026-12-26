@@ -19,7 +19,6 @@ class IosNativeList extends StatelessWidget {
     this.searchText,
     this.refreshable = false,
     this.refreshing = false,
-    this.loadMore = false,
     this.glass = false,
     this.dark = false,
     this.bottomInset = 0,
@@ -32,7 +31,7 @@ class IosNativeList extends StatelessWidget {
   final List<Map<String, Object>> actions;
   final IosListEvent onEvent;
   final String? title, searchHint, searchText;
-  final bool refreshable, refreshing, loadMore, glass, dark;
+  final bool refreshable, refreshing, glass, dark;
   final double bottomInset;
 
   @override
@@ -54,7 +53,6 @@ class IosNativeList extends StatelessWidget {
               if (searchText != null) 'searchText': searchText!,
               'refreshable': refreshable,
               'refreshing': refreshing,
-              'loadMore': loadMore,
               'glass': glass,
               'bottomInset': bottomInset,
               'contrast': MediaQuery.highContrastOf(context),
@@ -67,8 +65,9 @@ class IosNativeList extends StatelessWidget {
                 if (!(event == 'search' &&
                         searchHint != null &&
                         value is String ||
-                    event == 'refresh' && refreshable && !refreshing ||
-                    event == 'loadMore' && loadMore)) return;
+                    event == 'refresh' && refreshable && !refreshing)) {
+                  return;
+                }
               } else if (event != 'holdEnd' && event != 'holdCancel') {
                 final row = items.where((item) => item['id'] == id).firstOrNull;
                 if (row == null) {
@@ -81,7 +80,9 @@ class IosNativeList extends StatelessWidget {
                       !items.any((item) =>
                           item['enabled'] != false &&
                           item['actions'] is List &&
-                          (item['actions'] as List).any(matches))) return;
+                          (item['actions'] as List).any(matches))) {
+                    return;
+                  }
                 } else {
                   if (row['enabled'] == false) return;
                   final kind = row['kind'] ?? 'option';
@@ -90,7 +91,10 @@ class IosNativeList extends StatelessWidget {
                     'holdStart' => row['hold'] == true,
                     'move' =>
                       row['reorder'] == true && value is int && value >= 0,
-                    'submit' => kind == 'text' && value is String,
+                    'submit' => kind == 'text' &&
+                        value is String &&
+                        row['readOnly'] != true &&
+                        args['textRevision'] == row['textRevision'],
                     'change' => switch (kind) {
                         'toggle' || 'check' => value is bool,
                         'segments' => value is int &&

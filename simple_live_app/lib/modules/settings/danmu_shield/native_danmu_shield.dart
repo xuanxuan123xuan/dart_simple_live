@@ -250,6 +250,7 @@ class _NativeDanmuShieldState extends State<_NativeDanmuShield> {
             symbol: 'archivebox');
 
         return IosNativeList(
+          bottomInset: MediaQuery.paddingOf(context).bottom,
           items: rows,
           searchHint: '搜索关键词、用户名或预设',
           searchText: _search,

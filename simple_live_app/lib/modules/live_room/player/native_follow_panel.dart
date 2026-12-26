@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/widgets/native_room_list.dart';
 import 'package:simple_live_app/services/follow_service.dart';
@@ -55,19 +56,45 @@ class _NativeLiveRoomFollowListState extends State<NativeLiveRoomFollowList>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    IosNativeTabs.blocked.addListener(_visibilityChanged);
+    IosNativeTabs.session.addListener(_finishPreview);
     _fallbackList = Builder(
-      builder: (_) => _controller.buildFollowUserSelection(
-        onClose: () {},
-        onSelected: (user) => widget.onSelected(user),
-        liveOnly: widget.liveOnly,
-        enableHoldPreview: !widget.liveOnly,
-      ),
+      builder: (_) {
+        // The platform view may fail before it can report a cancelled hold.
+        if (_ownsPreview) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _finishPreview();
+          });
+        }
+        return _controller.buildFollowUserSelection(
+          onClose: () {},
+          onSelected: (user) => widget.onSelected(user),
+          liveOnly: widget.liveOnly,
+          enableHoldPreview: !widget.liveOnly,
+        );
+      },
     );
+  }
+
+  void _visibilityChanged() {
+    if (IosNativeTabs.blocked.value) _finishPreview();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) == false && _ownsPreview) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _finishPreview();
+      });
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    IosNativeTabs.blocked.removeListener(_visibilityChanged);
+    IosNativeTabs.session.removeListener(_finishPreview);
     _finishPreview();
     super.dispose();
   }

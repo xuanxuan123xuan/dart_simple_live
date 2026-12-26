@@ -1574,12 +1574,16 @@ class LiveRoomController extends PlayerController
       return;
     }
     final currentRemark = getUserRemark(value) ?? "";
+    final room = (site.id, roomId);
     final result = await Utils.showEditTextDialog(
       currentRemark,
       title: "备注用户",
       hintText: "留空表示删除备注",
     );
-    if (result == null) {
+    if (result == null ||
+        _roomDisposed ||
+        isClosed ||
+        room != (site.id, roomId)) {
       return;
     }
     await AppSettingsController.instance.setUserRemark(
@@ -1592,10 +1596,10 @@ class LiveRoomController extends PlayerController
     );
   }
 
-  void showUserActions(
+  Future<void> showUserActions(
     String userName, {
     String? messageContent,
-  }) {
+  }) async {
     final value = _normalizeUserName(userName);
     if (value.isEmpty) {
       SmartDialog.showToast("用户名不能为空");
@@ -1610,6 +1614,75 @@ class LiveRoomController extends PlayerController
     );
     final isTempMuted = tempMutedUsers.contains(value);
     final remark = getUserRemark(value);
+
+    if (IosPanel.available) {
+      final room = (site.id, roomId);
+      final muted = tempMutedUsers.toSet();
+      final result = await IosPanel.show(
+        tag: 'playerSheet',
+        title: value,
+        message: remark == null || remark.isEmpty ? '' : '当前备注：$remark',
+        items: [
+          {
+            'id': 'shield',
+            'label': isShielded ? '取消平台屏蔽' : '屏蔽当前平台',
+            'subtitle': '仅对 ${site.name} 生效，不会误伤其他平台同名用户',
+            'symbol': isShielded ? 'eye' : 'nosign',
+          },
+          {
+            'id': 'mute',
+            'label': isTempMuted ? '取消临时禁言' : '加入临时禁言',
+            'subtitle': '只在当前直播间本次会话内有效',
+            'symbol': isTempMuted ? 'speaker.wave.2' : 'speaker.slash',
+          },
+          {'id': 'remark', 'label': '快捷备注', 'symbol': 'square.and.pencil'},
+          {'id': 'name', 'label': '复制用户名', 'symbol': 'doc.on.doc'},
+          if (normalizedMessage != null && normalizedMessage.isNotEmpty)
+            {
+              'id': 'message',
+              'label': '复制弹幕内容',
+              'subtitle': normalizedMessage,
+              'symbol': 'text.bubble',
+            },
+          {
+            'id': 'restore',
+            'label': '批量恢复临时禁言',
+            'symbol': 'arrow.uturn.backward',
+            'enabled': muted.isNotEmpty,
+          },
+        ],
+      );
+      if (_roomDisposed || isClosed || room != (site.id, roomId)) return;
+      if (result.handled) {
+        switch (result.action) {
+          case 'shield':
+            if (AppSettingsController.instance
+                    .isUserShielded(value, siteId: site.id) ==
+                isShielded) {
+              toggleUserShield(value);
+            }
+          case 'mute':
+            if (isTempMutedUser(value) == isTempMuted) {
+              toggleTempMuteUser(value);
+            }
+          case 'remark':
+            await editUserRemark(value);
+          case 'name':
+            copyUserName(value);
+          case 'message':
+            if (normalizedMessage != null && normalizedMessage.isNotEmpty) {
+              copyMessageContent(normalizedMessage);
+            }
+          case 'restore':
+            if (muted.isNotEmpty &&
+                tempMutedUsers.isNotEmpty &&
+                muted.containsAll(tempMutedUsers)) {
+              clearTempMutedUsers();
+            }
+        }
+        return;
+      }
+    }
 
     Utils.showBottomSheet(
       title: value,
@@ -5363,7 +5436,8 @@ class LiveRoomController extends PlayerController
     );
   }
 
-  bool startFollowHoldPreview(FollowUser follow, {double? nativeSidePanelWidth}) {
+  bool startFollowHoldPreview(FollowUser follow,
+      {double? nativeSidePanelWidth}) {
     if (!PlatformUtils.supportsHoldPreview) {
       SmartDialog.showToast("当前 iOS 版本暂未开放长按预览");
       return false;
@@ -5502,11 +5576,12 @@ class LiveRoomController extends PlayerController
         final nativePanelWidth = _holdPreviewNativeSidePanelWidth;
         double obscuredRight = 0;
         if (nativePanelWidth != null) {
-          final safeRight = mediaQuery.size.width -
-              max(8.0, mediaQuery.viewPadding.right);
+          final safeRight =
+              mediaQuery.size.width - max(8.0, mediaQuery.viewPadding.right);
           final safeWidth = safeRight - max(8.0, mediaQuery.viewPadding.left);
           final panelLeft = safeRight - min(nativePanelWidth, safeWidth);
-          obscuredRight = max(0.0, min(playerRect.right, safeRight) - panelLeft);
+          obscuredRight =
+              max(0.0, min(playerRect.right, safeRight) - panelLeft);
         } else if (!useBottomSheetPlayerMenus) {
           obscuredRight = Utils.activeRightDialogPanelWidth(mediaQuery.size);
         }
@@ -6411,7 +6486,8 @@ class LiveRoomController extends PlayerController
 
     // 等待右侧选择面板退场，避免遮罩与路由动画叠在一起。
     await Future.delayed(const Duration(milliseconds: 220));
-    if (_roomDisposed || isPlayerClosing ||
+    if (_roomDisposed ||
+        isPlayerClosing ||
         currentRoom.key != "${site.id}_$roomId") {
       return;
     }

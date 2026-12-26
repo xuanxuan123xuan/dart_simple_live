@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -208,7 +208,6 @@ class _NativeTopBarState extends State<NativeTopBar>
   int _version = 0;
   int _lastEvent = 0;
   double _height = kToolbarHeight;
-  String? _signature;
   String? _nativeText;
   Map<String, Object> _state = {};
   final _callbacks = <String, VoidCallback>{};
@@ -311,7 +310,7 @@ class _NativeTopBarState extends State<NativeTopBar>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _signature = null;
+      _state = {};
       setState(() {});
     }
   }
@@ -494,7 +493,7 @@ class _NativeTopBarState extends State<NativeTopBar>
         _route?.isCurrent == true;
     _callbacks.clear();
     final sites = widget.sites;
-    _state = {
+    final next = <String, Object>{
       'title': widget.title,
       'subtitle': widget.subtitle,
       'active': _active,
@@ -525,9 +524,10 @@ class _NativeTopBarState extends State<NativeTopBar>
       if (widget.site != null)
         'site': {'title': widget.site!.name, 'asset': widget.site!.logo},
     };
-    final signature = jsonEncode(_state);
-    if (_signature != signature) {
-      _signature = signature;
+    // Keep only the message snapshot. A JSON copy would duplicate entire
+    // lists and the contents of secure form fields on every keystroke.
+    if (!const DeepCollectionEquality().equals(_state, next)) {
+      _state = next;
       _apply();
     }
     if (!widget.visible) return const SizedBox.shrink();

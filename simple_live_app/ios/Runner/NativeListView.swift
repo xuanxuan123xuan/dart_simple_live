@@ -18,11 +18,10 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   private let search = NativeSearchField(frame: .zero)
   private let table = UITableView(frame: .zero, style: .insetGrouped)
   private let refresh = UIRefreshControl()
+  private var refreshing = false
   private var rows: [String: Row] = [:]
   private var groups: [Group] = []
   private var headerData: NSDictionary?
-  private var hasMore = false
-  private var loadPending = false
   private var heldID: String?
   private var material: Bool?
   private var glass = false
@@ -49,6 +48,10 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     table.allowsSelectionDuringEditing = true
     refresh.addAction(UIAction { [weak self] _ in
       self?.emit("", "refresh")
+      // A synchronous reload with unchanged results produces no new snapshot.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        if let self, !self.refreshing { self.refresh.endRefreshing() }
+      }
     }, for: .valueChanged)
     let press = UILongPressGestureRecognizer(target: self, action: #selector(hold(_:)))
     press.delegate = self
@@ -115,9 +118,10 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let bottom = CGFloat((state["bottomInset"] as? NSNumber)?.doubleValue ?? 0)
     table.contentInset.bottom = bottom
     table.verticalScrollIndicatorInsets.bottom = bottom
+    refreshing = state["refreshing"] as? Bool == true
     if state["refreshable"] as? Bool == true {
       if table.refreshControl == nil { table.refreshControl = refresh }
-      if state["refreshing"] as? Bool != true { refresh.endRefreshing() }
+      if !refreshing { refresh.endRefreshing() }
     } else if table.refreshControl != nil {
       refresh.endRefreshing()
       table.refreshControl = nil
@@ -137,25 +141,31 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let changed = groups.count != next.count || zip(groups, next).contains { pair in
       pair.0.title != pair.1.title || pair.0.ids != pair.1.ids
     }
-    let canLoad = state["loadMore"] as? Bool == true
-    if canLoad != hasMore || changed { loadPending = false }
-    hasMore = canLoad
     let old = rows
     let previous = groups
     rows = records
     groups = next
-    if table.isEditing != editing { table.setEditing(editing, animated: false) }
     if changed {
-      // Incremental insertion preserves the scroll anchor on paginated lists.
-      if previous.count == 1, next.count == 1, previous[0].title == next[0].title,
-         next[0].ids.starts(with: previous[0].ids) {
-        table.insertRows(at: (previous[0].ids.count..<next[0].ids.count).map {
-          IndexPath(row: $0, section: 0)
-        }, with: .none)
+      // Keep unaffected sections alive, especially an address being typed
+      // above the list of devices discovered on the network.
+      if previous.count == next.count, table.numberOfSections == previous.count {
+        let sections = IndexSet(next.indices.filter {
+          previous[$0].title != next[$0].title || previous[$0].ids != next[$0].ids
+        })
+        if next.count == 1, previous[0].title == next[0].title,
+           next[0].ids.starts(with: previous[0].ids),
+           table.numberOfRows(inSection: 0) == previous[0].ids.count {
+          table.insertRows(at: (previous[0].ids.count..<next[0].ids.count).map {
+            IndexPath(row: $0, section: 0)
+          }, with: .none)
+        } else {
+          UIView.performWithoutAnimation { table.reloadSections(sections, with: .none) }
+        }
       } else {
         table.reloadData()
       }
     }
+    if table.isEditing != editing { table.setEditing(editing, animated: false) }
     // Never tear down a text field, dragged slider or long press just because
     // a timer updated another row.
     for path in table.indexPathsForVisibleRows ?? [] {
@@ -164,7 +174,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
       if let prior = old[id], cell.rowID == id, (prior as NSDictionary).isEqual(item) { continue }
       bind(cell, item)
     }
-    if hasMore { DispatchQueue.main.async { [weak self] in self?.checkEnd() } }
   }
 
   private func updateHeader(_ state: Row) {
@@ -244,15 +253,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     }
   }
 
-  private func checkEnd() {
-    guard window != nil, hasMore, !loadPending, !rows.isEmpty,
-          table.contentOffset.y + table.bounds.height >= table.contentSize.height - 80 else { return }
-    loadPending = true
-    emit("", "loadMore")
-  }
-
-  func scrollViewDidScroll(_ scrollView: UIScrollView) { checkEnd() }
-
   func tableView(_ tableView: UITableView, canMoveRowAt path: IndexPath) -> Bool {
     guard let id = key(at: path) else { return false }
     return rows[id]?["reorder"] as? Bool == true && rows[id]?["enabled"] as? Bool != false
@@ -291,6 +291,8 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   }
 
   override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer.view === table, gestureRecognizer is UILongPressGestureRecognizer
+      else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
     guard let path = table.indexPathForRow(at: gestureRecognizer.location(in: table)),
           let id = key(at: path), let item = rows[id] else { return false }
     return item["hold"] as? Bool == true && item["enabled"] as? Bool != false

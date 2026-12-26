@@ -193,7 +193,9 @@ class NativeDanmuSettingsView extends StatelessWidget {
       slider('weight', '字体粗细', settings.danmuFontWeight.value, 1, 9, (value) {
         settings.setDanmuFontWeight(value);
         updatePreview();
-      }, formatValue: (value) => DanmuSettingsView._fontWeightNames[value]!);
+      },
+          formatValue: (value) =>
+              DanmuSettingsView._fontWeightNames[value] ?? '$value');
       slider('speed', '滚动速度', settings.danmuSpeed.value.toInt(), 4, 20,
           (value) {
         settings.setDanmuSpeed(value.toDouble());
@@ -312,6 +314,7 @@ class NativeDanmuSettingsView extends StatelessWidget {
           step: 4);
 
       return IosNativeList(
+        bottomInset: inPanel ? 0 : MediaQuery.paddingOf(context).bottom,
         title: inPanel ? '弹幕设置' : null,
         glass: inPanel,
         dark: Theme.of(context).brightness == Brightness.dark,

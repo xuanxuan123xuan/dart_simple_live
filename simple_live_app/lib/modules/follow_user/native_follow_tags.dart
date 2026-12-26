@@ -123,7 +123,7 @@ class _NativeFollowTagsState extends State<_NativeFollowTags> {
               'id': 'close',
               'label': picking ? '取消' : '完成',
             },
-            {'id': 'new', 'label': '新建标签', 'symbol': 'plus'},
+            const {'id': 'new', 'label': '新建标签', 'symbol': 'plus'},
             if (picking) {'id': 'save', 'label': '保存'},
           ],
           onEvent: (id, event, value) async {
@@ -157,7 +157,9 @@ class _NativeFollowTagsState extends State<_NativeFollowTags> {
               }
               if (id.startsWith('edit:')) {
                 final tag = tags[id.substring('edit:'.length)];
-                if (tag != null) await widget.manager._edit(context, tag);
+                if (tag != null && context.mounted) {
+                  await widget.manager._edit(context, tag);
+                }
                 return;
               }
             }
@@ -166,7 +168,7 @@ class _NativeFollowTagsState extends State<_NativeFollowTags> {
             if (picking && (event == 'tap' || event == 'change')) {
               changes[tag.tag] =
                   value is bool ? value : choice(tag.tag) != true;
-            } else if (event == 'tap') {
+            } else if (event == 'tap' && context.mounted) {
               await widget.manager._edit(context, tag);
             } else if (event == 'move' && value is int) {
               await _move(tag, value);
