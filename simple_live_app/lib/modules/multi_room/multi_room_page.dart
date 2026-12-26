@@ -11,6 +11,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
+import 'package:simple_live_app/modules/live_room/player/native_player_volume.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_controller.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -22,6 +23,7 @@ import 'package:simple_live_app/widgets/follow_user_item.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/immersive_volume_slider.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/player_view_gate.dart';
 
@@ -1054,6 +1056,7 @@ class _MultiRoomTile extends StatefulWidget {
 
 class _MultiRoomTileState extends State<_MultiRoomTile> {
   bool _showVolumeSlider = false;
+  bool _nativeVolumeVisible = false;
 
   void _setVolumeSliderVisible(bool visible) {
     if (_showVolumeSlider == visible) return;
@@ -1068,6 +1071,9 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
   @override
   void didUpdateWidget(covariant _MultiRoomTile oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller && _nativeVolumeVisible) {
+      NativePlayerVolume.dismiss(owner: oldWidget.controller);
+    }
     if (!_showVolumeSlider || oldWidget.controller == widget.controller) {
       return;
     }
@@ -1077,6 +1083,9 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
 
   @override
   void dispose() {
+    if (_nativeVolumeVisible) {
+      NativePlayerVolume.dismiss(owner: widget.controller);
+    }
     if (_showVolumeSlider) {
       widget.controller.resumeTileControlsAutoHide();
     }
@@ -1089,6 +1098,38 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
       (widget.onToggleAudio ?? controller.toggleMute).call();
     } else {
       _setVolumeSliderVisible(!_showVolumeSlider);
+    }
+  }
+
+  Future<void> _showNativeVolume(Rect anchor) async {
+    final controller = widget.controller;
+    controller.pauseTileControlsAutoHide();
+    _nativeVolumeVisible = true;
+    final shown = await NativePlayerVolume.show(
+      owner: controller,
+      anchor: anchor,
+      value: controller.volume.value,
+      onChanged: (value) {
+        if (mounted && widget.controller == controller) {
+          controller.setVolume(value);
+        }
+      },
+      onMute: () {
+        if (mounted && widget.controller == controller) {
+          (widget.onToggleAudio ?? controller.toggleMute).call();
+        }
+      },
+      onDismissed: () {
+        _nativeVolumeVisible = false;
+        controller.resumeTileControlsAutoHide();
+      },
+    );
+    if (!shown) {
+      _nativeVolumeVisible = false;
+      controller.resumeTileControlsAutoHide();
+      if (mounted && widget.controller == controller) _toggleVolume();
+    } else if (!mounted || widget.controller != controller) {
+      await NativePlayerVolume.dismiss(owner: controller);
     }
   }
 
@@ -1194,7 +1235,8 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
           IosAction(
               muted ? '取消静音' : '调节音量',
               muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill',
-              _toggleVolume),
+              muted ? _toggleVolume : null,
+              onAnchor: muted ? null : _showNativeVolume),
         ],
         if (quality.isNotEmpty)
           IosAction(quality, 'tv', chooseQuality, showLabel: true),
@@ -1475,12 +1517,50 @@ class _InfoChip extends StatelessWidget {
   }
 }
 
-void _showTileQualitySheet(
+Future<void> _showTileQualitySheet(
   BuildContext context,
   MultiRoomPlayerController controller,
-) {
+) async {
   final qualities = controller.qualities;
   if (qualities.isEmpty) return;
+  if (IosPanel.available) {
+    final result = await IosPanel.show(
+      title: '选择清晰度',
+      tag: 'multiRoomPanel',
+      items: [
+        if (controller.qualityComparisonInfo case final comparison?)
+          {
+            'id': 'current',
+            'label': '当前画质',
+            'subtitle': comparison,
+            'kind': 'info'
+          },
+        {
+          'id': '-1',
+          'label': '自动',
+          'subtitle': '允许多开根据缓冲、内存和设备负载调整',
+          'selected': !controller.qualityLocked.value
+        },
+        for (var i = 0; i < qualities.length; i++)
+          {
+            'id': '$i',
+            'label': qualities[i].quality,
+            'selected':
+                controller.qualityLocked.value && i == controller.qualityIndex
+          },
+      ],
+    );
+    if (result.handled) {
+      if (!context.mounted) return;
+      final index = int.tryParse(result.action ?? '');
+      if (index == -1) controller.useAutomaticQuality();
+      if (index != null && index >= 0 && index < controller.qualities.length) {
+        controller.changeQuality(index);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+  }
   _showStableBottomSheet(
     context: context,
     builder: (sheetContext) => SafeArea(
@@ -1536,12 +1616,35 @@ void _showTileQualitySheet(
   );
 }
 
-void _showTileLineSheet(
+Future<void> _showTileLineSheet(
   BuildContext context,
   MultiRoomPlayerController controller,
-) {
+) async {
   final urls = controller.playUrls;
   if (urls.isEmpty) return;
+  if (IosPanel.available) {
+    final result = await IosPanel.show(
+      title: '选择线路',
+      tag: 'multiRoomPanel',
+      items: [
+        for (var i = 0; i < urls.length; i++)
+          {
+            'id': '$i',
+            'label': '线路${i + 1}',
+            'selected': i == controller.lineIndex
+          },
+      ],
+    );
+    if (result.handled) {
+      if (!context.mounted) return;
+      final index = int.tryParse(result.action ?? '');
+      if (index != null && index >= 0 && index < controller.playUrls.length) {
+        controller.changeLine(index);
+      }
+      return;
+    }
+    if (!context.mounted) return;
+  }
   _showStableBottomSheet(
     context: context,
     builder: (sheetContext) => SafeArea(
