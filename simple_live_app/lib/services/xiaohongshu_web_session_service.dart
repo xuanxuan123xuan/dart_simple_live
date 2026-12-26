@@ -63,7 +63,7 @@ class XiaohongshuWebSessionService extends GetxService
       (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
           .cookie;
 
-  Future<void> _discoveryCookieChange = Future<void>.value();
+  Future<void> _cookieChange = Future<void>.value();
   final pageUrl = RxnString();
   final revision = 0.obs;
   Future<void> Function(String script)? evaluate;
@@ -87,6 +87,9 @@ class XiaohongshuWebSessionService extends GetxService
   int _sequence = 0;
   int _transientRequests = 0;
   final _roomEpoch = <String, int>{};
+  int _epoch = 0;
+  int _accountEpoch = 0;
+  int _epochFor(String roomId) => _roomEpoch[roomId] ?? _accountEpoch;
 
   @override
   void onInit() {
@@ -136,7 +139,7 @@ class XiaohongshuWebSessionService extends GetxService
 
   Future<XiaohongshuDiscoveryPage> _openDiscoveryPage(
       void Function(dynamic) receive) async {
-    await _discoveryCookieChange;
+    await _cookieChange;
     if (_closed || !_platformSupported()) {
       throw CoreError('此设备未提供小红书网页签名能力');
     }
@@ -227,6 +230,7 @@ class XiaohongshuWebSessionService extends GetxService
         pending.completeError(CoreError(
           status == 406 ? '小红书网页签名已失效' : '小红书网页请求不可用',
           statusCode: status,
+          retryAfter: data['retryAfter']?.toString(),
           kind: status == 0 ? CoreErrorKind.network : CoreErrorKind.http,
         ));
       } else {
@@ -241,7 +245,7 @@ class XiaohongshuWebSessionService extends GetxService
 
   @override
   Future<void> releaseRoom(String roomId) async {
-    _roomEpoch[roomId] = (_roomEpoch[roomId] ?? 0) + 1;
+    _roomEpoch[roomId] = ++_epoch;
     _activeRooms.remove(roomId);
     final ids =
         _pendingRooms.keys.where((id) => _pendingRooms[id] == roomId).toList();
@@ -258,14 +262,26 @@ class XiaohongshuWebSessionService extends GetxService
   }
 
   Future<void> cookieChanged(String previousCookie) {
-    final cleanup = _discoveryCookieChange.then((_) async {
+    // Invalidate both queued work and callbacks before awaiting WebView cleanup.
+    _accountEpoch = ++_epoch;
+    _roomEpoch.clear();
+    _activeRooms.clear();
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) pending.completeError(CoreCancelledError());
+    }
+    _pending.clear();
+    _pendingRooms.clear();
+    _pendingKinds.clear();
+    if (_ready?.isCompleted == false) _ready!.complete();
+    _closeProfileContext();
+    final cleanup = _cookieChange.then((_) async {
       await discoverySession.reset();
       (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
           .discovery
           .resetPagination();
       await _changeCookie(previousCookie);
     });
-    _discoveryCookieChange = cleanup;
+    _cookieChange = cleanup;
     return cleanup;
   }
 
@@ -338,10 +354,11 @@ class XiaohongshuWebSessionService extends GetxService
       }
     }
 
-    final epoch = roomId == null ? 0 : (_roomEpoch[roomId] ?? 0);
-    final task = _queue.then((_) {
+    final epoch = roomId == null ? 0 : _epochFor(roomId);
+    final task = _queue.then((_) async {
+      await _cookieChange;
       if (_closed) throw CoreCancelledError();
-      if (roomId != null && (_roomEpoch[roomId] ?? 0) != epoch) {
+      if (roomId != null && _epochFor(roomId) != epoch) {
         throw CoreCancelledError();
       }
       return _request(method, path, query, body, epoch);
@@ -418,6 +435,7 @@ class XiaohongshuWebSessionService extends GetxService
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
+          if (path == XiaohongshuSite.interactionPath) rethrow;
           continue;
         }
         rethrow;
@@ -457,6 +475,7 @@ class XiaohongshuWebSessionService extends GetxService
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
+          if (path == XiaohongshuSite.interactionPath) rethrow;
           continue;
         }
         rethrow;
@@ -481,7 +500,7 @@ class XiaohongshuWebSessionService extends GetxService
   }
 
   void _checkRoom(String roomId, int epoch) {
-    if (_closed || (_roomEpoch[roomId] ?? 0) != epoch) {
+    if (_closed || _epochFor(roomId) != epoch) {
       throw CoreCancelledError();
     }
   }
@@ -525,8 +544,9 @@ class XiaohongshuWebSessionService extends GetxService
     if (!_platformSupported()) {
       return Future<dynamic>.error(CoreError('此设备未提供小红书网页签名能力'));
     }
-    final epoch = _roomEpoch[normalizedRoomId] ?? 0;
-    final task = _hostQueue.then((_) {
+    final epoch = _epochFor(normalizedRoomId);
+    final task = _hostQueue.then((_) async {
+      await _cookieChange;
       _checkRoom(normalizedRoomId, epoch);
       return _requestHost(normalizedHostId, normalizedRoomId, epoch);
     });
@@ -697,6 +717,11 @@ class XiaohongshuWebSessionService extends GetxService
           typeof window.f === 'function' ? window.f() : {});
         const response = await fetch('https://live-room.xiaohongshu.com' + path,
           {method: 'GET', headers, credentials: 'include'});
+        if (response.status === 429) {
+          send({id: args.id, ok: false, status: 429,
+            retryAfter: response.headers.get('Retry-After')});
+          return;
+        }
         const data = await response.json();
         send({id: args.id, ok: response.ok, status: response.status, data});
       } catch (_) { send({id: args.id, ok: false, status: 0}); }

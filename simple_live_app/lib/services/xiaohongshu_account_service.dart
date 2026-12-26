@@ -41,6 +41,7 @@ class XiaohongshuAccountService extends GetxService {
       normalized,
     );
     final previousCookie = cookie;
+    if (normalized == previousCookie) return true;
     cookie = normalized;
     hasCookie.value = cookie.isNotEmpty;
     _applyCookieToSite();

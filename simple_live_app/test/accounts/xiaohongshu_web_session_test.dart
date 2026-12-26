@@ -63,16 +63,65 @@ void main() {
     await service.releaseRoom(room);
     expect(service.pageUrl.value, isNull);
   });
-  test('406 rebuilds once and uses the new session', () async {
+  test('interaction 406 resets the page but leaves retry to receiver',
+      () async {
+    final service = XiaohongshuWebSessionService(
+        platformSupported: () => true, desktopEnabled: false);
+    final future = request(service);
+    final failed = expectLater(future,
+        throwsA(isA<CoreError>().having((e) => e.statusCode, 'status', 406)));
+    await Future<void>.delayed(Duration.zero);
+    attach(service, status: 406);
+    await failed;
+    expect(service.revision.value, 1);
+    final next = request(service);
+    await Future<void>.delayed(Duration.zero);
+    attach(service);
+    expect(await next, isMap);
+    await service.releaseRoom(room);
+  });
+  test('interaction preserves Retry-After when the server returns 429',
+      () async {
     final service = XiaohongshuWebSessionService(
         platformSupported: () => true, desktopEnabled: false);
     final future = request(service);
     await Future<void>.delayed(Duration.zero);
-    attach(service, status: 406);
+    service.evaluate = (script) async {
+      service.receive({
+        'id': args(script)['id'],
+        'status': 429,
+        'ok': false,
+        'retryAfter': '90',
+      });
+    };
+    service.loaded();
+    await expectLater(
+        future,
+        throwsA(isA<CoreError>()
+            .having((e) => e.statusCode, 'status', 429)
+            .having((e) => e.retryAfter, 'retryAfter', '90')));
+    expect(service.revision.value, 0);
+    await service.releaseRoom(room);
+  });
+  test('account change cancels queued and pending requests before restart',
+      () async {
+    final service = XiaohongshuWebSessionService(
+        platformSupported: () => true, desktopEnabled: false);
+    final cancelled = throwsA(isA<CoreCancelledError>());
+    final waiting = expectLater(request(service), cancelled);
+    final queued = expectLater(request(service), cancelled);
     await Future<void>.delayed(Duration.zero);
-    expect(service.revision.value, 1);
+    late Object oldId;
+    service.evaluate = (script) async => oldId = args(script)['id'];
+    service.loaded();
+    await Future<void>.delayed(Duration.zero);
+    final reset = service.cookieChanged('');
+    final next = request(service);
+    await Future.wait([reset, waiting, queued]);
+    await Future<void>.delayed(Duration.zero);
+    service.receive({'id': oldId, 'ok': true, 'data': 'stale'});
     attach(service);
-    expect(await future, isMap);
+    expect(await next, isMap);
     await service.releaseRoom(room);
   });
   test('write methods and unknown paths are rejected before page creation',

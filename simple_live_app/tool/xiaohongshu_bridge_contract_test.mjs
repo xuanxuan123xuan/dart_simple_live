@@ -73,6 +73,9 @@ async function checkRequest(kind, mode, bridge = 'webview2') {
     fetch: async (url, options) => {
       fetched.push({url, options});
       if (mode === 'network-error') throw new Error('offline');
+      if (mode === 'rate-limited') {
+        return {ok: false, status: 429, headers: {get: key => key === 'Retry-After' ? '90' : null}};
+      }
       return {ok: mode !== 'http-rejected', status: mode === 'http-rejected' ? 406 : 200,
         json: async () => body};
     },
@@ -109,6 +112,8 @@ async function checkRequest(kind, mode, bridge = 'webview2') {
     }
     if (mode === 'network-error') {
       assert.deepEqual(messages[0], {id: args.id, ok: false, status: 0}, label);
+    } else if (mode === 'rate-limited') {
+      assert.deepEqual(messages[0], {id: args.id, ok: false, status: 429, retryAfter: '90'}, label);
     } else {
       assert.deepEqual(messages[0], {id: args.id, ok: mode !== 'http-rejected',
         status: mode === 'http-rejected' ? 406 : 200, data: body}, label);
@@ -124,6 +129,7 @@ for (const kind of ['room', 'profile']) {
   }
 }
 await checkRequest('profile', 'invalid-headers');
+await checkRequest('room', 'rate-limited');
 
 const desktopSource = fs.readFileSync(new URL('../lib/services/xiaohongshu_desktop_webview_window_host.dart', import.meta.url), 'utf8');
 const documentTemplate = scriptTemplate(desktopSource, 'buildDocumentStartScript');
