@@ -39,6 +39,9 @@ class _TestDouyuAccount extends DouyuAccountService {
 
 class _TestXiaohongshuAccount extends XiaohongshuAccountService {
   @override
+  bool usesDesktopChat = false;
+
+  @override
   // ignore: must_call_super
   void onInit() {}
 }
@@ -345,6 +348,26 @@ void main() {
     account.publish(userChange: true);
     await Future<void>.delayed(Duration.zero);
     expect(provider.detailCalls, 2);
+  });
+
+  test('Windows XHS account changes reconnect comments without reopening video',
+      () async {
+    final account = _TestXiaohongshuAccount()..usesDesktopChat = true;
+    Get.put<XiaohongshuAccountService>(account);
+    final provider = _ScriptedSite()..danmakuOverride = _FailingDanmaku();
+    final controller = _TestRoomController(
+        pSite: _site(Constant.kXiaohongshu, provider), pRoomId: '12345678');
+    controller.startWatchingAccountChanges();
+    controller.showDanmakuState.value = true;
+    await controller.loadData();
+    await Future<void>.delayed(Duration.zero);
+    controller.danmakuStatus.value = '';
+    account.cookieRevision.value++;
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.danmakuStatus.value, contains('弹幕暂不可用'));
+    expect(provider.detailCalls, 1);
+    expect(controller.opened, hasLength(1));
+    await controller.closePlaybackSession();
   });
 
   test('Xiaohongshu account changes reload only that platform', () async {

@@ -12,6 +12,16 @@ import 'package:simple_live_tv_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_controller.dart';
 import 'package:simple_live_tv_app/modules/live_room/player/tv_playback_intent.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_player_controller.dart';
+import 'package:simple_live_tv_app/services/xiaohongshu_account_service.dart';
+
+class _WindowsAccount extends XiaohongshuAccountService {
+  @override
+  bool get usesDesktopChat => true;
+
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
 
 class _Settings extends AppSettingsController {
   @override
@@ -190,6 +200,28 @@ void main() {
 
   Site xhs() =>
       Site(id: 'xiaohongshu', name: '小红书', logo: '', liveSite: site, index: 0);
+
+  test('Windows XHS account changes preserve video and disabled comments',
+      () async {
+    final account = Get.put<XiaohongshuAccountService>(_WindowsAccount());
+    controller = _Controller(
+        MultiRoomItem(
+            site: xhs(), roomId: '12345678', userName: 'test', face: ''),
+        player);
+    controller.startWatchingAccountChanges();
+    await controller.setDanmakuActive(true);
+    await controller.load();
+    await Future<void>.delayed(Duration.zero);
+    expect(site.danmaku.starts, 1);
+    account.cookieRevision.value++;
+    await Future<void>.delayed(Duration.zero);
+    expect(site.danmaku.starts, 2);
+    await controller.setDanmakuActive(false);
+    account.cookieRevision.value++;
+    await Future<void>.delayed(Duration.zero);
+    expect(site.danmaku.starts, 2);
+    expect(player.opened, hasLength(1));
+  });
 
   test('XHS multi-room quality, line and comment retries stay independent',
       () async {

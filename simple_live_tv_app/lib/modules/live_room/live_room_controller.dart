@@ -225,7 +225,12 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
     if (Get.isRegistered<XiaohongshuAccountService>()) {
       final account = Get.find<XiaohongshuAccountService>();
       _accountWorkers.add(ever(account.cookieRevision, (_) {
-        if (site.id == Constant.kXiaohongshu) _reloadForAccountChange();
+        if (site.id != Constant.kXiaohongshu) return;
+        if (_playbackSessionReady && liveStatus.value && account.usesDesktopChat) {
+          unawaited(reconnectDanmaku());
+          return;
+        }
+        _reloadForAccountChange();
       }));
     }
   }
@@ -1037,8 +1042,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       }
 
       if (requestSite.id == Constant.kXiaohongshu) {
-        // Windows TV can try public H5 comments without a web session.
-        // Don't keep video loading while the first comment request retries.
+        // WebView startup and comment retries must not delay video playback.
         unawaited(reconnectDanmaku());
       } else {
         initDanmau();

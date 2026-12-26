@@ -154,10 +154,12 @@ class MultiRoomPlayerController extends GetxController {
     _prepared = true;
     unawaited(MpvOptionsService.applyToPlayer(activePlayer));
     _initPlayerStreams();
-    _watchAccountChanges();
+    startWatchingAccountChanges();
   }
 
-  void _watchAccountChanges() {
+  @visibleForTesting
+  void startWatchingAccountChanges() {
+    if (_disposed || _accountWorkers.isNotEmpty) return;
     if (item.site.id == Constant.kDouyu &&
         Get.isRegistered<DouyuAccountService>()) {
       final account = Get.find<DouyuAccountService>();
@@ -173,6 +175,14 @@ class MultiRoomPlayerController extends GetxController {
         Get.isRegistered<XiaohongshuAccountService>()) {
       final account = Get.find<XiaohongshuAccountService>();
       _accountWorkers.add(ever(account.cookieRevision, (_) {
+        if (!_loadingInFlight &&
+            !_loadScheduled &&
+            liveStatus.value &&
+            detail.value != null &&
+            account.usesDesktopChat) {
+          unawaited(reconnectDanmaku());
+          return;
+        }
         _scheduleAccountReload();
       }));
     }

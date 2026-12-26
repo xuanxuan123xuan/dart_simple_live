@@ -4,6 +4,7 @@ import 'package:simple_live_tv_app/app/sites.dart';
 import 'package:simple_live_tv_app/services/local_storage_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'xiaohongshu_web_session_service.dart';
+import 'xiaohongshu_windows_chat_service.dart';
 
 class XiaohongshuAccountService extends GetxService {
   XiaohongshuAccountService(
@@ -24,6 +25,8 @@ class XiaohongshuAccountService extends GetxService {
   String cookie = '';
   final hasCookie = false.obs;
   final cookieRevision = 0.obs;
+  bool get usesDesktopChat =>
+      _site.interactionBridge is XiaohongshuWindowsChatService;
 
   @override
   void onInit() {
@@ -56,6 +59,9 @@ class XiaohongshuAccountService extends GetxService {
       cookie = normalized;
       hasCookie.value = cookie.isNotEmpty;
       _applyCookieToSite();
+      if (_site.interactionBridge case XiaohongshuWindowsChatService chat) {
+        await chat.reset();
+      }
       if (Get.isRegistered<XiaohongshuWebSessionService>()) {
         await XiaohongshuWebSessionService.instance
             .cookieChanged(previousCookie);

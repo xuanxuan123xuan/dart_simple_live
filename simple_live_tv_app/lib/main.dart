@@ -42,6 +42,7 @@ import 'package:simple_live_tv_app/services/sync_service.dart';
 import 'package:simple_live_tv_app/services/tv_app_update_service.dart';
 import 'package:simple_live_tv_app/services/xiaohongshu_account_service.dart';
 import 'package:simple_live_tv_app/services/xiaohongshu_web_session_service.dart';
+import 'package:simple_live_tv_app/services/xiaohongshu_windows_chat_service.dart';
 import 'package:simple_live_tv_app/widgets/xiaohongshu_web_session_host.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -264,6 +265,8 @@ Future initServices() async {
   Get.put(XiaohongshuAccountService());
   if (Platform.isAndroid) {
     Get.put(XiaohongshuWebSessionService());
+  } else if (Platform.isWindows) {
+    Get.put(XiaohongshuWindowsChatService());
   }
   Get.put(ProfileBackupService());
 

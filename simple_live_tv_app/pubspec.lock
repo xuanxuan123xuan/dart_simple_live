@@ -129,6 +129,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.7.14"
+  desktop_webview_window:
+    dependency: transitive
+    description:
+      path: "../simple_live_app/third_party/desktop_webview_window"
+      relative: true
+    source: path
+    version: "0.3.2"
   device_info_plus:
     dependency: "direct main"
     description:
@@ -934,6 +941,13 @@ packages:
       relative: true
     source: path
     version: "1.0.3"
+  simple_live_desktop:
+    dependency: "direct main"
+    description:
+      path: "../simple_live_desktop"
+      relative: true
+    source: path
+    version: "1.0.0"
   sky_engine:
     dependency: transitive
     description: flutter
