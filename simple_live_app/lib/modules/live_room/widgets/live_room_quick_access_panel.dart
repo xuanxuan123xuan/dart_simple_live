@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_app/modules/live_room/widgets/live_contribution_rank_panel.dart';
 import 'package:simple_live_app/services/live_link_health_presentation.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -23,7 +24,9 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
   });
 
   final LiveRoomController controller;
-  final QuickAccessItemCallback onOpenItem;
+
+  /// 全屏时传 null，各项直接在当前面板内展示。
+  final QuickAccessItemCallback? onOpenItem;
   final VoidCallback onClose;
   final bool initialDiagnostics;
   final bool isBottomSheet;
@@ -34,7 +37,9 @@ class LiveRoomQuickAccessPanel extends StatefulWidget {
 }
 
 class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
-  bool _showDiagnostics = false;
+  String? _activeItem;
+  bool get _showDiagnostics => _activeItem == "network_diagnostics";
+  Widget? _selectionBody;
   bool _diagnosticsRunning = false;
   NetworkDiagnosisResult? _endpointResult;
   LiveLinkHealthPresentation? _healthPresentation;
@@ -46,16 +51,15 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   @override
   void initState() {
     super.initState();
-    _showDiagnostics = widget.initialDiagnostics;
-    if (_showDiagnostics) {
-      widget.controller.setPlaybackDiagnosticsActive(true);
-    }
     _watchRecommendationDetail();
     if (_shouldPrepareRecommendation) {
       unawaited(widget.controller.prepareCategoryRecommendation());
     }
-    if (_showDiagnostics) {
-      unawaited(_runDiagnostics());
+    if (widget.initialDiagnostics) {
+      _enterItem("network_diagnostics");
+    } else if (widget.onOpenItem == null) {
+      final keys = widget.controller.enabledQuickAccessKeys;
+      if (keys.length == 1) _enterItem(keys.single);
     }
   }
 
@@ -63,11 +67,15 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
   void didUpdateWidget(covariant LiveRoomQuickAccessPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
+      if (_showDiagnostics) {
+        oldWidget.controller.setPlaybackDiagnosticsActive(false);
+      }
       _cancelRecommendationSubscriptions();
       _watchRecommendationDetail();
       if (_shouldPrepareRecommendation) {
         unawaited(widget.controller.prepareCategoryRecommendation());
       }
+      if (_activeItem case final key?) _enterItem(key);
     }
   }
 
@@ -115,10 +123,79 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     super.dispose();
   }
 
-  /// 诊断页是否由快捷入口列表进入。直接以诊断页作为入口时（设置里的
-  /// “网络诊断与播放信息”），用户从未经过快捷入口，所以不提供返回快捷入口的路径。
+  /// 设置中直接打开的诊断页没有快捷入口上级。
   bool get _canReturnToQuickAccess =>
-      _showDiagnostics && !widget.initialDiagnostics;
+      _activeItem != null && !widget.initialDiagnostics;
+
+  void _openItem(String key) {
+    if (_activeItem != null) return;
+    final openExternally = widget.onOpenItem;
+    if (openExternally != null && key != "network_diagnostics") {
+      openExternally(key);
+      return;
+    }
+    setState(() => _enterItem(key));
+  }
+
+  void _enterItem(String key) {
+    _activeItem = key;
+    final controller = widget.controller;
+    // 这些构造方法持有筛选状态或发起首屏请求，每次进入只调用一次。
+    switch (key) {
+      case "follow":
+        _selectionBody = controller.buildFollowUserSelection(
+          onClose: widget.onClose,
+          enableHoldPreview: true,
+        );
+      case "history":
+        _selectionBody =
+            controller.buildHistorySelection(onClose: widget.onClose);
+      case "recommendation":
+        _selectionBody = _buildRecommendationBody();
+      case "contribution_rank":
+        unawaited(controller.fetchContributionRank(forceRefresh: true));
+        _selectionBody = LiveContributionRankPanel(controller: controller);
+      case "network_diagnostics":
+        controller.setPlaybackDiagnosticsActive(true);
+        unawaited(_runDiagnostics());
+    }
+  }
+
+  Widget _buildRecommendationBody() {
+    final controller = widget.controller;
+    // 仅启用同类推荐时，面板可能先于分区识别完成打开。
+    Widget? list;
+    return Obx(() {
+      if (!controller.hasCategoryRecommendation) {
+        list = null;
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(controller.quickAccessSubtitle("recommendation")),
+          ),
+        );
+      }
+      // 直播详情轮询不应重置分页，切换房间或分区后才重新加载。
+      final key = ValueKey(controller.currentRecommendationKey);
+      if (list?.key != key) {
+        list = Builder(
+          key: key,
+          builder: (_) => controller.buildCategoryRecommendationSelection(
+            onClose: widget.onClose,
+          ),
+        );
+      }
+      return list!;
+    });
+  }
+
+  void _returnToQuickAccess() {
+    if (_showDiagnostics) widget.controller.setPlaybackDiagnosticsActive(false);
+    setState(() {
+      _activeItem = null;
+      _selectionBody = null;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -127,8 +204,18 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
     // 这一个显式入口，pop 一律直接关闭整个面板。
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 180),
-      child:
-          _showDiagnostics ? _buildDiagnosticsPage() : _buildQuickAccessPage(),
+      child: switch (_activeItem) {
+        null => _buildQuickAccessPage(),
+        "network_diagnostics" => _buildDiagnosticsPage(),
+        final key => Column(
+            key: ValueKey(key),
+            children: [
+              _buildPanelHeader(),
+              Expanded(
+                  child: PrimaryScrollController.none(child: _selectionBody!)),
+            ],
+          ),
+      },
     );
   }
 
@@ -173,17 +260,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
       subtitle: Text(widget.controller.quickAccessSubtitle(key)),
       trailing: const Icon(Icons.chevron_right),
       enabled: enabled,
-      onTap: !enabled
-          ? null
-          : () {
-              if (key == "network_diagnostics") {
-                setState(() => _showDiagnostics = true);
-                widget.controller.setPlaybackDiagnosticsActive(true);
-                unawaited(_runDiagnostics());
-                return;
-              }
-              widget.onOpenItem(key);
-            },
+      onTap: enabled ? () => _openItem(key) : null,
     );
   }
 
@@ -219,12 +296,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
       children: [
         IconButton(
           tooltip: canReturn ? "返回快捷入口" : "关闭",
-          onPressed: canReturn
-              ? () {
-                  setState(() => _showDiagnostics = false);
-                  widget.controller.setPlaybackDiagnosticsActive(false);
-                }
-              : widget.onClose,
+          onPressed: canReturn ? _returnToQuickAccess : widget.onClose,
           icon: Icon(
             canReturn
                 ? Icons.arrow_back
@@ -235,7 +307,9 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
         ),
         Expanded(
           child: Text(
-            diagnostics ? "网络诊断与播放信息" : "快捷入口",
+            _activeItem == null
+                ? "快捷入口"
+                : widget.controller.quickAccessTitle(_activeItem!),
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),

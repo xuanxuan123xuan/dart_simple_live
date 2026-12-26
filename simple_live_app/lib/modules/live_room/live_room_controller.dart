@@ -4797,13 +4797,15 @@ class LiveRoomController extends PlayerController
             _roomDetailLoadingGeneration != _loadGeneration,
       );
 
+  LiveRoomCategoryRequestKey get currentRecommendationKey =>
+      _categoryRecommendationKey(detail.value);
+
   bool get hasCategoryRecommendation {
     if (site.liveSite is LiveRoomCategoryResolver) {
       _categoryRecommendationRevision.value;
       return _currentCategoryRecommendationStatus ==
               LiveRoomCategoryResolutionStatus.available &&
-          _categoryRecommendationState
-                  .categoryFor(_categoryRecommendationKey(detail.value)) !=
+          _categoryRecommendationState.categoryFor(currentRecommendationKey) !=
               null;
     }
     return _buildRecommendationCategory() != null;

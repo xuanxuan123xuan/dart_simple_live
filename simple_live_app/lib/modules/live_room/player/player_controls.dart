@@ -1310,7 +1310,9 @@ void showQuickAccess(
     SmartDialog.showToast("没有东西可展示");
     return;
   }
-  if (!openDiagnostics &&
+  final fullscreen = controller.fullScreenState.value;
+  if (!fullscreen &&
+      !openDiagnostics &&
       keys.length == 1 &&
       keys.single != "network_diagnostics") {
     _openQuickAccessItem(controller, keys.single);
@@ -1319,7 +1321,9 @@ void showQuickAccess(
   final panel = LiveRoomQuickAccessPanel(
     controller: controller,
     initialDiagnostics: openDiagnostics,
-    onOpenItem: (key) => _openQuickAccessItemFromPanel(controller, key),
+    onOpenItem: fullscreen
+        ? null
+        : (key) => _openQuickAccessItemFromPanel(controller, key),
     onClose: controller.useBottomSheetPlayerMenus
         ? () => Get.back()
         : Utils.hideRightDialog,

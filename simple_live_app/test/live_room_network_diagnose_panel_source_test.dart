@@ -38,7 +38,7 @@ void main() {
     // 返回快捷入口的快捷键：返回路径以 initialDiagnostics 为条件。
     expect(
       panel,
-      contains('_showDiagnostics && !widget.initialDiagnostics'),
+      contains('_activeItem != null && !widget.initialDiagnostics'),
     );
     expect(panel, contains('tooltip: canReturn ? "返回快捷入口" : "关闭"'));
     expect(panel, contains('if (canReturn && widget.isBottomSheet)'));
