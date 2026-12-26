@@ -71,7 +71,9 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     field.onEdit = { [weak self] in self?.send("edit", ["text": $0]) }
     field.onSubmit = { [weak self] in self?.send("submit", ["text": $0]) }
     root.layout = { [weak self] in self?.layout() }
-    root.clipsToBounds = true
+    // Glass rims and press animations extend beyond the toolbar's hit area.
+    // Let UIKit paint them without increasing the height reported to Flutter.
+    root.clipsToBounds = false
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self, let state = call.arguments as? Payload,
             state["session"] as? String == self.session,
@@ -359,23 +361,33 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       }
       return
     }
-    let y = (bounds.height - 44) / 2
+    // A glass button can be transformed during a press. Setting its frame
+    // then can leave it enlarged after the animation finishes.
+    let side: CGFloat = 44
+    func place(_ button: UIButton?, x: CGFloat, width: CGFloat = 44) {
+      button?.bounds.size = CGSize(width: width, height: side)
+      button?.center = CGPoint(x: x + width / 2, y: bounds.midY)
+    }
     let margin: CGFloat = width < 360 ? 4 : 10
     if tabs.superview != nil {
-      let available = max(0, width - margin * 2 - (searchButton == nil ? 0 : 52))
+      let searchX = width - 10 - side
+      let available = max(0, (searchButton == nil ? width - margin : searchX - 8) - margin)
       let w = min(560, available)
       tabs.frame = CGRect(x: margin + (available - w) / 2, y: 0, width: w, height: bounds.height)
-      searchButton?.frame = CGRect(x: width - margin - 44, y: y, width: 44, height: 44)
+      place(searchButton, x: searchX)
     } else if let picker = modeButton {
       let logo: CGFloat = siteIcon == nil ? 0 : 28
       let modeWidth: CGFloat = width < 360 ? 48 : 60
-      backButton?.frame = CGRect(x: margin, y: y, width: 44, height: 44)
-      picker.frame = CGRect(x: margin + 46, y: y, width: modeWidth, height: 44)
-      let right = width - margin - logo - 44
-      field.frame = CGRect(x: picker.frame.maxX + 4, y: y + 2,
-                           width: max(0, right - picker.frame.maxX - 8), height: 40)
-      searchButton?.frame = CGRect(x: right, y: y, width: 44, height: 44)
-      siteIcon?.frame = CGRect(x: right + 48, y: y + 10, width: max(0, logo - 4), height: 24)
+      let modeX = margin + side + 2
+      let fieldX = modeX + modeWidth + 4
+      let right = width - margin - logo - side
+      place(backButton, x: margin)
+      place(picker, x: modeX, width: modeWidth)
+      field.frame = CGRect(x: fieldX, y: bounds.midY - 20,
+                           width: max(0, right - fieldX - 4), height: 40)
+      place(searchButton, x: right)
+      siteIcon?.frame = CGRect(x: right + side + 4, y: bounds.midY - 12,
+                               width: max(0, logo - 4), height: 24)
       root.accessibilityElements = [backButton, picker, field, searchButton, siteIcon]
         .compactMap { $0 }
     }
