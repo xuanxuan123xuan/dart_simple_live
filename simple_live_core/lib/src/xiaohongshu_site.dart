@@ -410,6 +410,18 @@ class XiaohongshuSite implements RefreshableCategories {
     int startTimestamp, {
     CoreCancellation? cancellation,
   }) async {
+    try {
+      return await _interactionAttempt(roomId, startTimestamp, cancellation);
+    } on XiaohongshuInteractionNeedsWebSession {
+      return _interactionAttempt(roomId, startTimestamp, cancellation);
+    }
+  }
+
+  Future<XiaohongshuInteractionPage> _interactionAttempt(
+    String roomId,
+    int startTimestamp,
+    CoreCancellation? cancellation,
+  ) async {
     final response = await _requestH5(
         interactionPath,
         {
@@ -444,6 +456,9 @@ class XiaohongshuSite implements RefreshableCategories {
         if (error is CoreError &&
             (error.statusCode == 403 || error.statusCode == 406)) {
           _requiresSignature = true;
+          if (interaction) {
+            throw XiaohongshuInteractionNeedsWebSession(error.statusCode);
+          }
         } else if (interaction ||
             (error is CoreError && error.statusCode == 429)) {
           rethrow;
@@ -493,8 +508,8 @@ class XiaohongshuSite implements RefreshableCategories {
     CoreCancellationToken? token;
     return XiaohongshuDanmakuArgs(
       roomId: roomId,
-      fetchPage: (cursor) => getInteractionPage(roomId, cursor,
-          cancellation: token ??= CoreCancellationToken()),
+      fetchPage: (cursor) => _interactionAttempt(
+          roomId, cursor, token ??= CoreCancellationToken()),
       onStop: () async {
         token?.cancel();
         token = null;

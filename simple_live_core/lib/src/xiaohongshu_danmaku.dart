@@ -9,6 +9,13 @@ typedef XiaohongshuInteractionFetcher = Future<XiaohongshuInteractionPage>
     Function(int startTimestamp);
 typedef XiaohongshuDanmakuStopCallback = Future<void> Function();
 
+/// The direct transport was refused. Switching to the site's existing WebView
+/// consumes a request from the same polling round, without a backoff delay.
+class XiaohongshuInteractionNeedsWebSession extends CoreError {
+  XiaohongshuInteractionNeedsWebSession(int status)
+      : super('小红书评论需要网页会话', statusCode: status, kind: CoreErrorKind.http);
+}
+
 class XiaohongshuComment {
   XiaohongshuComment({
     this.id = '',
@@ -260,6 +267,10 @@ class XiaohongshuDanmaku implements LiveDanmaku {
         return _isCurrent(generation) ? page : null;
       } catch (error) {
         if (!_isCurrent(generation)) return null;
+        if (error is XiaohongshuInteractionNeedsWebSession) {
+          lastError = error;
+          continue;
+        }
         if (error is CoreError && error.statusCode == 429) {
           _limit.pause(error.retryAfter);
         }
