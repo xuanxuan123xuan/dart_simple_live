@@ -26,6 +26,7 @@ import 'package:simple_live_app/app/utils/listen_fourth_button.dart';
 import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/follow_user_tag.dart';
 import 'package:simple_live_app/models/db/history.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/other/debug_log_page.dart';
 import 'package:simple_live_app/modules/recordings/recording_player_page.dart';
@@ -54,6 +55,7 @@ import 'package:simple_live_app/services/sync_service.dart';
 import 'package:simple_live_app/services/windows_fullscreen_service.dart';
 import 'package:simple_live_app/widgets/guide_overlay.dart';
 import 'package:simple_live_app/widgets/mobile_page_insets.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 import 'package:simple_live_app/widgets/glass/glass_route_background.dart';
 import 'package:simple_live_app/widgets/status/app_loadding_widget.dart';
 import 'package:simple_live_app/widgets/status/ios_toast.dart';
@@ -856,7 +858,12 @@ class MyApp extends StatelessWidget {
                 }.contains(Get.currentRoute),
                 child: DynamicColorAvailability(
                   available: lightDynamic != null && darkDynamic != null,
-                  child: routedContent,
+                  child: Platform.isIOS
+                      ? IosGlassTheme(
+                          session: IosNativeTabs.session,
+                          child: routedContent,
+                        )
+                      : routedContent,
                 ),
               ),
             );

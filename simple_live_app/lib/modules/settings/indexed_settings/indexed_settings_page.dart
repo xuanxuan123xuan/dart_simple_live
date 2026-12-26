@@ -151,7 +151,7 @@ class _NativeTabsSettingState extends State<_NativeTabsSetting> {
             child: Obx(
               () => SettingsSwitch(
                 title: "iOS 原生标签栏（实验性）",
-                subtitle: "使用系统标签栏、顶部导航、平台选择器、搜索框和播放器顶部操作。不可用时自动恢复 Flutter 界面。",
+                subtitle: "在导航栏、搜索、直播间、播放器和设置中使用系统液态玻璃控件。不可用时自动恢复 Flutter 界面。",
                 value: AppSettingsController.instance.iosNativeTabs.value,
                 onChanged: AppSettingsController.instance.setIosNativeTabs,
               ),

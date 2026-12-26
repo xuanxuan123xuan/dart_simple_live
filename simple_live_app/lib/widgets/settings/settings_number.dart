@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 class SettingsNumber extends StatelessWidget {
   final String title;
@@ -52,7 +54,18 @@ class SettingsNumber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    final glass = theme.iosGlass;
+    final secondary =
+        glass == null ? Colors.grey : theme.colorScheme.onSurfaceVariant;
+    // Both step buttons share a single capsule.
+    final stepStyle = glass == null
+        ? null
+        : IconButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            side: BorderSide.none,
+          );
     final stepIndex = _stepIndexForValue(value);
     return ListTile(
       visualDensity: VisualDensity.compact,
@@ -67,19 +80,21 @@ class SettingsNumber extends StatelessWidget {
           ? null
           : Text(
               subtitle!,
-              style: textTheme.bodySmall!.copyWith(color: Colors.grey),
+              style: textTheme.bodySmall!.copyWith(color: secondary),
             ),
       contentPadding: AppStyle.edgeInsetsL16.copyWith(right: 12),
       trailing: Container(
-        decoration: BoxDecoration(
-          color: Colors.grey.withAlpha(25),
-          borderRadius: AppStyle.radius24,
-        ),
-        height: 36,
+        decoration: glass?.capsule ??
+            BoxDecoration(
+              color: Colors.grey.withAlpha(25),
+              borderRadius: AppStyle.radius24,
+            ),
+        height: glass == null ? 36 : 44,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             IconButton(
+              style: stepStyle,
               padding: AppStyle.edgeInsetsA4,
               constraints: const BoxConstraints(
                 minHeight: 32,
@@ -99,10 +114,11 @@ class SettingsNumber extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium!.copyWith(color: Colors.grey),
+                style: textTheme.bodyMedium!.copyWith(color: secondary),
               ),
             ),
             IconButton(
+              style: stepStyle,
               padding: AppStyle.edgeInsetsA4,
               constraints: const BoxConstraints(
                 minHeight: 32,
@@ -145,6 +161,11 @@ class SettingsNumber extends StatelessWidget {
               final selectedValue =
                   index == null ? initialValue : _valueAtStep(index);
               final selectedLabel = _formatValue(selectedValue);
+              final ValueChanged<double>? update = divisions == 0 ||
+                      onChanged == null
+                  ? null
+                  : (index) => setState(() => selectedIndex = index.round());
+              void confirm() => Navigator.of(sheetContext).pop(selectedValue);
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -162,29 +183,35 @@ class SettingsNumber extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Slider(
+                  IosGlassSlider(
                     value: sliderIndex,
                     max: divisions.toDouble(),
-                    divisions: divisions == 0 ? null : divisions,
-                    label: selectedLabel,
-                    semanticFormatterCallback: (index) {
-                      final reportedIndex = index.round();
-                      return reportedIndex == sliderIndex.round()
-                          ? selectedLabel
-                          : _formatValue(_valueAtStep(reportedIndex));
-                    },
-                    onChanged: divisions == 0 || onChanged == null
-                        ? null
-                        : (index) {
-                            setState(() => selectedIndex = index.round());
-                          },
+                    divisions: divisions,
+                    onChanged: update,
+                    semanticLabel: title,
+                    semanticValue: selectedLabel,
+                    fallback: Slider(
+                      value: sliderIndex,
+                      max: divisions.toDouble(),
+                      divisions: divisions == 0 ? null : divisions,
+                      label: selectedLabel,
+                      semanticFormatterCallback: (index) {
+                        final reportedIndex = index.round();
+                        return reportedIndex == sliderIndex.round()
+                            ? selectedLabel
+                            : _formatValue(_valueAtStep(reportedIndex));
+                      },
+                      onChanged: update,
+                    ),
                   ),
                   Padding(
                     padding: AppStyle.edgeInsetsH16,
-                    child: TextButton(
-                      onPressed: () =>
-                          Navigator.of(sheetContext).pop(selectedValue),
-                      child: const Text('确定'),
+                    child: IosActionBar(
+                      actions: [IosAction('确定', '', confirm, showLabel: true)],
+                      fallback: TextButton(
+                        onPressed: confirm,
+                        child: const Text('确定'),
+                      ),
                     ),
                   ),
                 ],

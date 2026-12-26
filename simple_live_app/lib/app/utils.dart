@@ -15,6 +15,8 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 typedef TextValidate = bool Function(String text);
 
@@ -881,7 +883,7 @@ class _RightSideDialogRoute extends PopupRoute<void> {
         width: panelWidth,
         height: panelHeight,
         child: GlassOverlaySurface(
-          radius: 12,
+          radius: Theme.of(context).iosGlass == null ? 12 : 22,
           liveBackdrop: true,
           child: Padding(
             padding: insets.asPadding,
@@ -900,9 +902,13 @@ class _RightSideDialogRoute extends PopupRoute<void> {
                       ListTile(
                         visualDensity: VisualDensity.compact,
                         contentPadding: EdgeInsets.zero,
-                        leading: IconButton(
-                          onPressed: () => unawaited(onHeaderBack()),
-                          icon: const Icon(Icons.arrow_back),
+                        leading: IosGlassButton(
+                          action: IosAction('返回', 'chevron.backward',
+                              () => unawaited(onHeaderBack())),
+                          fallback: IconButton(
+                            onPressed: () => unawaited(onHeaderBack()),
+                            icon: const Icon(Icons.arrow_back),
+                          ),
                         ),
                         title: Text(
                           title,
@@ -1033,7 +1039,7 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
         // 可读性玻璃层内部提供 Material：内容多为 ListTile，缺少 Material
         // 祖先时 debug 断言会直接抛，同时高不透明填充避免背景干扰文字。
         child: GlassOverlaySurface(
-          radius: 16,
+          radius: Theme.of(context).iosGlass == null ? 16 : 26,
           liveBackdrop: true,
           child: Padding(
             padding: insets.asPadding,
@@ -1057,9 +1063,12 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
                         ListTile(
                           contentPadding: const EdgeInsets.only(left: 12),
                           title: Text(title),
-                          trailing: IconButton(
-                            onPressed: Get.back,
-                            icon: const Icon(Remix.close_line),
+                          trailing: IosGlassButton(
+                            action: IosAction('关闭', 'xmark', Get.back),
+                            fallback: IconButton(
+                              onPressed: Get.back,
+                              icon: const Icon(Remix.close_line),
+                            ),
                           ),
                         ),
                       Flexible(child: child),
@@ -1206,6 +1215,7 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
       freeLeft: freeLeft,
       freeRight: freeRight,
     );
+    final glass = Theme.of(context).iosGlass;
     final useGlassSurface =
         backgroundColor == null || backgroundColor == Colors.transparent;
     final contentTheme = useGlassSurface
@@ -1242,7 +1252,12 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
                                 width: 32,
                                 height: 4,
                                 decoration: BoxDecoration(
-                                  color: Colors.grey,
+                                  color: glass == null
+                                      ? Colors.grey
+                                      : Theme.of(context)
+                                          .colorScheme
+                                          .onSurface
+                                          .withAlpha(80),
                                   borderRadius: BorderRadius.circular(2),
                                 ),
                               ),
@@ -1269,7 +1284,7 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     );
     final panel = useGlassSurface
         ? GlassOverlaySurface(
-            radius: alignment == Alignment.center ? 20 : 16,
+            radius: glass != null ? 26 : (isCenteredDialog ? 20 : 16),
             child: panelContent,
           )
         : DecoratedBox(

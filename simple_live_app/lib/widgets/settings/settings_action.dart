@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 class SettingsAction extends StatelessWidget {
   final String title;
@@ -20,6 +20,10 @@ class SettingsAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondary = theme.iosGlass == null
+        ? Colors.grey
+        : theme.colorScheme.onSurfaceVariant;
     return ListTile(
       // visualDensity: VisualDensity.compact,
       leading: leading,
@@ -37,7 +41,7 @@ class SettingsAction extends StatelessWidget {
               subtitle!,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: Get.textTheme.bodySmall!.copyWith(color: Colors.grey),
+              style: theme.textTheme.bodySmall!.copyWith(color: secondary),
             ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -54,13 +58,14 @@ class SettingsAction extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .bodyMedium!
-                    .copyWith(color: Colors.grey),
+                    .copyWith(color: secondary),
               ),
             ),
           AppStyle.hGap4,
-          const Icon(
+          Icon(
             Icons.chevron_right,
-            color: Colors.grey,
+            color: secondary,
+            size: theme.iosGlass == null ? null : 18,
           ),
         ],
       ),

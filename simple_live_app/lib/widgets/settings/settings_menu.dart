@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
 class SettingsMenu<T> extends StatelessWidget {
   final String title;
@@ -21,6 +22,15 @@ class SettingsMenu<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final glass = theme.iosGlass;
+    final secondary =
+        glass == null ? Colors.grey : theme.colorScheme.onSurfaceVariant;
+    final label = Text(
+      valueMap[value]?.tr ?? "当前平台不可用",
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.bodyMedium!.copyWith(color: secondary),
+    );
     return ListTile(
       visualDensity: VisualDensity.compact,
       title: Text(
@@ -35,25 +45,26 @@ class SettingsMenu<T> extends StatelessWidget {
           ? null
           : Text(
               subtitle!,
-              style: Get.textTheme.bodySmall!.copyWith(color: Colors.grey),
+              style: theme.textTheme.bodySmall!.copyWith(color: secondary),
             ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Flexible(
-            child: Text(
-              valueMap[value]?.tr ?? "当前平台不可用",
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium!
-                  .copyWith(color: Colors.grey),
-            ),
+            child: glass == null
+                ? label
+                : ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * .36,
+                    ),
+                    child: label,
+                  ),
           ),
           AppStyle.hGap4,
-          const Icon(
-            Icons.chevron_right,
-            color: Colors.grey,
+          Icon(
+            glass == null ? Icons.chevron_right : Icons.unfold_more_rounded,
+            color: secondary,
+            size: glass == null ? null : 18,
           ),
         ],
       ),
