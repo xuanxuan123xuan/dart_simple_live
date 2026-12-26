@@ -51,6 +51,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
   private let field = NativeSearchField(frame: .zero)
   private var backButton: UIButton?
   private var modeButton: UIButton?
+  private var inlineButton: UIButton?
   private var searchButton: UIButton?
   private var siteIcon: UIImageView?
   private var version = 0
@@ -167,14 +168,27 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     root.accessibilityElementsHidden = !enabled
     if !enabled && field.isFirstResponder { field.blur() }
     field.isEnabled = enabled
-    let buttonKeys = ["actions", "mode", "width", "back", "backLabel", "scale", "active"]
+    let buttonKeys = ["actions", "mode", "inlineMenu", "width", "back", "backLabel", "scale", "active"]
     let changed = previous.isEmpty || buttonKeys.contains { key in
       guard let old = previous[key] as? NSObject else { return state[key] != nil }
       return !old.isEqual(state[key])
     }
     if changed { actionGeneration += 1 }
 
-    if let sites = state["sites"] as? [[String: String]] {
+    if let menu = state["inlineMenu"] as? Payload {
+      if changed {
+        let picker = inlineButton ?? UIButton(type: .system)
+        if inlineButton == nil {
+          root.addSubview(picker)
+          inlineButton = picker
+        }
+        picker.setImage(image(menu), for: .normal)
+        picker.tintColor = menu["selected"] as? Bool == true ? nil : .secondaryLabel
+        picker.accessibilityLabel = menu["label"] as? String
+        picker.menu = menuElement(menu) as? UIMenu
+        picker.showsMenuAsPrimaryAction = true
+      }
+    } else if let sites = state["sites"] as? [[String: String]] {
       let icons = state["iconOnly"] as? Bool == true
       height = icons ? 44 : 48
       if tabs.superview == nil {
@@ -309,6 +323,10 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
 
   private func layout() {
     let bounds = root.bounds
+    if let inlineButton {
+      inlineButton.frame = bounds
+      return
+    }
     let width = bounds.width
     if bar.superview != nil {
       bar.frame = bounds

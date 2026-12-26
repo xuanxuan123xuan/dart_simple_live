@@ -10,6 +10,8 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/event_bus.dart';
+import 'package:simple_live_app/modules/follow_user/follow_group_bar.dart';
+import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
 import 'package:simple_live_app/modules/indexed/indexed_page.dart';
@@ -371,6 +373,44 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('关注排序使用原生菜单，选中状态同步，通道失效后保留玻璃菜单', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final sort = FollowSort.defaultOrder.obs;
+    await push(
+        tester,
+        Scaffold(
+            body: Obx(() => FollowGroupBar(
+                  group: FollowGroupMode.tag,
+                  sort: sort.value,
+                  onGroupChanged: (_) {},
+                  onSortChanged: (value) => sort.value = value,
+                ))));
+    List options() => host.state['inlineMenu']['children'] as List;
+    expect(host.state['inlineMenu']['label'], '排序');
+    expect(options().map((e) => e['label']),
+        ['默认排序', '关注时间', '名称', '平台', '直播状态', '最近观看']);
+    expect(options().first['selected'], isTrue);
+    expect(find.byTooltip('排序'), findsNothing);
+    final native = find.byType(NativeTopBar);
+    expect(tester.getCenter(native).dx,
+        greaterThan(tester.getCenter(find.text('按标签')).dx));
+    expect(tester.getCenter(native).dy,
+        closeTo(tester.getCenter(find.text('按标签')).dy, .5));
+    await host.intent(options().last['id']);
+    await tester.pumpAndSettle();
+    expect(sort.value, FollowSort.watched);
+    expect(options().singleWhere((e) => e['selected'])['label'], '最近观看');
+    host.available = false;
+    sort.value = FollowSort.live;
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('排序'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('名称'));
+    await tester.pumpAndSettle();
+    expect(sort.value, FollowSort.name);
+  });
 
   testWidgets('GetX swipe cancellation, modal barriers and stale intents',
       (tester) async {

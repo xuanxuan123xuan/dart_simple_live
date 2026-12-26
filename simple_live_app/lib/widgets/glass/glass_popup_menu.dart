@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 class GlassPopupMenuItem<T> {
-  const GlassPopupMenuItem(this.value, this.label, {this.icon});
+  const GlassPopupMenuItem(this.value, this.label,
+      {this.icon, this.enabled = true});
 
   final T value;
   final String label;
   final IconData? icon;
+  final bool enabled;
 }
 
 /// Keeps Flutter's popup route, focus handling and screen-edge constraints.
@@ -91,6 +93,7 @@ class _GlassMenuPanelState<T> extends State<_GlassMenuPanel<T>> {
             for (final item in widget.items)
               PopupMenuItem<T>(
                 value: item.value,
+                enabled: item.enabled,
                 child: Semantics(
                   selected: widget.selectedValue == null
                       ? null

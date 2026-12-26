@@ -134,6 +134,7 @@ class NativeTopBar extends StatefulWidget {
       this.site,
       this.onSearch,
       this.mode,
+      this.inlineMenu,
       this.sideWidth = 0,
       this.canInteract});
 
@@ -155,6 +156,9 @@ class NativeTopBar extends StatefulWidget {
   final Site? site;
   final VoidCallback? onSearch;
   final BarAction? mode;
+
+  /// A single menu trigger sized by its parent, without navigation chrome.
+  final BarAction? inlineMenu;
   final double sideWidth;
   final bool Function()? canInteract;
 
@@ -424,7 +428,10 @@ class _NativeTopBarState extends State<NativeTopBar>
   Widget _layout(BuildContext context, BoxConstraints constraints, bool blocked,
       bool gesture) {
     final posture = IphoneDuoPostureService.instance.layout.value;
-    final padding = widget.insets ?? MediaQuery.paddingOf(context);
+    final inlineMenu = widget.inlineMenu;
+    final padding = inlineMenu != null
+        ? EdgeInsets.zero
+        : widget.insets ?? MediaQuery.paddingOf(context);
     final pane = posture.isHorizontalBookMode ? posture.primaryPane : null;
     final width = ((pane == null
                 ? constraints.maxWidth
@@ -467,6 +474,7 @@ class _NativeTopBarState extends State<NativeTopBar>
             width - (widget.actions.isEmpty ? 24 : 80) < sites.length * 80,
       },
       if (widget.mode != null) 'mode': _action(widget.mode!, 'mode'),
+      if (inlineMenu != null) 'inlineMenu': _action(inlineMenu, 'menu'),
       if (widget.site != null)
         'site': {'title': widget.site!.name, 'asset': widget.site!.logo},
     };
@@ -477,6 +485,15 @@ class _NativeTopBarState extends State<NativeTopBar>
     }
     if (!widget.visible) return const SizedBox.shrink();
     if (!_ready) return _scope.fallback;
+    if (inlineMenu != null) {
+      return ExcludeSemantics(
+        excluding: !_active,
+        child: IgnorePointer(
+          ignoring: !_active,
+          child: _BarSurface(controller: _view!, eager: false),
+        ),
+      );
+    }
     // Match UiKitView's focus hand-off when UISearchTextField becomes first responder.
     Widget view = Focus(
       focusNode: _focus,
@@ -532,16 +549,19 @@ class _NativeTopBarState extends State<NativeTopBar>
 // Own the controller so a failed platform_views/create can be caught and the
 // whole slot restored. Eager ownership keeps taps out of the video gesture arena.
 class _BarSurface extends LeafRenderObjectWidget {
-  const _BarSurface({required this.controller});
+  const _BarSurface({required this.controller, this.eager = true});
   final UiKitViewController controller;
+  // Inline menus must let the surrounding list win vertical drags.
+  final bool eager;
 
   @override
   RenderUiKitView createRenderObject(BuildContext context) => RenderUiKitView(
         viewController: controller,
         hitTestBehavior: PlatformViewHitTestBehavior.opaque,
         gestureRecognizers: {
-          const Factory<OneSequenceGestureRecognizer>(
-              EagerGestureRecognizer.new)
+          if (eager)
+            const Factory<OneSequenceGestureRecognizer>(
+                EagerGestureRecognizer.new)
         },
       );
 

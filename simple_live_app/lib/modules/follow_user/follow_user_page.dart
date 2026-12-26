@@ -6,6 +6,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/follow_user/follow_group_bar.dart';
 import 'package:simple_live_app/modules/follow_user/follow_tag_manager.dart';
 import 'package:simple_live_app/modules/follow_user/follow_user_controller.dart';
 import 'package:simple_live_app/modules/indexed/indexed_navigation_layout.dart';
@@ -44,32 +45,36 @@ class _FollowUserPageState extends State<FollowUserPage> {
     );
   }
 
-  void _batch(FollowUserController controller, String value) {
-    switch (value) {
-      case 'all':
-        controller.selectFiltered();
-        break;
-      case 'invert':
-        controller.invertFiltered();
-        break;
-      case 'tags':
-        FollowTagManager(controller: controller)
-            .pickForItems(controller.batchItems);
-        break;
-      case 'special':
-        controller.batchSpecial(true);
-        break;
-      case 'normal':
-        controller.batchSpecial(false);
-        break;
-      case 'delete':
-        controller.batchUnfollow();
-        break;
-      case 'exit':
+  Map<String, BarAction> _batchActions(FollowUserController controller) {
+    final selected = controller.batchKeys.isNotEmpty;
+    return {
+      'all': BarAction('全选筛选结果', 'checkmark.circle', controller.selectFiltered,
+          icon: Icons.select_all),
+      'invert': BarAction(
+          '反选筛选结果', 'arrow.left.arrow.right', controller.invertFiltered,
+          icon: Icons.flip_to_back),
+      'tags': BarAction(
+          '编辑标签',
+          'tag',
+          selected
+              ? () => FollowTagManager(controller: controller)
+                  .pickForItems(controller.batchItems)
+              : null,
+          icon: Remix.price_tag_line),
+      'special': BarAction('设为特别关注', 'star.fill',
+          selected ? () => controller.batchSpecial(true) : null,
+          icon: Icons.star),
+      'normal': BarAction('取消特别关注', 'star',
+          selected ? () => controller.batchSpecial(false) : null,
+          icon: Icons.star_border),
+      'delete': BarAction(
+          '取消关注', 'heart.slash', selected ? controller.batchUnfollow : null,
+          icon: Remix.dislike_line),
+      'exit': BarAction('退出多选', 'xmark', () {
         controller.batchKeys.clear();
         controller.batchMode.value = false;
-        break;
-    }
+      }, icon: Icons.close),
+    };
   }
 
   Widget _nativeBar(BuildContext context, FollowUserController controller) {
@@ -88,24 +93,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
               : '关注',
       actions: [
         if (batch)
-          BarAction('批量操作', 'checklist', null, children: [
-            for (final entry in const {
-              'all': '全选筛选结果',
-              'invert': '反选筛选结果',
-              'tags': '编辑标签',
-              'special': '设为特别关注',
-              'normal': '取消特别关注',
-              'delete': '取消关注',
-              'exit': '退出多选',
-            }.entries)
-              BarAction(
-                  entry.value,
-                  '',
-                  count == 0 &&
-                          !const {'all', 'invert', 'exit'}.contains(entry.key)
-                      ? null
-                      : () => _batch(controller, entry.key)),
-          ]),
+          BarAction('批量操作', 'checklist', null,
+              children: _batchActions(controller).values.toList()),
         if (PlatformUtils.supportsInlineMultiRoomOf(context) && selecting)
           BarAction('取消多选', 'xmark', controller.toggleMultiSelectMode),
         BarAction('搜索主播', 'magnifyingglass',
@@ -271,26 +260,23 @@ class _FollowUserPageState extends State<FollowUserPage> {
               ),
             ),
           ],
-          Obx(() => controller.batchMode.value
-              ? PopupMenuButton<String>(
-                  tooltip: '批量操作',
-                  icon: Badge(
-                      label: Text('${controller.batchKeys.length}'),
-                      child: const Icon(Icons.checklist)),
-                  onSelected: (value) {
-                    _batch(controller, value);
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'all', child: Text('全选筛选结果')),
-                    PopupMenuItem(value: 'invert', child: Text('反选筛选结果')),
-                    PopupMenuItem(value: 'tags', child: Text('编辑标签')),
-                    PopupMenuItem(value: 'special', child: Text('设为特别关注')),
-                    PopupMenuItem(value: 'normal', child: Text('取消特别关注')),
-                    PopupMenuItem(value: 'delete', child: Text('取消关注')),
-                    PopupMenuItem(value: 'exit', child: Text('退出多选')),
-                  ],
-                )
-              : const SizedBox.shrink()),
+          Obx(() {
+            if (!controller.batchMode.value) return const SizedBox.shrink();
+            final actions = _batchActions(controller);
+            return GlassPopupMenu<String>(
+              tooltip: '批量操作',
+              icon: Badge(
+                  label: Text('${controller.batchKeys.length}'),
+                  child: const Icon(Icons.checklist)),
+              items: [
+                for (final entry in actions.entries)
+                  GlassPopupMenuItem(entry.key, entry.value.label,
+                      icon: entry.value.icon,
+                      enabled: entry.value.invoke != null),
+              ],
+              onSelected: (key) => actions[key]?.invoke?.call(),
+            );
+          }),
           GlassPopupMenu<String>(
             tooltip: "更多",
             icon: const Icon(Icons.more_vert),
@@ -468,63 +454,14 @@ class _FollowUserPageState extends State<FollowUserPage> {
               padding: AppStyle.edgeInsetsH8,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: GlassSurface(
-                  role: GlassSurfaceRole.control,
-                  radius: 18,
-                  padding: const EdgeInsets.all(4),
-                  child: Wrap(
-                    children: [
-                      _buildGroupModeButton(
-                        context,
-                        label: "按状态",
-                        icon: Icons.dynamic_feed_outlined,
-                        selected: controller.groupMode.value ==
-                            FollowGroupMode.liveStatus,
-                        onTap: () => controller.setGroupMode(
-                          FollowGroupMode.liveStatus,
-                        ),
-                      ),
-                      _buildGroupModeButton(
-                        context,
-                        label: "按平台",
-                        icon: Icons.grid_view_rounded,
-                        selected: controller.groupMode.value ==
-                            FollowGroupMode.platform,
-                        onTap: () => controller.setGroupMode(
-                          FollowGroupMode.platform,
-                        ),
-                      ),
-                      PopupMenuButton<FollowSort>(
-                        tooltip: '排序',
-                        icon: const Icon(Icons.sort),
-                        onSelected: (value) {
-                          controller.followSort.value = value;
-                          controller.filterData();
-                        },
-                        itemBuilder: (_) => FollowSort.values
-                            .map((value) => PopupMenuItem(
-                                value: value,
-                                child: Text(switch (value) {
-                                  FollowSort.defaultOrder => '默认排序',
-                                  FollowSort.followed => '关注时间',
-                                  FollowSort.name => '名称',
-                                  FollowSort.platform => '平台',
-                                  FollowSort.live => '直播状态',
-                                  FollowSort.watched => '最近观看',
-                                })))
-                            .toList(),
-                      ),
-                      _buildGroupModeButton(
-                        context,
-                        label: "按标签",
-                        icon: Icons.label_outline,
-                        selected:
-                            controller.groupMode.value == FollowGroupMode.tag,
-                        onTap: () =>
-                            controller.setGroupMode(FollowGroupMode.tag),
-                      ),
-                    ],
-                  ),
+                child: FollowGroupBar(
+                  group: controller.groupMode.value,
+                  sort: controller.followSort.value,
+                  onGroupChanged: controller.setGroupMode,
+                  onSortChanged: (value) {
+                    controller.followSort.value = value;
+                    controller.filterData();
+                  },
                 ),
               ),
             ),
@@ -551,56 +488,6 @@ class _FollowUserPageState extends State<FollowUserPage> {
         ),
       ),
     ];
-  }
-
-  Widget _buildGroupModeButton(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          constraints: const BoxConstraints(minWidth: 94, minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? colors.primary.withAlpha(26) : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: selected ? colors.primary : Colors.transparent,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? colors.primary : colors.onSurfaceVariant,
-              ),
-              AppStyle.hGap8,
-              Text(
-                label,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color:
-                          selected ? colors.primary : colors.onSurfaceVariant,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   _FollowLayoutSpec _resolveLayoutSpec(
