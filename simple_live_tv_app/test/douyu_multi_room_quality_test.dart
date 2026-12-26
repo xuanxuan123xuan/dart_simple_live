@@ -6,6 +6,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/sites.dart';
+import 'package:simple_live_tv_app/modules/live_room/live_room_controller.dart';
+import 'package:simple_live_tv_app/modules/live_room/player/tv_danmaku_content.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_controller.dart';
 import 'package:simple_live_tv_app/modules/live_room/player/tv_playback_intent.dart';
@@ -16,6 +18,8 @@ class _Settings extends AppSettingsController {
   // No local-storage initialization is needed for controller tests.
   // ignore: must_call_super
   void onInit() {}
+  @override
+  void setDanmuEnable(bool e) => danmuEnable.value = e;
 }
 
 class _Streams implements PlayerStream {
@@ -86,9 +90,13 @@ class _Player implements Player {
 class _Danmaku extends LiveDanmaku {
   int starts = 0;
   int stops = 0;
+  Completer<void>? pending;
 
   @override
-  Future<void> start(dynamic args) async => starts++;
+  Future<void> start(dynamic args) async {
+    starts++;
+    await pending?.future;
+  }
 
   @override
   Future<void> stop() async => stops++;
@@ -97,6 +105,7 @@ class _Danmaku extends LiveDanmaku {
 class _Site extends LiveSite {
   int calls = 0;
   bool failDanmaku = false;
+  bool hasLowQuality = false;
   final danmaku = _Danmaku();
 
   @override
@@ -123,7 +132,10 @@ class _Site extends LiveSite {
   @override
   Future<List<LivePlayQuality>> getPlayQualites(
           {required LiveRoomDetail detail}) async =>
-      [LivePlayQuality(quality: '原画', data: 0)];
+      [
+        LivePlayQuality(quality: '原画', data: 0),
+        if (hasLowQuality) LivePlayQuality(quality: '流畅', data: 1)
+      ];
 
   LivePlayUrl urls(String name) => LivePlayUrl(
         urls: [
@@ -174,6 +186,73 @@ void main() {
   tearDown(() async {
     await controller.closePlaybackSession();
     Get.reset();
+  });
+
+  Site xhs() =>
+      Site(id: 'xiaohongshu', name: '小红书', logo: '', liveSite: site, index: 0);
+
+  test('XHS multi-room quality, line and comment retries stay independent',
+      () async {
+    site.hasLowQuality = true;
+    site.danmaku.pending = Completer<void>();
+    controller = _Controller(
+        MultiRoomItem(
+            site: xhs(), roomId: '12345678', userName: 'test', face: ''),
+        player);
+    await controller.setDanmakuActive(true);
+    await controller.load();
+    await Future<void>.delayed(Duration.zero);
+    expect(site.danmaku.starts, 1);
+    await controller.selectQuality(1 - controller.qualityIndex);
+    await controller.selectLine(1);
+    expect(site.danmaku.starts, 1);
+    expect(player.opened, hasLength(3));
+    final staleReady = site.danmaku.onReady!;
+    site.danmaku.onClose!('等待服务恢复');
+    expect(controller.danmakuStatus.value, '等待服务恢复');
+    await controller.reconnectDanmaku().timeout(const Duration(seconds: 1));
+    expect(site.danmaku.starts, 2);
+    staleReady();
+    expect(controller.danmakuStatus.value, '弹幕连接中');
+    site.danmaku.onReady!();
+    expect(controller.danmakuStatus.value, isEmpty);
+    expect(player.opened, hasLength(3));
+    await controller
+        .setDanmakuActive(false)
+        .timeout(const Duration(seconds: 1));
+    expect(site.danmaku.stops, 2);
+    expect(site.danmaku.onMessage, isNull);
+    site.danmaku.pending!.complete();
+  });
+
+  test('XHS single-room ignores late callbacks after toggle or reconnect',
+      () async {
+    final room = LiveRoomController(pSite: xhs(), pRoomId: '12345678');
+    room.detail.value = await site.getRoomDetail(roomId: room.roomId);
+    room.liveStatus.value = true;
+    room.showDanmakuState.value = true;
+    await room.reconnectDanmaku();
+    final staleClose = site.danmaku.onClose!;
+    staleClose('请求受限');
+    expect(room.danmakuStatus.value, '请求受限');
+    await room.reconnectDanmaku();
+    site.danmaku.onReady!();
+    staleClose('旧连接已关闭');
+    expect(room.danmakuStatus.value, isEmpty);
+    final lateClose = site.danmaku.onClose!;
+    room.setDanmakuVisible(false);
+    lateClose('忽略迟到事件');
+    await room.reconnectDanmaku();
+    expect(site.danmaku.starts, 2);
+    expect(room.danmakuStatus.value, isEmpty);
+    expect(site.calls, 0);
+    room.focusNode.dispose();
+  });
+
+  test('TV screen filters ignore invalid patterns and block matches', () {
+    expect(isTvDanmakuBlocked('测试123', ['/[/', '/测试[0-9]/']), isTrue);
+    expect(isTvDanmakuBlocked('测试', ['测试']), isTrue);
+    expect(isTvDanmakuBlocked('测试', ['/[/', '不同']), isFalse);
   });
 
   test('multi-room keeps original request while showing fallback and recovery',

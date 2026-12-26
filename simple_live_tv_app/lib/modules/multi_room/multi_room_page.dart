@@ -497,8 +497,6 @@ class _MultiRoomPageState extends State<MultiRoomPage> {
     ];
     final player =
         selectedRoom == null ? null : controller.playerFor(selectedRoom);
-    final danmakuAvailable =
-        selectedRoom != null && controller.isRoomDanmakuAvailable(selectedRoom);
     final danmakuEnabled = selectedRoom != null &&
         controller.isRoomDanmakuEnabled(selectedRoom.key);
     // Capabilities are populated during load; observe its completion so the
@@ -585,20 +583,13 @@ class _MultiRoomPageState extends State<MultiRoomPage> {
                       _OverlayActionButton(
                         key: const ValueKey('multi-room-danmaku'),
                         focusNode: _danmakuFocusNode,
-                        label: !danmakuAvailable
-                            ? '弹幕不可用'
-                            : danmakuEnabled
-                                ? '关弹幕'
-                                : '开弹幕',
-                        icon: !danmakuAvailable
-                            ? Icons.block
-                            : danmakuEnabled
-                                ? Icons.chat_bubble
-                                : Icons.chat_bubble_outline,
-                        checked: danmakuAvailable ? danmakuEnabled : null,
-                        onPressed: !danmakuAvailable
-                            ? null
-                            : () => controller.toggleRoomDanmaku(selectedRoom),
+                        label: danmakuEnabled ? '关弹幕' : '开弹幕',
+                        icon: danmakuEnabled
+                            ? Icons.chat_bubble
+                            : Icons.chat_bubble_outline,
+                        checked: danmakuEnabled,
+                        onPressed: () =>
+                            controller.toggleRoomDanmaku(selectedRoom),
                         onFocusActivity: _overlay.activity,
                         onDirection: (key) => _bottomDirection(
                           key,
@@ -977,6 +968,12 @@ class _MultiRoomPageState extends State<MultiRoomPage> {
         context: context,
         builder: (dialogContext) {
           final actions = <_DialogAction>[
+            if (player.canReconnectDanmaku)
+              _DialogAction(
+                label: '重连弹幕',
+                icon: Icons.chat_bubble_outline,
+                action: player.reconnectDanmaku,
+              ),
             _DialogAction(
               label: player.isReleasedForMemory ? '恢复资源' : '刷新',
               icon: player.isReleasedForMemory ? Icons.replay : Icons.refresh,
@@ -1469,6 +1466,8 @@ class _SelectedRoomStatus extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: 3.w),
+                if (player.danmakuStatus.value.isNotEmpty)
+                  _StatusLabel(player.danmakuStatus.value),
                 Wrap(
                   spacing: 12.w,
                   children: [

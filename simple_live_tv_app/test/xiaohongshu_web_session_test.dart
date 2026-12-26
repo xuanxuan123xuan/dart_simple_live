@@ -102,9 +102,13 @@ void main() {
     await service.releaseRoom(other);
     expect(service.pageUrl.value, isNull);
   });
-  test('406 rebuilds once and accepts only the new WebView revision', () async {
+  test('room info 406 rebuilds once and accepts only the new WebView revision',
+      () async {
     final service = create();
-    final result = request(service);
+    final result = service.request(
+        method: 'GET',
+        path: XiaohongshuSite.roomInfoPath,
+        query: {'roomId': room});
     await tick();
     attach(service, status: 406);
     await tick();
@@ -113,6 +117,30 @@ void main() {
     attach(service);
     expect(await result, {'roomId': room});
     await service.releaseRoom(room);
+  });
+  test('comments defer retries to the receiver and propagate Retry-After',
+      () async {
+    for (final status in [406, 429]) {
+      final service = create();
+      final check = expectLater(
+          request(service),
+          throwsA(isA<CoreError>()
+              .having((e) => e.statusCode, 'status', status)
+              .having((e) => e.retryAfter, 'retryAfter', '90')));
+      await tick();
+      service.evaluate = (script) async {
+        service.receive({
+          'id': args(script)['id'],
+          'ok': false,
+          'status': status,
+          'retryAfter': '90'
+        });
+      };
+      service.loaded();
+      await check.timeout(const Duration(seconds: 1));
+      expect(service.revision.value, 0);
+      await service.releaseRoom(room);
+    }
   });
   test('release cancels queued and waiting-ready requests promptly', () async {
     final service = create();

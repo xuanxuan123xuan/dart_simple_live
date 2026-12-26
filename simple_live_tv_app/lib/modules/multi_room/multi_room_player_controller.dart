@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +59,8 @@ class MultiRoomPlayerController extends GetxController {
   final requestedQualityInfo = ''.obs;
   final lineInfo = ''.obs;
   final showDanmakuState = false.obs;
+  final danmakuStatus = ''.obs;
+  int _qualityRequest = 0;
   final renderRevision = 0.obs;
   final _qualityMismatchTracker = LivePlayQualityMismatchTracker();
   final _bufferTracker = LiveRoomAutoQualityBufferTracker();
@@ -220,6 +221,7 @@ class MultiRoomPlayerController extends GetxController {
     ++_loadGeneration;
     ++_playbackGeneration;
     _bumpDanmakuGeneration();
+    if (item.site.id == Constant.kXiaohongshu) unawaited(_stopDanmaku());
     _loadingInFlight = false;
     _bufferTracker.reset();
   }
@@ -541,7 +543,40 @@ class MultiRoomPlayerController extends GetxController {
   Future<void> refreshRoom() => load();
 
   Future<void> selectQuality(int index, {bool automatic = false}) async {
+    final request = ++_qualityRequest;
     if (index < 0 || index >= _qualities.length || index == _qualityIndex) {
+      return;
+    }
+    final room = detail.value;
+    if (item.site.id == Constant.kXiaohongshu && room != null) {
+      final load = _loadGeneration;
+      final quality = _qualities[index];
+      LivePlayUrl result;
+      try {
+        result = await item.site.liveSite
+            .getPlayUrls(detail: room, quality: quality)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {
+        if (_isCurrentLoad(load) && request == _qualityRequest) {
+          SmartDialog.showToast('画质切换失败，继续使用原线路');
+        }
+        return;
+      }
+      if (!_isCurrentLoad(load) || request != _qualityRequest) return;
+      if (result.urls.isEmpty) {
+        SmartDialog.showToast('所选画质没有可用线路');
+        return;
+      }
+      _qualityIndex = index;
+      if (!automatic) _targetQualityIndex = index;
+      requestedQualityInfo.value = quality.quality;
+      qualityInfo.value = result.actualQuality?.quality ?? quality.quality;
+      _playUrls = result.urls;
+      _playHeaders = result.headers;
+      _lineIndex = 0;
+      _mediaErrorRetryCount = 0;
+      lineInfo.value = '线路 1/${_playUrls.length}';
+      await _openCurrentUrl(load);
       return;
     }
     _qualityIndex = index;
@@ -551,6 +586,7 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   Future<void> selectLine(int index) async {
+    _qualityRequest++;
     if (index < 0 || index >= _playUrls.length || index == _lineIndex) return;
     _lineIndex = index;
     lineInfo.value = '线路 ${_lineIndex + 1}/${_playUrls.length}';
@@ -625,23 +661,34 @@ class MultiRoomPlayerController extends GetxController {
   }
 
   Future<void> setDanmakuActive(bool active) async {
-    final nextActive = active && !_isWindowsXiaohongshu;
-    if (_danmakuActive == nextActive && showDanmakuState.value == nextActive) {
+    if (_danmakuActive == active && showDanmakuState.value == active) {
       return;
     }
-    _danmakuActive = nextActive;
+    _danmakuActive = active;
     showDanmakuState.value = _danmakuActive;
     final generation = _bumpDanmakuGeneration();
     final currentDetail = detail.value;
-    if (_danmakuActive && currentDetail != null) {
+    if (_danmakuActive &&
+        currentDetail != null &&
+        (item.site.id != Constant.kXiaohongshu || canReconnectDanmaku)) {
       await _startDanmaku(currentDetail, generation);
     } else {
       await _stopDanmaku();
     }
   }
 
-  bool get _isWindowsXiaohongshu =>
-      Platform.isWindows && item.site.id == Constant.kXiaohongshu;
+  bool get canReconnectDanmaku =>
+      item.site.id == Constant.kXiaohongshu &&
+      _isCurrentDanmaku(_danmakuGeneration) &&
+      !_loadingInFlight &&
+      !_loadScheduled &&
+      liveStatus.value &&
+      detail.value != null;
+
+  Future<void> reconnectDanmaku() async {
+    if (!canReconnectDanmaku) return;
+    await _startDanmaku(detail.value!, _bumpDanmakuGeneration());
+  }
 
   Future<void> _startDanmaku(
     LiveRoomDetail roomDetail,
@@ -659,9 +706,32 @@ class MultiRoomPlayerController extends GetxController {
           if (!identical(_danmaku, current)) return;
           handleDanmakuMessage(message, generation: generation);
         };
+        if (item.site.id == Constant.kXiaohongshu) {
+          // The first poll can take seconds. Keep the queue free so closing
+          // this tile can cancel it without waiting for the request timeout.
+          danmakuStatus.value = '弹幕连接中';
+          void update(String value) {
+            if (_isCurrentDanmaku(generation) && identical(current, _danmaku)) {
+              danmakuStatus.value = value;
+            }
+          }
+
+          current.onReady = () => update('');
+          current.onClose =
+              (reason) => update(reason.isEmpty ? '弹幕连接中断，可在更多中重连' : reason);
+          unawaited(current
+              .start(roomDetail.danmakuData)
+              .catchError((Object _) => update('弹幕暂不可用，可在更多中重连')));
+          return;
+        }
         await current.start(roomDetail.danmakuData);
         if (!_isCurrentDanmaku(generation)) await _stopCurrentDanmaku();
       } catch (error, stackTrace) {
+        if (item.site.id == Constant.kXiaohongshu &&
+            _isCurrentDanmaku(generation)) {
+          danmakuStatus.value = '弹幕暂不可用，可在更多中重连';
+          return;
+        }
         Log.e('多屏弹幕启动失败：${item.site.id}/${item.roomId} $error', stackTrace);
         return;
       }
@@ -678,6 +748,7 @@ class MultiRoomPlayerController extends GetxController {
     final targetGeneration = generation ?? _danmakuGeneration;
     if (!_canReceiveDanmaku(targetGeneration)) return;
     final settings = AppSettingsController.instance;
+    if (isTvDanmakuBlocked(message.message, settings.shieldList)) return;
     final scheduler = _danmakuScheduler;
     scheduler.realtime = !settings.tvPerformanceSmooth;
     // A new connection may start before its first message arrives.
@@ -719,10 +790,17 @@ class MultiRoomPlayerController extends GetxController {
       generation == _danmakuGeneration;
 
   Future<void> _stopCurrentDanmaku() async {
+    danmakuStatus.value = '';
     _danmakuBurstScheduler?.clear();
     _danmakuController?.clear();
     final current = _danmaku;
     if (current != null) {
+      if (item.site.id == Constant.kXiaohongshu) {
+        _danmaku = null;
+        current.onMessage = null;
+        current.onReady = null;
+        current.onClose = null;
+      }
       try {
         await current.stop();
       } catch (error, stackTrace) {

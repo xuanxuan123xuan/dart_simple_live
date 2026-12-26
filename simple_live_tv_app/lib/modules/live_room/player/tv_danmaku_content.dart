@@ -1,6 +1,22 @@
 import 'package:canvas_danmaku/models/danmaku_content_item.dart';
 import 'package:flutter/material.dart';
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_tv_app/app/utils.dart';
+
+bool isTvDanmakuBlocked(String message, Iterable<String> filters) {
+  for (final filter in filters) {
+    if (filter.isEmpty) continue;
+    try {
+      final Pattern pattern = Utils.isRegexFormat(filter)
+          ? RegExp(Utils.removeRegexFormat(filter))
+          : filter;
+      if (message.contains(pattern)) return true;
+    } on FormatException {
+      // Ignore invalid saved patterns without logging comment contents.
+    }
+  }
+  return false;
+}
 
 /// Builds the canvas payload for one chat message.
 ///

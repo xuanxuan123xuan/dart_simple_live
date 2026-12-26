@@ -159,14 +159,17 @@ Widget buildControls(VideoState videoState, LiveRoomController controller) {
                     ),
                     //弹幕开关
                     AppStyle.hGap32,
-                    Obx(
+                    Flexible(
+                        child: Obx(
                       () => Text(
                         controller.danmakuStatus.value.isNotEmpty
                             ? controller.danmakuStatus.value
                             : "弹幕: ${controller.showDanmakuState.value ? "开" : "关"}",
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: AppStyle.textStyleWhite,
                       ),
-                    ),
+                    )),
                     //分辨率
                     AppStyle.hGap32,
                     Obx(
@@ -419,6 +422,7 @@ void showPlayerSettings(LiveRoomController controller) {
   var lineFoucsNode = AppFocusNode();
   var scaleFoucsNode = AppFocusNode();
   var danmakuFoucsNode = AppFocusNode();
+  final reconnectFocusNode = AppFocusNode();
   var danmakuSizeFoucsNode = AppFocusNode();
   var danmakuSpeedFoucsNode = AppFocusNode();
   var danmakuDisplayModeFocusNode = AppFocusNode();
@@ -585,6 +589,20 @@ void showPlayerSettings(LiveRoomController controller) {
                 ),
               ),
               AppStyle.vGap24,
+              Obx(() => controller.canReconnectDanmaku
+                  ? Padding(
+                      padding: EdgeInsets.only(bottom: 24.w),
+                      child: HighlightButton(
+                        focusNode: reconnectFocusNode,
+                        text: '重连弹幕',
+                        iconData: Icons.refresh,
+                        onTap: () {
+                          Get.back();
+                          unawaited(controller.reconnectDanmaku());
+                        },
+                      ),
+                    )
+                  : const SizedBox.shrink()),
               Obx(
                 () => SettingsItemWidget(
                   foucsNode: danmakuSizeFoucsNode,
@@ -654,6 +672,7 @@ void showPlayerSettings(LiveRoomController controller) {
       lineFoucsNode,
       scaleFoucsNode,
       danmakuFoucsNode,
+      reconnectFocusNode,
       danmakuSizeFoucsNode,
       danmakuSpeedFoucsNode,
       danmakuDisplayModeFocusNode,

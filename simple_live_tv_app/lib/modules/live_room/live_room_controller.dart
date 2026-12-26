@@ -61,6 +61,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   String? get xiaohongshuHostId => _xiaohongshuHostId;
   String? get douyinSecUserId => _douyinSecUserId;
   final danmakuStatus = ''.obs;
+  int _danmakuGeneration = 0;
   final List<Worker> _accountWorkers = [];
   Future<void> _danmakuStopFuture = Future<void>.value();
   late Rx<Site> rxSite;
@@ -248,6 +249,7 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   }
 
   Future<void> _stopDanmaku() {
+    _danmakuGeneration++;
     final current = liveDanmaku;
     _danmakuStopFuture = _danmakuStopFuture.then((_) async {
       try {
@@ -370,9 +372,48 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   }
 
   void setDanmakuVisible(bool enabled) {
+    final changed = showDanmakuState.value != enabled;
     showDanmakuState.value = enabled;
     AppSettingsController.instance.setDanmuEnable(enabled);
     if (!enabled) _danmakuScheduler.clear();
+    if (!changed || site.id != Constant.kXiaohongshu) return;
+    if (enabled) {
+      unawaited(reconnectDanmaku());
+    } else {
+      danmakuStatus.value = '';
+      danmakuController?.clear();
+      unawaited(_stopDanmaku());
+    }
+  }
+
+  bool get canReconnectDanmaku =>
+      !_disposed &&
+      site.id == Constant.kXiaohongshu &&
+      showDanmakuState.value &&
+      liveStatus.value &&
+      detail.value != null;
+
+  Future<void> reconnectDanmaku() async {
+    if (!canReconnectDanmaku) return;
+    final active = detail.value!;
+    final stopping = _stopDanmaku();
+    final generation = _danmakuGeneration;
+    danmakuStatus.value = '弹幕连接中';
+    await stopping;
+    if (!canReconnectDanmaku ||
+        generation != _danmakuGeneration ||
+        !identical(active, detail.value)) {
+      return;
+    }
+    try {
+      liveDanmaku = site.liveSite.getDanmaku();
+      initDanmau();
+      await liveDanmaku.start(active.danmakuData);
+    } catch (_) {
+      if (generation == _danmakuGeneration && canReconnectDanmaku) {
+        danmakuStatus.value = '小红书弹幕暂不可用，可在设置中重连';
+      }
+    }
   }
 
   Future<void> toggleMute() async {
@@ -606,9 +647,11 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   /// 初始化弹幕接收事件
   void initDanmau() {
     final current = liveDanmaku;
+    final generation = _danmakuGeneration;
     final roomGeneration = _roomGeneration;
     final loadGeneration = _loadGeneration;
     bool isCurrent() =>
+        generation == _danmakuGeneration &&
         identical(current, liveDanmaku) &&
         _isCurrentLoad(roomGeneration, loadGeneration);
     current.onMessage = (message) {
@@ -625,24 +668,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
   /// 接收到WebSocket信息
   void onWSMessage(LiveMessage msg) {
     if (msg.type == LiveMessageType.chat) {
-      // 关键词屏蔽检查
-      for (var keyword in AppSettingsController.instance.shieldList) {
-        Pattern? pattern;
-        if (Utils.isRegexFormat(keyword)) {
-          String removedSlash = Utils.removeRegexFormat(keyword);
-          try {
-            pattern = RegExp(removedSlash);
-          } catch (e) {
-            // should avoid this during add keyword
-            Log.d("关键词：$keyword 正则格式错误");
-          }
-        } else {
-          pattern = keyword;
-        }
-        if (pattern != null && msg.message.contains(pattern)) {
-          Log.d("关键词：$keyword\n已屏蔽消息内容：${msg.message}");
-          return;
-        }
+      if (isTvDanmakuBlocked(
+          msg.message, AppSettingsController.instance.shieldList)) {
+        return;
       }
 
       if (_isDuplicateDanmu(msg)) {
@@ -836,6 +864,10 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
 
   /// 接收 WebSocket 关闭消息
   void onWSClose(String msg) {
+    if (site.id == Constant.kXiaohongshu) {
+      danmakuStatus.value = msg.isEmpty ? '弹幕连接中断，可在设置中重连' : msg;
+      return;
+    }
     Log.d("弹幕服务器连接状态：$msg");
     final shouldNotify = msg.contains("失败") || msg.contains("超过最大次数");
     if (shouldNotify) {
@@ -909,7 +941,9 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
       pageLoadding.value = true;
       await _stopDanmaku();
       if (!_isCurrentLoad(roomGeneration, loadGeneration)) return;
-      liveDanmaku = requestSite.liveSite.getDanmaku();
+      if (requestSite.id != Constant.kXiaohongshu) {
+        liveDanmaku = requestSite.liveSite.getDanmaku();
+      }
       danmakuStatus.value = '';
       final loadedDetail = await _fetchRoomDetailWithSource(
         requestSite: requestSite,
@@ -963,8 +997,10 @@ class LiveRoomController extends PlayerController with WidgetsBindingObserver {
         SmartDialog.showToast("当前主播未开播，正在轮播录像");
       }
 
-      if (Platform.isWindows && requestSite.id == Constant.kXiaohongshu) {
-        danmakuStatus.value = '小红书弹幕暂不可用，仍可正常观看直播';
+      if (requestSite.id == Constant.kXiaohongshu) {
+        // Windows TV can try public H5 comments without a web session.
+        // Don't keep video loading while the first comment request retries.
+        unawaited(reconnectDanmaku());
       } else {
         initDanmau();
         try {

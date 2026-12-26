@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
-import 'package:simple_live_tv_app/app/constant.dart';
 import 'package:simple_live_tv_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_tv_app/app/log.dart';
 import 'package:simple_live_tv_app/modules/multi_room/multi_room_models.dart';
@@ -244,12 +243,8 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
       _danmakuOverrides[roomKey] ??
       AppSettingsController.instance.danmuEnable.value;
 
-  bool isRoomDanmakuAvailable(MultiRoomItem item) =>
-      !(Platform.isWindows && item.site.id == Constant.kXiaohongshu);
-
   Future<void> toggleRoomDanmaku(MultiRoomItem item) async {
-    if (!rooms.any((room) => room.key == item.key) ||
-        !isRoomDanmakuAvailable(item)) {
+    if (!rooms.any((room) => room.key == item.key)) {
       return;
     }
     _danmakuOverrides[item.key] = !isRoomDanmakuEnabled(item.key);
@@ -551,7 +546,6 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
     for (final entry in sessions.entries.toList()) {
       if (_closed || generation != _danmakuSelectionGeneration) return;
       final active = isRoomDanmakuEnabled(entry.key) &&
-          isRoomDanmakuAvailable(entry.value.item) &&
           (expandedKey == null || entry.key == expandedKey);
       if (entry.value.showDanmakuState.value == active) continue;
       await entry.value.setDanmakuActive(active);

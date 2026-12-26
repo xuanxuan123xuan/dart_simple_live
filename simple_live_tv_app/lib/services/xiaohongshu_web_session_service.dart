@@ -191,6 +191,7 @@ class XiaohongshuWebSessionService extends GetxService
         pending.completeError(CoreError(
           status == 406 ? '小红书网页签名已失效' : '小红书网页请求不可用',
           statusCode: status,
+          retryAfter: data['retryAfter']?.toString(),
           kind: status == 0 ? CoreErrorKind.network : CoreErrorKind.http,
         ));
       } else {
@@ -360,7 +361,9 @@ class XiaohongshuWebSessionService extends GetxService
         _checkRoom(roomId, epoch);
         return result;
       } on CoreError catch (error) {
-        if (attempt == 0 && error.statusCode == 406) {
+        if (path != XiaohongshuSite.interactionPath &&
+            attempt == 0 &&
+            error.statusCode == 406) {
           _checkRoom(roomId, epoch);
           await reset(invalidateRequests: false);
           continue;
@@ -464,8 +467,13 @@ class XiaohongshuWebSessionService extends GetxService
           typeof window.f === 'function' ? window.f() : {});
         const response = await fetch('https://live-room.xiaohongshu.com' + path,
           {method: 'GET', headers, credentials: 'include', redirect: 'error'});
-        const data = await response.json();
-        send({id: args.id, ok: response.ok, status: response.status, data});
+        if (!response.ok) {
+          send({id: args.id, ok: false, status: response.status,
+            retryAfter: response.headers.get('Retry-After')});
+          return;
+        }
+        const data = await response.json().catch(() => null);
+        send({id: args.id, ok: true, status: response.status, data});
       } catch (_) { send({id: args.id, ok: false, status: 0}); }
     })();''';
   }
