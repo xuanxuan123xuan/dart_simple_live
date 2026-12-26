@@ -19,6 +19,7 @@ class LiveRoomDetailLoader {
     if (site is XiaohongshuSite && hostId != null) {
       _xiaohongshuSite = site;
       _xiaohongshuHostId = hostId;
+      _xiaohongshuRoomId = roomId;
     }
   }
 
@@ -27,6 +28,8 @@ class LiveRoomDetailLoader {
   String? _douyinSecUserId;
   XiaohongshuSite? _xiaohongshuSite;
   String? _xiaohongshuHostId;
+  String? _xiaohongshuRoomId;
+  int _requestRevision = 0;
 
   void clearDouyinShareContext() {
     _douyinSite = null;
@@ -35,7 +38,9 @@ class LiveRoomDetailLoader {
   }
 
   void clearShareContext() {
+    _requestRevision++;
     clearDouyinShareContext();
+    _xiaohongshuRoomId = null;
     _xiaohongshuSite = null;
     _xiaohongshuHostId = null;
   }
@@ -48,31 +53,26 @@ class LiveRoomDetailLoader {
     KuaishouRequestSource? source,
     String? xiaohongshuHostId,
   }) async {
-    final suppliedHostId = normalizeXiaohongshuHostId(xiaohongshuHostId);
-    if (site is XiaohongshuSite && suppliedHostId != null) {
-      _xiaohongshuSite = site;
-      _xiaohongshuHostId = suppliedHostId;
-    }
-    if (site is! DouyinSite &&
-        site is! XiaohongshuSite &&
-        (_douyinSite != null || _xiaohongshuSite != null)) {
-      clearShareContext();
-    }
-    if (site is DouyinSite &&
-        (!identical(site, _douyinSite) || roomId != _douyinRoomId)) {
+    if (site is! DouyinSite ||
+        !identical(site, _douyinSite) ||
+        roomId != _douyinRoomId) {
       clearDouyinShareContext();
     }
-    if (site is DouyinSite && _xiaohongshuSite != null) {
+    if (site is XiaohongshuSite) {
+      final suppliedHostId = normalizeXiaohongshuHostId(xiaohongshuHostId);
+      if (suppliedHostId != null ||
+          !identical(site, _xiaohongshuSite) ||
+          roomId != _xiaohongshuRoomId) {
+        _xiaohongshuSite = site;
+        _xiaohongshuRoomId = roomId;
+        _xiaohongshuHostId = suppliedHostId;
+      }
+    } else {
       _xiaohongshuSite = null;
+      _xiaohongshuRoomId = null;
       _xiaohongshuHostId = null;
     }
-    if (site is XiaohongshuSite && _douyinSite != null) {
-      clearDouyinShareContext();
-    }
-    if (site is XiaohongshuSite && !identical(site, _xiaohongshuSite)) {
-      _xiaohongshuSite = site;
-      _xiaohongshuHostId = null;
-    }
+    final revision = ++_requestRevision;
     final secUserId = _douyinSecUserId;
     final hostId = _xiaohongshuHostId;
     Future<LiveRoomDetail> fetch() => site is DouyinSite
@@ -84,6 +84,7 @@ class LiveRoomDetailLoader {
     final detail = await (source == null
         ? fetch()
         : KuaishouRequestTrace.run(source, fetch));
+    if (revision != _requestRevision) return detail;
     if (detail.roomId != roomId &&
         identical(site, _douyinSite) &&
         roomId == _douyinRoomId) {
@@ -97,6 +98,7 @@ class LiveRoomDetailLoader {
       if (resolvedHostId != null) {
         _xiaohongshuSite = site;
         _xiaohongshuHostId = resolvedHostId;
+        _xiaohongshuRoomId = detail.roomId;
       }
     }
     return detail;
