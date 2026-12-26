@@ -37,9 +37,9 @@ class HistoryPage extends GetView<HistoryController> {
           padding: AppStyle.edgeInsetsA12,
           child: Row(children: [
             Expanded(
-                child: TextField(
-              decoration: const InputDecoration(
-                  labelText: '搜索主播、房间号或平台', prefixIcon: Icon(Icons.search)),
+                child: IosSearchInput(
+              placeholder: '搜索主播、房间号或平台',
+              initialText: controller.search.value,
               onChanged: (value) {
                 controller.search.value = value;
                 controller.applyFilters();
