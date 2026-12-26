@@ -34,10 +34,7 @@ class AdvancedConnectionController extends BaseController {
   String get syncProxyUrl => SignalRService.proxyDisplayName;
 
   Future<void> chooseSyncServerUrl() async {
-    final value = await Utils.showDialogSafe<String>(
-      context: Get.context!,
-      builder: (_) => const SyncServerPickerDialog(),
-    );
+    final value = await SyncServerPickerDialog.show(Get.context!);
     if (value == null) return;
     await SignalRService.setConfiguredUrl(value);
     SmartDialog.showToast(value.trim().isEmpty ? "已恢复默认同步服务" : "已保存");

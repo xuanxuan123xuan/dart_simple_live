@@ -14,6 +14,7 @@ import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
 import 'package:simple_live_app/services/cache_service.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 
 class MinePage extends StatefulWidget {
   const MinePage({Key? key}) : super(key: key);
@@ -52,6 +53,7 @@ class _MinePageState extends State<MinePage> {
     }
 
     await _refreshCacheSize();
+    if (!mounted) return;
     final confirmed = await Utils.showAlertDialog(
       "当前缓存占用 $_cacheSize。\n\n将清理临时文件和图片缓存，不会删除账号、关注、观看记录或设置。",
       title: "清理缓存",
@@ -85,209 +87,180 @@ class _MinePageState extends State<MinePage> {
     }
   }
 
-  Widget _buildUpdateTile() {
-    final updateService = AppUpdateService.instance;
-    return Obx(() {
-      final hasUpdate = updateService.updateAvailable.value;
-      return ListTile(
-        leading: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            const Icon(Remix.refresh_line),
-            if (hasUpdate)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Colors.red,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const SizedBox(width: 8, height: 8),
-                ),
-              ),
-          ],
-        ),
-        title: const Text("检查更新"),
-        trailing: const Icon(
-          Icons.chevron_right,
-          color: Colors.grey,
-        ),
-        onTap: () {
-          Get.toNamed(RoutePath.kAppUpdate);
-        },
-      );
-    });
+  void _open(String id) {
+    switch (id) {
+      case 'about':
+        Get.toNamed(RoutePath.kAbout);
+      case 'history':
+        AppNavigator.toHistory();
+      case 'recordings':
+        Get.toNamed(RoutePath.kRecordings);
+      case 'accounts':
+        Get.toNamed(RoutePath.kSettingsAccount);
+      case 'sync':
+        Get.toNamed(RoutePath.kSync);
+      case 'settings':
+        Get.toNamed(RoutePath.kSettings);
+      case 'cache':
+        unawaited(_clearCache());
+      case 'help':
+        Get.toNamed(RoutePath.kHelp);
+      case 'update':
+        Get.toNamed(RoutePath.kAppUpdate);
+    }
   }
+
+  static const _rows = [
+    (id: 'about', label: 'Simple Live', symbol: '', icon: Icons.info_outline),
+    (
+      id: 'history',
+      label: '观看记录',
+      symbol: 'clock.arrow.circlepath',
+      icon: Remix.history_line
+    ),
+    (
+      id: 'recordings',
+      label: '录制文件',
+      symbol: 'film',
+      icon: Icons.video_library_outlined
+    ),
+    (
+      id: 'accounts',
+      label: '账号管理',
+      symbol: 'person.crop.circle',
+      icon: Remix.account_circle_line
+    ),
+    (
+      id: 'sync',
+      label: '数据与同步',
+      symbol: 'arrow.triangle.2.circlepath',
+      icon: Icons.devices
+    ),
+    (
+      id: 'settings',
+      label: '设置',
+      symbol: 'gearshape',
+      icon: Remix.settings_3_line
+    ),
+    (
+      id: 'cache',
+      label: '清理缓存',
+      symbol: 'trash',
+      icon: Remix.delete_bin_6_line
+    ),
+    (
+      id: 'help',
+      label: '帮助与排障',
+      symbol: 'questionmark.circle',
+      icon: Remix.question_line
+    ),
+    (
+      id: 'update',
+      label: '检查更新',
+      symbol: 'arrow.clockwise',
+      icon: Remix.refresh_line
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final logo =
+        dark ? 'assets/images/logo_dark.png' : 'assets/images/logo.png';
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Get.isDarkMode
-          ? SystemUiOverlayStyle.light.copyWith(
-              systemNavigationBarColor: Colors.transparent,
-            )
-          : SystemUiOverlayStyle.dark.copyWith(
-              systemNavigationBarColor: Colors.transparent,
-            ),
+          ? SystemUiOverlayStyle.light
+              .copyWith(systemNavigationBarColor: Colors.transparent)
+          : SystemUiOverlayStyle.dark
+              .copyWith(systemNavigationBarColor: Colors.transparent),
       child: SafeArea(
         bottom: false,
-        child: ListView(
-          primary: false,
-          // Let rows scroll behind the floating bar while keeping the last
-          // row clear of it at the end of the list.
-          padding: AppStyle.edgeInsetsA4.copyWith(
-            bottom: MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            AppStyle.vGap12,
-            GlassSurface(
-              role: GlassSurfaceRole.content,
-              radius: 20,
-              child: ListTile(
-                leading: Image.asset(
-                  Theme.of(context).brightness == Brightness.dark
-                      ? 'assets/images/logo_dark.png'
-                      : 'assets/images/logo.png',
-                  width: 56,
-                  height: 56,
-                ),
-                title: const Text(
-                  "Simple Live",
-                  style: TextStyle(height: 1.0),
-                ),
-                subtitle: const Text("简简单单看直播"),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () {
-                  Get.toNamed(RoutePath.kAbout);
+        child: Obx(() {
+          final hasUpdate = AppUpdateService.instance.updateAvailable.value;
+          return IosNativeList(
+            dark: dark,
+            bottomInset: bottomInset,
+            items: [
+              for (final row in _rows)
+                {
+                  'id': row.id,
+                  'label': row.label,
+                  if (row.id == 'about') ...{
+                    'asset': logo,
+                    'subtitle': '简简单单看直播',
+                  } else
+                    'symbol': row.symbol,
+                  if (row.id == 'cache') ...{
+                    'subtitle': _isClearingCache ? '正在清理缓存…' : _cacheSize,
+                    'enabled': !_isClearingCache,
+                  },
+                  if (row.id == 'update') 'badge': hasUpdate,
                 },
-              ),
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Remix.history_line),
-              title: const Text("观看记录"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                AppNavigator.toHistory();
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Icons.video_library_outlined),
-              title: const Text("录制文件"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                Get.toNamed(RoutePath.kRecordings);
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Remix.account_circle_line),
-              title: const Text("账号管理"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                Get.toNamed(RoutePath.kSettingsAccount);
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Icons.devices),
-              title: const Text("数据与同步"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                Get.toNamed(RoutePath.kSync);
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Remix.settings_3_line),
-              title: const Text("设置"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                Get.toNamed(RoutePath.kSettings);
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Remix.delete_bin_6_line),
-              title: const Text("清理缓存"),
-              trailing: _isClearingCache
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(
-                      Icons.chevron_right,
-                      color: Colors.grey,
-                    ),
-              onTap: _isClearingCache ? null : _clearCache,
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            ListTile(
-              leading: const Icon(Remix.question_line),
-              title: const Text("帮助与排障"),
-              trailing: const Icon(
-                Icons.chevron_right,
-                color: Colors.grey,
-              ),
-              onTap: () {
-                Get.toNamed(RoutePath.kHelp);
-              },
-            ),
-            Divider(
-              indent: 12,
-              endIndent: 12,
-              color: Colors.grey.withAlpha(25),
-            ),
-            _buildUpdateTile(),
-          ],
-        ),
+            ],
+            onEvent: (id, event, _) {
+              if (event == 'tap') _open(id);
+            },
+            fallback: _buildFallback(logo, bottomInset, hasUpdate),
+          );
+        }),
       ),
+    );
+  }
+
+  Widget _buildFallback(String logo, double bottomInset, bool hasUpdate) {
+    return ListView(
+      primary: false,
+      // Let rows scroll behind the floating bar while keeping the last
+      // row clear of it at the end of the list.
+      padding: AppStyle.edgeInsetsA4.copyWith(bottom: bottomInset),
+      children: [
+        AppStyle.vGap12,
+        GlassSurface(
+          role: GlassSurfaceRole.content,
+          radius: 20,
+          child: ListTile(
+            leading: Image.asset(logo, width: 56, height: 56),
+            title: Text(_rows.first.label, style: const TextStyle(height: 1)),
+            subtitle: const Text('简简单单看直播'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _open('about'),
+          ),
+        ),
+        for (final row in _rows.skip(1)) ...[
+          Divider(indent: 12, endIndent: 12, color: Colors.grey.withAlpha(25)),
+          ListTile(
+            leading: row.id == 'update' && hasUpdate
+                ? Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(row.icon),
+                      const Positioned(
+                        right: -2,
+                        top: -2,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                              color: Colors.red, shape: BoxShape.circle),
+                          child: SizedBox(width: 8, height: 8),
+                        ),
+                      ),
+                    ],
+                  )
+                : Icon(row.icon),
+            title: Text(row.label),
+            trailing: row.id == 'cache' && _isClearingCache
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.chevron_right, color: Colors.grey),
+            onTap: row.id == 'cache' && _isClearingCache
+                ? null
+                : () => _open(row.id),
+          ),
+        ],
+      ],
     );
   }
 }

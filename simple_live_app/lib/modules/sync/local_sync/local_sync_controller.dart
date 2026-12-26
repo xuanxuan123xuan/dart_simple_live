@@ -9,12 +9,13 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
 import 'package:simple_live_app/app/utils.dart';
-import 'package:simple_live_app/widgets/ios_panel.dart';
+import 'package:simple_live_app/modules/sync/local_sync/sync_address_picker.dart';
 import 'package:simple_live_app/requests/sync_client_request.dart';
 import 'package:simple_live_app/routes/app_navigation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 
 import 'package:simple_live_app/services/sync_service.dart';
+import 'package:simple_live_app/widgets/ios_panel.dart';
 
 class LocalSyncController extends BaseController {
   final String? address;
@@ -107,37 +108,8 @@ class LocalSyncController extends BaseController {
 
   Future<void> showPickerAddress(List<String> addressList) async {
     SmartDialog.showToast("扫描到多个地址，请选择一个连接");
-    final native = await IosPanel.show(
-      title: '请选择地址',
-      items: [
-        for (var i = 0; i < addressList.length; i++)
-          {'id': '$i', 'label': addressList[i]},
-      ],
-    );
-    if (native.handled) {
-      final index = int.tryParse(native.action ?? '');
-      if (index != null && index >= 0 && index < addressList.length) {
-        addressController.text = addressList[index];
-      }
-      return;
-    }
-    Utils.showBottomSheet(
-      title: '请选择地址',
-      child: ListView.builder(
-        shrinkWrap: true,
-        itemBuilder: (_, i) {
-          return ListTile(
-            title: Text(addressList[i]),
-            onTap: () {
-              Get.back();
-              addressController.text = addressList[i];
-              // connect();
-            },
-          );
-        },
-        itemCount: addressList.length,
-      ),
-    );
+    final address = await showSyncAddressPicker(addressList);
+    if (address != null && !isClosed) addressController.text = address;
   }
 
   Future<void> showInfo() async {

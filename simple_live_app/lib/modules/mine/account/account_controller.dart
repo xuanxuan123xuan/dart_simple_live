@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/mine/account/douyin_cookie_display.dart';
 import 'package:simple_live_app/routes/account_route_target.dart';
@@ -473,29 +474,13 @@ class AccountController extends GetxController {
     ).whenComplete(cookieController.dispose);
   }
 
-  void showCurrentDouyuCookie() {
+  Future<void> showCurrentDouyuCookie() async {
     final cookie = DouyuAccountService.instance.cookie;
     if (cookie.isEmpty) {
       SmartDialog.showToast("当前没有斗鱼 Cookie");
       return;
     }
-    Utils.showDialogSafe<dynamic>(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("当前斗鱼 Cookie"),
-        content: SingleChildScrollView(child: SelectableText(cookie)),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text("关闭")),
-          TextButton(
-            onPressed: () {
-              Utils.copyToClipboard(cookie);
-              Get.back();
-            },
-            child: const Text("复制"),
-          ),
-        ],
-      ),
-    );
+    await _showSavedCredential('当前斗鱼 Cookie', cookie);
   }
 
   void exportDouyuCookieToClipboard() {
@@ -1096,31 +1081,16 @@ class AccountController extends GetxController {
     }
   }
 
-  void showCurrentKuaishouCookie([
+  Future<void> showCurrentKuaishouCookie([
     KuaishouAccountSlot slot = KuaishouAccountSlot.primary,
-  ]) {
+  ]) async {
     final credentials = _currentKuaishouCredentialsText(slot);
     if (credentials.isEmpty) {
       SmartDialog.showToast("当前没有快手弹幕凭证");
       return;
     }
-    Utils.showDialogSafe<dynamic>(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: Text("快手${getKuaishouSlotName(slot)}弹幕凭证"),
-        content: SingleChildScrollView(child: SelectableText(credentials)),
-        actions: [
-          TextButton(onPressed: () => Get.back(), child: const Text("关闭")),
-          TextButton(
-            onPressed: () {
-              Utils.copyToClipboard(credentials);
-              Get.back();
-            },
-            child: const Text("复制"),
-          ),
-        ],
-      ),
-    );
+    await _showSavedCredential(
+        '快手${getKuaishouSlotName(slot)}弹幕凭证', credentials);
   }
 
   void exportKuaishouCookieToClipboard([
@@ -1204,19 +1174,34 @@ class AccountController extends GetxController {
     }
   }
 
-  void showCurrentDouyinCookie() {
+  Future<void> showCurrentDouyinCookie() async {
     final cookie = DouyinAccountService.instance.cookie;
     if (cookie.isEmpty) {
       SmartDialog.showToast("当前没有自定义抖音 Cookie");
       return;
     }
-    Utils.showDialogSafe<dynamic>(
+    await _showSavedCredential('当前抖音 Cookie', cookie);
+  }
+
+  Future<void> _showSavedCredential(String title, String credential) async {
+    final result = await IosPanel.show(
+      title: title,
+      kind: 'form',
+      message: credential,
+      cancel: '关闭',
+      actions: const [
+        {'id': 'copy', 'label': '复制'},
+      ],
+    );
+    if (result.handled) {
+      if (result.action == 'copy') Utils.copyToClipboard(credential);
+      return;
+    }
+    await Utils.showDialogSafe<dynamic>(
       context: Get.context!,
       builder: (_) => AlertDialog(
-        title: const Text("当前抖音 Cookie"),
-        content: SingleChildScrollView(
-          child: SelectableText(cookie),
-        ),
+        title: Text(title),
+        content: SingleChildScrollView(child: SelectableText(credential)),
         actions: [
           TextButton(
             onPressed: () => Get.back(),
@@ -1224,7 +1209,7 @@ class AccountController extends GetxController {
           ),
           TextButton(
             onPressed: () {
-              Utils.copyToClipboard(cookie);
+              Utils.copyToClipboard(credential);
               Get.back();
             },
             child: const Text("复制"),
@@ -1294,111 +1279,43 @@ class AccountController extends GetxController {
     }
   }
 
-  void doDouyinCookieConfig() {
+  Future<void> doDouyinCookieConfig() async {
     // 兼容旧版只保存 ttwid 的配置。
-    var savedCookie = DouyinAccountService.instance.cookie;
-    var displayText = savedCookie;
-    if (savedCookie.startsWith('ttwid=') && !savedCookie.contains(";")) {
-      displayText = savedCookie.substring(6);
-    }
-    var controller = TextEditingController(text: displayText);
-    final expiryText = ValueNotifier(_getDouyinCookieExpiryText(displayText));
-    void updateExpiryText() {
-      expiryText.value = _getDouyinCookieExpiryText(controller.text);
-    }
-
-    controller.addListener(updateExpiryText);
-    final timer = Timer.periodic(
-      const Duration(seconds: 30),
-      (_) => updateExpiryText(),
+    final context = Get.context!;
+    final useNative = IosNativeList.available;
+    const defaultCookie = DouyinSite.kDefaultCookie;
+    final form = _DouyinCookieForm(
+      initialText: _douyinEditableCookie(DouyinAccountService.instance.cookie),
+      defaultText: defaultCookie.startsWith('ttwid=')
+          ? defaultCookie.substring(6)
+          : defaultCookie,
+      expiryText: _getDouyinCookieExpiryText,
+      useNative: useNative,
     );
-
-    Utils.showDialogSafe<dynamic>(
-      context: Get.context!,
-      builder: (_) => AlertDialog(
-        title: const Text("配置抖音 Cookie"),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                "默认内置 ttwid 可用于播放；房间名/主播名搜索被要求登录时，不能只填 ttwid，需要粘贴登录后的完整 www.douyin.com Cookie。",
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                "电脑端获取方式：F12 打开开发者工具，在 Network 里点 www.douyin.com 或 live.douyin.com 的请求，复制 Request Headers 里的 Cookie 整行；也可以粘贴请求标头整段，应用会自动提取 Cookie。",
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: "搜索请粘贴完整 Cookie；只填 ttwid 只能作为播放兜底",
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              ValueListenableBuilder<String>(
-                valueListenable: expiryText,
-                builder: (context, value, child) {
-                  return Text(
-                    value,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              TextButton.icon(
-                onPressed: () {
-                  var defaultValue = DouyinSite.kDefaultCookie;
-                  if (defaultValue.startsWith('ttwid=')) {
-                    defaultValue = defaultValue.substring(6);
-                  }
-                  controller.text = defaultValue;
-                  updateExpiryText();
-                },
-                icon: const Icon(Icons.restore),
-                label: const Text("恢复默认 ttwid"),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Get.back(),
-            child: const Text("取消"),
-          ),
-          TextButton(
-            onPressed: () {
-              var input = controller.text.trim();
-              Get.back();
-              if (input.isEmpty) {
-                DouyinAccountService.instance.clearCookie();
-                douyinCookieCountdownTick.value++;
-                SmartDialog.showToast("已清除自定义 Cookie，将使用默认 ttwid");
-              } else {
-                var cookie = DouyinCookieHelper.normalizeInput(input);
-                DouyinAccountService.instance.setCookie(cookie);
-                douyinCookieCountdownTick.value++;
-                SmartDialog.showToast(
-                  DouyinCookieDisplay.savedMessage(cookie),
-                );
-              }
-            },
-            child: const Text("确定"),
-          ),
-        ],
-      ),
-    ).whenComplete(() {
-      timer.cancel();
-      controller.removeListener(updateExpiryText);
-      controller.dispose();
-      expiryText.dispose();
-    });
+    final input = useNative
+        ? await IosListPanel.show<String>(context, child: form)
+        : await Utils.showDialogSafe<String>(
+            context: context,
+            builder: (_) => form,
+          );
+    final trimmed = input?.trim();
+    if (trimmed == null) return;
+    if (trimmed.isEmpty) {
+      DouyinAccountService.instance.clearCookie();
+      douyinCookieCountdownTick.value++;
+      SmartDialog.showToast('已清除自定义 Cookie，将使用默认 ttwid');
+    } else {
+      final cookie = DouyinCookieHelper.normalizeInput(trimmed);
+      DouyinAccountService.instance.setCookie(cookie);
+      douyinCookieCountdownTick.value++;
+      SmartDialog.showToast(DouyinCookieDisplay.savedMessage(cookie));
+    }
   }
+
+  String _douyinEditableCookie(String cookie) =>
+      cookie.startsWith('ttwid=') && !cookie.contains(';')
+          ? cookie.substring(6)
+          : cookie;
 
   String getDouyinCookieSummaryText() {
     douyinCookieCountdownTick.value;
@@ -1578,3 +1495,157 @@ class AccountController extends GetxController {
 
 bool douyuInAppLoginAvailable(TargetPlatform platform) =>
     platform == TargetPlatform.android || platform == TargetPlatform.iOS;
+
+class _DouyinCookieForm extends StatefulWidget {
+  const _DouyinCookieForm({
+    required this.initialText,
+    required this.defaultText,
+    required this.expiryText,
+    required this.useNative,
+  });
+
+  final String initialText;
+  final String defaultText;
+  final String Function(String) expiryText;
+  final bool useNative;
+
+  @override
+  State<_DouyinCookieForm> createState() => _DouyinCookieFormState();
+}
+
+class _DouyinCookieFormState extends State<_DouyinCookieForm> {
+  static const _help =
+      '默认内置 ttwid 可用于播放；房间名/主播名搜索被要求登录时，不能只填 ttwid，需要粘贴登录后的完整 www.douyin.com Cookie。';
+  static const _instructions =
+      '电脑端获取方式：F12 打开开发者工具，在 Network 里点 www.douyin.com 或 live.douyin.com 的请求，复制 Request Headers 里的 Cookie 整行；也可以粘贴请求标头整段，应用会自动提取 Cookie。';
+  static const _hint = '搜索请粘贴完整 Cookie；只填 ttwid 只能作为播放兜底';
+
+  late final TextEditingController _controller;
+  late final Timer _timer;
+  int _textRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+    _timer =
+        Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _restore() {
+    setState(() => _textRevision++);
+    _controller.text = widget.defaultText;
+  }
+
+  void _handleEvent(String id, String event, Object? value) {
+    if (id == 'cookie' && event == 'change' && value is String) {
+      _controller.text = value;
+    } else if (event == 'tap') {
+      switch (id) {
+        case 'cancel':
+          Navigator.of(context).pop();
+        case 'save':
+          Navigator.of(context).pop(_controller.text);
+        case 'restore':
+          _restore();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: _controller,
+        builder: (context, value, _) {
+          final expiry = widget.expiryText(value.text);
+          final fallback = _buildFallback(expiry);
+          if (!widget.useNative) return fallback;
+          return IosNativeList(
+            title: '配置抖音 Cookie',
+            dark: Theme.of(context).brightness == Brightness.dark,
+            glass: true,
+            items: [
+              const {
+                'id': 'help',
+                'kind': 'info',
+                'label': _help,
+                'subtitle': _instructions,
+              },
+              {
+                'id': 'cookie',
+                'kind': 'text',
+                'label': 'Cookie',
+                'placeholder': _hint,
+                'multiline': true,
+                'value': value.text,
+                'textRevision': _textRevision,
+              },
+              {'id': 'expiry', 'kind': 'info', 'label': expiry},
+              const {
+                'id': 'restore',
+                'kind': 'button',
+                'label': '恢复默认 ttwid',
+                'symbol': 'arrow.counterclockwise',
+              },
+            ],
+            actions: const [
+              {'id': 'cancel', 'label': '取消'},
+              {'id': 'save', 'label': '确定'},
+            ],
+            onEvent: _handleEvent,
+            fallback: fallback,
+          );
+        },
+      );
+
+  Widget _buildFallback(String expiry) => AlertDialog(
+        title: const Text('配置抖音 Cookie'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(_help,
+                  style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 6),
+              const Text(_instructions,
+                  style: TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _controller,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: _hint,
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(expiry,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 8),
+              TextButton.icon(
+                onPressed: _restore,
+                icon: const Icon(Icons.restore),
+                label: const Text('恢复默认 ttwid'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_controller.text),
+            child: const Text('确定'),
+          ),
+        ],
+      );
+}

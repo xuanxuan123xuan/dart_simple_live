@@ -5,7 +5,7 @@ import 'package:get/get.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import 'package:simple_live_app/app/controller/base_controller.dart';
 import 'package:simple_live_app/app/log.dart';
-import 'package:simple_live_app/app/utils.dart';
+import 'package:simple_live_app/modules/sync/local_sync/sync_address_picker.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/signalr_service.dart';
 
@@ -62,29 +62,11 @@ class SyncScanQRControlelr extends BaseController {
         .where((address) => address.isNotEmpty)
         .toList();
     final address = addressList.length > 1
-        ? await showPickerAddress(addressList)
+        ? await showSyncAddressPicker(addressList)
         : addressList.firstOrNull;
     if (address == null || isClosed) return false;
     Get.back(result: address);
     return true;
-  }
-
-  Future<String?> showPickerAddress(List<String> addressList) {
-    return Utils.showBottomSheet<String>(
-      title: '请选择地址',
-      child: ListView.builder(
-        shrinkWrap: true,
-        itemBuilder: (context, i) {
-          return ListTile(
-            title: Text(addressList[i]),
-            onTap: () {
-              Navigator.of(context).pop(addressList[i]);
-            },
-          );
-        },
-        itemCount: addressList.length,
-      ),
-    );
   }
 
   @override

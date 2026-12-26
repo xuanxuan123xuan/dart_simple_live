@@ -5,8 +5,9 @@ import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/modules/sync/remote_sync/webdav/remote_sync_webdav_controller.dart';
-import 'package:simple_live_app/widgets/ios_top_bar.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
+import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/none_border_circular_textfield.dart';
 
 class RemoteSyncWebDAVConfigPage extends StatefulWidget {
@@ -37,6 +38,27 @@ class _RemoteSyncWebDAVConfigPageState
     _userNameController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _login() => Get.find<RemoteSyncWebDAVController>().doWebDAVLogin(
+        _urlController.text,
+        _userNameController.text,
+        _passwordController.text,
+      );
+
+  void _onNativeEvent(String id, String event, Object? value) {
+    if ((event == 'change' || event == 'submit') && value is String) {
+      switch (id) {
+        case 'url':
+          _urlController.text = value;
+        case 'username':
+          _userNameController.text = value;
+        case 'password':
+          _passwordController.text = value;
+      }
+    } else if (event == 'tap' && id == 'login') {
+      _login();
+    }
   }
 
   @override
@@ -85,7 +107,48 @@ class _RemoteSyncWebDAVConfigPageState
         ],
         centerTitle: true,
       ),
-      body: GetX<RemoteSyncWebDAVController>(
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          _urlController,
+          _userNameController,
+          _passwordController,
+        ]),
+        builder: (context, fallback) => IosNativeList(
+          dark: Theme.of(context).brightness == Brightness.dark,
+          bottomInset: MediaQuery.paddingOf(context).bottom,
+          items: [
+            {
+              'id': 'url',
+              'kind': 'text',
+              'label': 'WebDAV服务器地址',
+              'placeholder': '请以 http:// 或 https:// 开头',
+              'keyboard': 'url',
+              'value': _urlController.text,
+            },
+            {
+              'id': 'username',
+              'kind': 'text',
+              'label': '账号',
+              'value': _userNameController.text,
+            },
+            {
+              'id': 'password',
+              'kind': 'text',
+              'label': '密码',
+              'secure': true,
+              'value': _passwordController.text,
+            },
+            const {'id': 'login', 'kind': 'button', 'label': '登录'},
+          ],
+          onEvent: _onNativeEvent,
+          fallback: fallback!,
+        ),
+        child: _buildFallback(),
+      ),
+    );
+  }
+
+  Widget _buildFallback() => GetX<RemoteSyncWebDAVController>(
         builder: (controller) {
           return SingleChildScrollView(
             child: Padding(
@@ -96,7 +159,7 @@ class _RemoteSyncWebDAVConfigPageState
                   NoneBorderCircularTextField(
                     editingController: _urlController,
                     labelText: "WebDAV服务器地址",
-                    hintText: "请以http:// 或 http:// 开头",
+                    hintText: "请以 http:// 或 https:// 开头",
                     prefixIcon: const Icon(Icons.public),
                     trailing: InkWell(
                       child: const Icon(
@@ -156,17 +219,11 @@ class _RemoteSyncWebDAVConfigPageState
                       shape: const RoundedRectangleBorder(
                         borderRadius: BorderRadius.all(Radius.circular(8.0)),
                       ),
+                      onPressed: _login,
                       child: const Text(
                         "登录",
                         style: TextStyle(color: Colors.white),
                       ),
-                      onPressed: () {
-                        controller.doWebDAVLogin(
-                          _urlController.text,
-                          _userNameController.text,
-                          _passwordController.text,
-                        );
-                      },
                     ),
                   )
                 ],
@@ -174,7 +231,5 @@ class _RemoteSyncWebDAVConfigPageState
             ),
           );
         },
-      ),
-    );
-  }
+      );
 }
