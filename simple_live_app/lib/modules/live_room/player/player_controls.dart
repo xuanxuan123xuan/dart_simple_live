@@ -212,7 +212,7 @@ Widget buildLockButton(LiveRoomController controller) {
         ),
         fallback: GlassSurface(
           role: GlassSurfaceRole.platformViewControl,
-          radius: 12,
+          radius: 18,
           disablePlatformViewBackdrop: true,
           onTap: controller.setLockState,
           child: SizedBox.square(
@@ -309,23 +309,27 @@ Widget _buildRecordingIndicator(LiveRoomController controller) {
         return IgnorePointer(
           child: SafeArea(
             bottom: false,
-            child: Material(
-              color: const Color(0x99000000),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                key: const ValueKey('live-room-recording-indicator'),
-                borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.fiber_manual_record,
-                        color: Colors.redAccent, size: 14),
-                    const SizedBox(width: 6),
-                    Text('$hours:$minutes:$remainder',
-                        style:
-                            const TextStyle(color: Colors.white, fontSize: 12)),
-                  ]),
+            child: GlassSurface(
+              role: GlassSurfaceRole.platformViewControl,
+              radius: 20,
+              disablePlatformViewBackdrop: true,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('live-room-recording-indicator'),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.fiber_manual_record,
+                          color: Colors.redAccent, size: 14),
+                      const SizedBox(width: 6),
+                      Text('$hours:$minutes:$remainder',
+                          style: const TextStyle(
+                              color: Colors.white, fontSize: 12)),
+                    ]),
+                  ),
                 ),
               ),
             ),
@@ -886,14 +890,13 @@ Widget _buildNormalBottomBar(
         visible: controller.showControlsState.value,
         fallback: _playerFallbackRow(
           leading: [
-            IconButton(
+            _buildFullscreenGlassIconButton(
+              tooltip: "刷新直播间",
               onPressed: controller.refreshRoom,
-              icon: const Icon(
-                Remix.refresh_line,
-                color: Colors.white,
-              ),
+              icon: Remix.refresh_line,
             ),
-            IconButton(
+            _buildFullscreenGlassIconButton(
+              tooltip: showDanmaku ? "关闭弹幕" : "开启弹幕",
               onPressed: () {
                 controller.setDanmakuVisible(
                   !controller.showDanmakuState.value,
@@ -909,7 +912,8 @@ Widget _buildNormalBottomBar(
                 color: Colors.white,
               ),
             ),
-            IconButton(
+            _buildFullscreenGlassIconButton(
+              tooltip: "弹幕设置",
               onPressed: () => showDanmakuSettings(controller),
               icon: const ImageIcon(
                 AssetImage('assets/icons/icon_danmaku_setting.png'),
@@ -931,36 +935,25 @@ Widget _buildNormalBottomBar(
               volumeButtonKey: volumeButtonKey,
             ),
             if (!isPortrait)
-              TextButton(
+              _buildFullscreenGlassTextButton(
+                text: controller.currentQualityInfo.value,
                 onPressed: () => showQualitesInfo(controller),
-                child: Text(
-                  controller.currentQualityInfo.value,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
-                ),
               ),
             if (!isPortrait)
-              TextButton(
+              _buildFullscreenGlassTextButton(
+                text: controller.currentLineInfo.value,
                 onPressed: () => showLinesInfo(controller),
-                child: Text(
-                  controller.currentLineInfo.value,
-                  style: const TextStyle(color: Colors.white, fontSize: 15),
-                ),
               ),
             if (!Platform.isAndroid && !Platform.isIOS)
-              IconButton(
+              _buildFullscreenGlassIconButton(
+                tooltip: "小窗",
                 onPressed: controller.enterSmallWindow,
-                icon: const Icon(
-                  Icons.picture_in_picture,
-                  color: Colors.white,
-                  size: 24,
-                ),
+                icon: Icons.picture_in_picture,
               ),
-            IconButton(
+            _buildFullscreenGlassIconButton(
+              tooltip: "全屏",
               onPressed: controller.enterFullScreen,
-              icon: const Icon(
-                Remix.fullscreen_line,
-                color: Colors.white,
-              ),
+              icon: Remix.fullscreen_line,
             ),
           ],
         ),
@@ -974,7 +967,7 @@ Widget _buildCompactVolumeButton(
   required GlobalKey volumeButtonKey,
 }) {
   final muted = controller.mutedState.value;
-  return IconButton(
+  return _buildFullscreenGlassIconButton(
     key: volumeButtonKey,
     tooltip: muted ? "取消静音" : "调节音量",
     onPressed: () {
@@ -1033,15 +1026,16 @@ Widget buildGestureTip(LiveRoomController controller) {
       return const SizedBox.shrink();
     }
     return Center(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Colors.grey.shade900,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          controller.gestureTipText.value,
-          style: const TextStyle(fontSize: 18, color: Colors.white),
+      child: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 12,
+        disablePlatformViewBackdrop: true,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            controller.gestureTipText.value,
+            style: const TextStyle(fontSize: 18, color: Colors.white),
+          ),
         ),
       ),
     );

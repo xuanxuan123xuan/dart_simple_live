@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/app/glass_quality_policy.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 
 /// Audio-only presentation for a live room. Playback state and actions are
@@ -122,13 +124,18 @@ class LiveListeningPanel extends StatelessWidget {
                             '退出全屏',
                             'arrow.down.right.and.arrow.up.left',
                             onExitFullscreen),
-                        fallback: IconButton(
-                          key: const ValueKey('listening-exit-fullscreen'),
-                          tooltip: '退出全屏',
-                          onPressed: onExitFullscreen,
-                          icon: const Icon(
-                            Icons.fullscreen_exit,
-                            color: Colors.white,
+                        fallback: GlassSurface(
+                          role: GlassSurfaceRole.platformViewControl,
+                          radius: 18,
+                          disablePlatformViewBackdrop: true,
+                          child: IconButton(
+                            key: const ValueKey('listening-exit-fullscreen'),
+                            tooltip: '退出全屏',
+                            onPressed: onExitFullscreen,
+                            icon: const Icon(
+                              Icons.fullscreen_exit,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
@@ -361,19 +368,25 @@ class LiveListeningPanel extends StatelessWidget {
       dark: true,
       action:
           IosAction(label, isPlaying ? 'pause.fill' : 'play.fill', onPressed),
-      fallback: IconButton(
-        key: const ValueKey('listening-play-pause'),
-        tooltip: label,
-        visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
-        constraints: compact
-            ? const BoxConstraints.tightFor(width: 42, height: 42)
-            : null,
-        padding: compact ? EdgeInsets.zero : null,
-        onPressed: onPressed,
-        icon: Icon(
-          isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-          color: Colors.white,
-          size: compact ? 30 : 34,
+      fallback: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 18,
+        disablePlatformViewBackdrop: true,
+        child: IconButton(
+          key: const ValueKey('listening-play-pause'),
+          tooltip: label,
+          visualDensity:
+              compact ? VisualDensity.compact : VisualDensity.standard,
+          constraints: compact
+              ? const BoxConstraints.tightFor(width: 42, height: 42)
+              : null,
+          padding: compact ? EdgeInsets.zero : null,
+          onPressed: onPressed,
+          icon: Icon(
+            isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
+            color: Colors.white,
+            size: compact ? 30 : 34,
+          ),
         ),
       ),
     );
@@ -386,10 +399,16 @@ class LiveListeningPanel extends StatelessWidget {
       semanticLabel: '音量',
       value: value,
       onChanged: onVolumeChanged,
-      fallback: Slider(
-        key: const ValueKey('listening-volume-slider'),
-        value: value,
-        onChanged: onVolumeChanged,
+      fallback: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        disablePlatformViewBackdrop: true,
+        child: Slider(
+          key: const ValueKey('listening-volume-slider'),
+          value: value,
+          onChanged: onVolumeChanged,
+        ),
       ),
     );
   }
@@ -400,12 +419,17 @@ class LiveListeningPanel extends StatelessWidget {
       dark: true,
       width: 116,
       action: IosAction('返回视频', 'video', onPressed, showLabel: true),
-      fallback: TextButton.icon(
-        key: const ValueKey('listening-return-to-video'),
-        onPressed: onPressed,
-        icon: const Icon(Icons.videocam_outlined, size: 18),
-        label: const Text('返回视频'),
-        style: TextButton.styleFrom(foregroundColor: Colors.white),
+      fallback: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 18,
+        disablePlatformViewBackdrop: true,
+        child: TextButton.icon(
+          key: const ValueKey('listening-return-to-video'),
+          onPressed: onPressed,
+          icon: const Icon(Icons.videocam_outlined, size: 18),
+          label: const Text('返回视频'),
+          style: TextButton.styleFrom(foregroundColor: Colors.white),
+        ),
       ),
     );
   }
