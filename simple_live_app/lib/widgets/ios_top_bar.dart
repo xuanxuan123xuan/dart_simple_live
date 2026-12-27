@@ -203,7 +203,7 @@ class _NativeTopBarState extends State<NativeTopBar>
   final _focus = FocusNode(debugLabel: 'UIKit navigation bar');
   late final _channel = MethodChannel('$_type/$_id');
   late final String _session;
-  late ModalRoute<dynamic>? _route;
+  ModalRoute<dynamic>? _route;
   late _BarScope _scope;
   UiKitViewController? _view;
   Timer? _creationTimer;
