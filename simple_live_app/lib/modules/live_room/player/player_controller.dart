@@ -166,6 +166,9 @@ mixin PlayerMixin {
 
   Future<void> _finishIosPip(bool restoring) async {
     iosPipActive.value = false;
+    if (!_listeningClosed && !lifecycleClosing) {
+      await onIosPipStopped(restoring);
+    }
     if (_listeningClosed || lifecycleClosing) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!restoring &&
@@ -224,6 +227,9 @@ mixin PlayerMixin {
           },
           canStart: canStart,
         );
+        if (iosPipActive.value) {
+          await onIosPipStarted();
+        }
       });
     } catch (error) {
       Log.d('启动 iOS 画中画失败: $error');
@@ -255,6 +261,15 @@ mixin PlayerMixin {
       );
 
   bool get lifecycleClosing => false;
+
+  /// Called after iOS has created the system PiP session.
+  ///
+  /// A room controller can move its source page out of the way while keeping
+  /// the player alive for the native PiP session.
+  Future<void> onIosPipStarted() async {}
+
+  /// Called after the native PiP session has stopped.
+  Future<void> onIosPipStopped(bool restoring) async {}
 
   /// Waits for the previous single-room owner and for the native video output
   /// itself. The page must use [playerViewReady] before building [Video], so a
