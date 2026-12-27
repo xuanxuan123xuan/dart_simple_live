@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -595,6 +596,15 @@ void main() {
     ));
     await tester.pumpAndSettle();
   }
+
+  test('原生内容列表与面板不额外创建玻璃材质', () {
+    for (final name in ['NativeListView', 'NativePanel', 'NativeVolume']) {
+      final source = File('ios/Runner/$name.swift').readAsStringSync();
+      expect(source, isNot(contains('UIGlassEffect(')), reason: name);
+      expect(source, isNot(contains('.glass(')), reason: name);
+      expect(source, isNot(contains('.prominentGlass(')), reason: name);
+    }
+  });
 
   testWidgets('普通行内按钮不使用悬浮材质，保留操作回调', (tester) async {
     await mount(tester);
