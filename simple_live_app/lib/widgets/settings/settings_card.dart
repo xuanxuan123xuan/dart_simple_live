@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
-import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 class SettingsCard extends StatelessWidget {
   final Widget child;
@@ -9,19 +11,27 @@ class SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (AppGlassController.usesPlainSurface(GlassSurfaceRole.content)) {
-      // Keep ink feedback on the page or sheet without painting a group frame.
-      return Material(type: MaterialType.transparency, child: child);
+    // Keep the page or sheet visible even when glass is enabled. The full
+    // frosted surface adds a minimum tint and a light-mode drop shadow.
+    final content = Material(type: MaterialType.transparency, child: child);
+    const role = GlassSurfaceRole.content;
+    if (AppGlassController.usesPlainSurface(role) ||
+        !Get.isRegistered<AppSettingsController>()) {
+      return content;
     }
-    final theme = Theme.of(context);
-    return GlassSurface(
-      role: GlassSurfaceRole.content,
-      radius: 14,
-      fallbackColor: theme.colorScheme.surface.withAlpha(
-        theme.brightness == Brightness.dark ? 176 : 210,
-      ),
-      fallbackBorder: true,
-      child: child,
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        content,
+        Positioned.fill(
+          child: Obx(
+              () => AppGlassController.qualityOf(context, role: role) == null
+                  ? const SizedBox.shrink()
+                  : const GlassSpecularHighlight(
+                      shape: LiquidRoundedSuperellipse(borderRadius: 14),
+                    )),
+        ),
+      ],
     );
   }
 }

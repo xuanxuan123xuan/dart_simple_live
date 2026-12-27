@@ -867,17 +867,10 @@ class _FrostedFallback extends StatelessWidget {
         // where the rim looks like a Material divider rather than a glass edge.
         if (!_isFlatEdge(shape))
           Positioned.fill(
-            child: IgnorePointer(
-              child: _ShapeClip(
-                shape: shape,
-                platformViewBackdrop: platformViewBackdrop,
-                child: CustomPaint(
-                  painter: _SpecularRimPainter(
-                    shape: shape,
-                    settings: settings,
-                  ),
-                ),
-              ),
+            child: GlassSpecularHighlight(
+              shape: shape,
+              settings: settings,
+              platformViewBackdrop: platformViewBackdrop,
             ),
           ),
       ],
@@ -906,6 +899,32 @@ class _FrostedFallback extends StatelessWidget {
     }
     return false;
   }
+}
+
+/// Paints just the glass reflection over an existing surface. Place in a
+/// [Positioned.fill] above the content to preserve its background and gestures.
+class GlassSpecularHighlight extends StatelessWidget {
+  const GlassSpecularHighlight({
+    required this.shape,
+    this.settings = const LiquidGlassSettings(),
+    this.platformViewBackdrop = false,
+    super.key,
+  });
+
+  final LiquidShape shape;
+  final LiquidGlassSettings settings;
+  final bool platformViewBackdrop;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: _ShapeClip(
+          shape: shape,
+          platformViewBackdrop: platformViewBackdrop,
+          child: CustomPaint(
+            painter: _SpecularRimPainter(shape: shape, settings: settings),
+          ),
+        ),
+      );
 }
 
 // ---------------------------------------------------------------------------

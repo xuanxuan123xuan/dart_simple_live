@@ -4,6 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassContainer, GlassSpecularHighlight;
+import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/dynamic_color_availability.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
@@ -18,6 +21,7 @@ import 'package:simple_live_app/modules/settings/playback_page_settings_page.dar
 import 'package:simple_live_app/modules/settings/settings_page.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/iphone_duo_posture_service.dart';
+import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_menu.dart';
 
 class _Settings extends AppSettingsController {
@@ -74,6 +78,31 @@ void main() {
     TargetPlatform.macOS,
     TargetPlatform.linux,
   });
+
+  testWidgets('设置分组始终无描边和底色，启用玻璃时只保留高光', (tester) async {
+    for (final brightness in Brightness.values) {
+      for (final mode in AppGlassMode.values) {
+        settings.glassMode.value = mode;
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(brightness: brightness),
+          home: const Scaffold(body: SettingsCard(child: Text('选项'))),
+        ));
+        await tester.pumpAndSettle();
+        final showHighlight = mode != AppGlassMode.off &&
+            defaultTargetPlatform != TargetPlatform.iOS;
+        expect(find.byType(GlassSpecularHighlight),
+            showHighlight ? findsOneWidget : findsNothing);
+        expect(find.byType(GlassContainer), findsNothing);
+        final group = tester.widget<Material>(find.descendant(
+          of: find.byType(SettingsCard),
+          matching: find.byType(Material),
+        ));
+        expect(group.type, MaterialType.transparency);
+        expect(group.shape, isNull);
+        expect(group.color, isNull);
+      }
+    }
+  }, variant: supported);
 
   testWidgets('short side follows resize and only pops an unavailable page',
       (tester) async {
