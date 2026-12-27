@@ -2,7 +2,10 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:get/get.dart';
 import 'package:remixicon/remixicon.dart';
+import 'package:simple_live_app/app/app_glass_mode.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 
@@ -32,14 +35,21 @@ class ImmersiveVolumeSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: IosNativeTabs.reduceTransparency,
-      builder: (context, reduce, _) => _panel(
-        context,
-        reduce || (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS),
-      ),
+      builder: (context, reduce, _) {
+        final opaque =
+            reduce || (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
+        if (!Get.isRegistered<AppSettingsController>()) {
+          return _panel(context, opaque);
+        }
+        return Obx(() {
+          final mode = AppSettingsController.instance.glassMode.value;
+          return _panel(context, opaque, glassOff: mode == AppGlassMode.off);
+        });
+      },
     );
   }
 
-  Widget _panel(BuildContext context, bool reduce) {
+  Widget _panel(BuildContext context, bool reduce, {bool glassOff = false}) {
     const radius = BorderRadius.all(Radius.circular(height / 2));
     final slider = Slider(
       value: value.clamp(0, 100).toDouble(),
@@ -67,10 +77,9 @@ class ImmersiveVolumeSlider extends StatelessWidget {
             decoration: BoxDecoration(
               color: reduce ? const Color(0xFF1A1A1A) : const Color(0xB31A1A1A),
               borderRadius: radius,
-              border: Border.all(
-                color: Colors.white.withAlpha(28),
-                width: 0.75,
-              ),
+              border: glassOff
+                  ? Border.all(color: Colors.white.withAlpha(28), width: 0.75)
+                  : null,
             ),
             child: SizedBox(
               width: width,

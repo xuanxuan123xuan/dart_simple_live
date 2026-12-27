@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
@@ -79,6 +80,7 @@ class GlassSurface extends StatelessWidget {
       return _buildSurface(
         context,
         quality: quality,
+        glassOff: mode == AppGlassMode.off,
         glassTintAlpha: AppGlassAppearancePolicy.resolve(mode).surfaceTintAlpha,
       );
     });
@@ -87,6 +89,7 @@ class GlassSurface extends StatelessWidget {
   Widget _buildSurface(
     BuildContext context, {
     required GlassQuality? quality,
+    bool glassOff = false,
     int glassTintAlpha = 0,
   }) {
     final colors = Theme.of(context).colorScheme;
@@ -111,7 +114,9 @@ class GlassSurface extends StatelessWidget {
       final fallbackColor =
           this.fallbackColor ??
           (isVideoChrome ? Colors.black.withAlpha(102) : colors.surface);
-      final showBorder = isVideoChrome || fallbackBorder;
+      // Accessibility and initialization fallbacks aren't a request to turn
+      // glass off. Keep their dark fill without the off-mode player outline.
+      final showBorder = (isVideoChrome && glassOff) || fallbackBorder;
       final borderColor =
           isVideoChrome ? Colors.white.withAlpha(46) : colors.outlineVariant;
       final side =

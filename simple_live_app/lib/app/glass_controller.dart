@@ -39,12 +39,12 @@ class AppGlassController {
     );
   }
 
-  /// Flutter navigation can still follow the user's glass preference
-  /// when UIKit is unavailable. Content and video controls stay flat.
+  /// Navigation and player overlays that UIKit doesn't render still follow
+  /// the Flutter glass setting. Keep ordinary iOS page content flat.
   static bool usesPlainSurface(GlassSurfaceRole role) =>
       !kIsWeb &&
       defaultTargetPlatform == TargetPlatform.iOS &&
-      role != GlassSurfaceRole.navigation;
+      (role == GlassSurfaceRole.content || role == GlassSurfaceRole.control);
 
   static GlassQuality? qualityOf(
     BuildContext context, {
@@ -52,7 +52,13 @@ class AppGlassController {
   }) {
     final selectedMode = AppSettingsController.instance.glassMode.value;
     final ios = Theme.of(context).extension<IosGlassStyle>();
-    if (usesPlainSurface(role) || ios?.reduceTransparency == true) {
+    final highContrast = MediaQuery.highContrastOf(context);
+    if (usesPlainSurface(role) ||
+        ios?.reduceTransparency == true ||
+        (role == GlassSurfaceRole.platformViewControl &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.iOS &&
+            highContrast)) {
       return null;
     }
     final capabilities = AppGlassPlatformCapabilities(
@@ -65,7 +71,7 @@ class AppGlassController {
       role: role,
       capabilities: capabilities,
       initializationFailed: _initializationFailed,
-      highContrast: MediaQuery.highContrastOf(context),
+      highContrast: highContrast,
     );
   }
 }
