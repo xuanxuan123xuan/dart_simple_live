@@ -15,7 +15,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   private let registrar: FlutterPluginRegistrar
   private let header = UIStackView()
   private let search = NativeSearchField(frame: .zero)
-  private let table = UITableView(frame: .zero, style: .insetGrouped)
+  private let table: UITableView
   private let refresh = UIRefreshControl()
   private var refreshing = false
   private var rows: [String: Row] = [:]
@@ -24,8 +24,9 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   private var heldID: String?
   var send: ((String, [String: Any]) -> Void)?
 
-  init(registrar: FlutterPluginRegistrar) {
+  init(registrar: FlutterPluginRegistrar, grouped: Bool) {
     self.registrar = registrar
+    table = UITableView(frame: .zero, style: grouped ? .insetGrouped : .plain)
     super.init(frame: .zero)
     header.spacing = 6
     header.alignment = .center
@@ -71,13 +72,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  private static func opaqueColor(_ value: Any?) -> UIColor? {
-    guard let rgb = (value as? NSNumber)?.uint32Value else { return nil }
-    return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
-                   green: CGFloat((rgb >> 8) & 255) / 255,
-                   blue: CGFloat(rgb & 255) / 255, alpha: 1)
-  }
-
   private func emit(_ id: String, _ event: String, _ value: Any? = nil) {
     var data: Row = ["row": id, "type": event]
     if let value { data["value"] = value }
@@ -97,8 +91,8 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let panel = state["panel"] as? Bool == true
     let contrast = state["contrast"] as? Bool == true
     backgroundColor = contrast ? .systemGroupedBackground :
-      (Self.opaqueColor(state["background"]) ?? .systemGroupedBackground)
-    tintColor = contrast ? nil : Self.opaqueColor(state["accent"])
+      (UIColor(appRGB: state["background"]) ?? .systemGroupedBackground)
+    tintColor = contrast ? nil : UIColor(appRGB: state["accent"])
     layer.cornerRadius = panel ? 12 : 0
     clipsToBounds = panel
     updateHeader(state)
@@ -227,6 +221,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   }
   func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
     let cell = table.dequeueReusableCell(withIdentifier: "row", for: path) as! ListCell
+    if table.style == .plain { cell.backgroundColor = .clear }
     if let id = key(at: path), let item = rows[id] { bind(cell, item) }
     return cell
   }

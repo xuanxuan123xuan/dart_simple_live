@@ -25,13 +25,16 @@ final class NativeGlassControls: UIView {
   func apply(_ next: DataMap, registrar: FlutterPluginRegistrar) {
     let nextItems = next["items"] as? [DataMap] ?? []
     let changed = !(items as NSArray).isEqual(nextItems as NSArray)
-    if changed || data["split"] as? Int != next["split"] as? Int {
+    if changed || data["split"] as? Int != next["split"] as? Int ||
+        (data["accent"] == nil) != (next["accent"] == nil) ||
+        data["floating"] as? Bool != next["floating"] as? Bool {
       needsButtons = true
     }
     data = next
     items = nextItems
     switch kind {
     case "buttons":
+      tintColor = UIColor(appRGB: next["accent"])
       if caption.superview == nil {
         caption.font = .preferredFont(forTextStyle: .subheadline)
         caption.adjustsFontForContentSizeCategory = true
@@ -207,10 +210,14 @@ final class NativeGlassControls: UIView {
     } else if let action = element as? UIAction {
       button.addAction(action, for: .primaryActionTriggered)
     }
-    var style = UIButton.Configuration.glass()
-    style.cornerStyle = .capsule
+    let floating = data["floating"] as? Bool == true
+    var style: UIButton.Configuration = floating ? .glass() : .plain()
     style.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4)
-    style.baseForegroundColor = item["selected"] as? Bool == true ? .systemBlue : .label
+    if floating {
+      style.baseForegroundColor = item["selected"] as? Bool == true ? .tintColor : .label
+    } else if data["accent"] == nil {
+      style.baseForegroundColor = .label
+    }
     let showText = element.image == nil || (item["showLabel"] as? Bool == true && width >= 58)
     if showText {
       style.title = element.title

@@ -596,6 +596,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('普通行内按钮不使用悬浮材质，保留操作回调', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    var taps = 0;
+    await push(
+        tester,
+        Scaffold(
+          body: IosGlassButton(
+            action: IosAction('增加', 'plus', () => taps++),
+            fallback: const Text('备用'),
+          ),
+        ));
+    expect(host.state['control']['floating'], isFalse);
+    expect(host.state['control']['accent'], isA<int>());
+    await host.intent('0');
+    expect(taps, 1);
+  });
+
   testWidgets('列表底色来自应用主题，面板形状与高对比度和玻璃模式独立', (tester) async {
     await mount(tester);
     final host = TopBarHost(tester);
@@ -619,6 +637,7 @@ void main() {
     Map control() => host.state['control'] as Map;
     await push(tester, Scaffold(body: list()));
     expect(control()['panel'], isFalse);
+    expect(control()['grouped'], isTrue);
     expect(control()['background'], 0xffeef1fa);
     expect(control().containsKey('glass'), isFalse);
     for (final side in [true, false]) {

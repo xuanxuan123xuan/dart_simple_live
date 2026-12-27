@@ -833,6 +833,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     return _buildStaticGlassPanel(
       context,
       radius: 18,
+      role: Platform.isIOS ? GlassSurfaceRole.content : GlassSurfaceRole.control,
       child: TextButton.icon(
         style: TextButton.styleFrom(
           textStyle: const TextStyle(fontSize: 14),
@@ -1089,6 +1090,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         child: content,
       );
     }
+    if (Platform.isIOS) return content;
     return _buildStaticGlassPanel(context, radius: 0, child: content);
   }
 
@@ -1468,6 +1470,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 left: 12,
                 bottom: 12,
                 child: IosGlassButton(
+                  floating: true,
                   width: 116,
                   action: IosAction(
                     '重连弹幕',
@@ -1489,6 +1492,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
                 right: 12,
                 bottom: 12,
                 child: IosGlassButton(
+                  floating: true,
                   width: 88,
                   action: IosAction(
                     '最新',

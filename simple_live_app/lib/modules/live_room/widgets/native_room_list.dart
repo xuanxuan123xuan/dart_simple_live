@@ -73,6 +73,7 @@ class NativeRoomList extends StatelessWidget {
   Widget build(BuildContext context) {
     return IosNativeList(
       title: title,
+      grouped: false,
       dark: Theme.of(context).brightness == Brightness.dark,
       items: items,
       searchHint: searchHint,

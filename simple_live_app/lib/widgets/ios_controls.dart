@@ -43,18 +43,21 @@ class IosGlassButton extends StatelessWidget {
       required this.fallback,
       this.width = 44,
       this.height = 44,
+      this.floating = false,
       this.dark = false,
       this.eager = false});
   final IosAction action;
   final Widget fallback;
   final double width;
   final double height;
+  final bool floating;
   final bool dark;
   final bool eager;
 
   @override
   Widget build(BuildContext context) => IosActionBar(
         actions: [action],
+        floating: floating,
         fallback: fallback,
         width: width,
         height: height,
@@ -72,6 +75,7 @@ class IosActionBar extends StatelessWidget {
       required this.fallback,
       this.height = 48,
       this.width,
+      this.floating = false,
       this.dark = false,
       this.eager = false,
       this.splitAt,
@@ -82,6 +86,8 @@ class IosActionBar extends StatelessWidget {
   final Widget fallback;
   final double height;
   final double? width;
+  /// Only controls that float above content need their own material.
+  final bool floating;
   final bool dark;
   final bool eager;
   final int? splitAt;
@@ -101,6 +107,9 @@ class IosActionBar extends StatelessWidget {
         visible: visible,
         control: NativeInlineControl({
           'kind': 'buttons',
+          'floating': floating,
+          if (!floating && !dark && !MediaQuery.highContrastOf(context))
+            'accent': Theme.of(context).colorScheme.primary.toARGB32(),
           'items': [
             for (final (i, item) in actions.indexed)
               item._encode('$i', callbacks)

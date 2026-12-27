@@ -1217,6 +1217,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
     );
     if (!visible && quality.isEmpty && line.isEmpty) return fallback;
     return IosActionBar(
+      floating: true,
       dark: true,
       eager: true,
       height: 44,
@@ -1318,6 +1319,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                   return Tooltip(
                     message: failure,
                     child: IosGlassButton(
+                      floating: true,
                       dark: true,
                       eager: true,
                       width: 116,
@@ -1362,6 +1364,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                 right: 4,
                 top: 4,
                 child: IosGlassButton(
+                  floating: true,
                   dark: true,
                   eager: true,
                   action: IosAction(

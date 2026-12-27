@@ -202,6 +202,7 @@ Widget buildLockButton(LiveRoomController controller) {
         : controller.showControlsState.value;
     return Center(
       child: IosGlassButton(
+        floating: true,
         dark: true,
         eager: true,
         action: IosAction(
@@ -638,6 +639,7 @@ Widget _playerActionBar(
   final muted = controller.mutedState.value;
   final danmaku = controller.showDanmakuState.value;
   return IosActionBar(
+    floating: true,
     dark: true,
     eager: true,
     visible: visible,

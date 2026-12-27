@@ -116,6 +116,7 @@ class LiveListeningPanel extends StatelessWidget {
                     child: SafeArea(
                       bottom: false,
                       child: IosGlassButton(
+                        floating: true,
                         dark: true,
                         action: IosAction(
                             '退出全屏',

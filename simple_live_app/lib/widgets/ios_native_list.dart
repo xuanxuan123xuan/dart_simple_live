@@ -19,6 +19,7 @@ class IosNativeList extends StatelessWidget {
     this.searchText,
     this.refreshable = false,
     this.refreshing = false,
+    this.grouped = true,
     this.dark = false,
     this.bottomInset = 0,
     this.actions = const [],
@@ -31,6 +32,7 @@ class IosNativeList extends StatelessWidget {
   final IosListEvent onEvent;
   final String? title, searchHint, searchText;
   final bool refreshable, refreshing, dark;
+  final bool grouped;
   final double bottomInset;
 
   @override
@@ -47,6 +49,8 @@ class IosNativeList extends StatelessWidget {
           final background =
               panel ? theme.cardColor : theme.scaffoldBackgroundColor;
           return NativeTopBar(
+            // UITableView.Style is fixed at construction.
+            key: ValueKey(grouped),
             back: false,
             dark: dark,
             control: NativeInlineControl({
@@ -59,6 +63,7 @@ class IosNativeList extends StatelessWidget {
               'refreshable': refreshable,
               'refreshing': refreshing,
               'panel': panel,
+              'grouped': grouped,
               'background': background.withAlpha(255).toARGB32(),
               'accent': theme.colorScheme.primary.toARGB32(),
               'bottomInset': bottomInset,

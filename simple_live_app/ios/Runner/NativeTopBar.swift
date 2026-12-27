@@ -1,6 +1,15 @@
 import Flutter
 import UIKit
 
+extension UIColor {
+  convenience init?(appRGB value: Any?) {
+    guard let rgb = (value as? NSNumber)?.uint32Value else { return nil }
+    self.init(red: CGFloat((rgb >> 16) & 255) / 255,
+              green: CGFloat((rgb >> 8) & 255) / 255,
+              blue: CGFloat(rgb & 255) / 255, alpha: 1)
+  }
+}
+
 @available(iOS 26.0, *)
 final class NativeTopBarFactory: NSObject, FlutterPlatformViewFactory {
   private let registrar: FlutterPluginRegistrar
@@ -200,7 +209,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     root.accessibilityElementsHidden = !enabled
     if let data = state["control"] as? Payload {
       if data["kind"] as? String == "list" {
-        let view = list ?? NativeListView(registrar: registrar)
+        let view = list ?? NativeListView(registrar: registrar, grouped: data["grouped"] as? Bool ?? true)
         if list == nil {
           list = view
           view.send = { [weak self] action, payload in self?.send(action, payload) }

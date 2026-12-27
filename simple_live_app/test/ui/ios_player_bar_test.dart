@@ -72,6 +72,7 @@ void main() {
     expect(tester.takeException(), isNull);
     Map control() => host.state['control'] as Map;
     expect(control()['split'], 3);
+    expect(control()['floating'], isTrue);
     expect((control()['items'] as List).map((a) => a['label']),
         ['刷新直播间', '开启弹幕', '弹幕设置', '调节音量', '原画', '线路1', '退出全屏']);
     await host.intent('3', {

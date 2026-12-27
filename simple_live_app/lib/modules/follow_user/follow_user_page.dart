@@ -493,7 +493,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
                         return FilterButton(
                           text: option.title,
                           selected: selectedGroup == option.id,
-                          glass: true,
+                          glass: Theme.of(context).platform !=
+                              TargetPlatform.iOS,
                           onTap: () {
                             controller.setGroupOption(option);
                           },
@@ -859,6 +860,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
       top: false,
       child: Center(
         child: IosActionBar(
+          floating: true,
           width: compact ? 286 : 440,
           splitAt: 1,
           status: '$page/$total',

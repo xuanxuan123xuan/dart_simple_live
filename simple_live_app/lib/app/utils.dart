@@ -957,7 +957,7 @@ class _RightSideDialogRoute extends PopupRoute<void> {
         width: panelWidth,
         height: panelHeight,
         child: GlassOverlaySurface(
-          radius: Theme.of(context).iosGlass == null ? 12 : 22,
+          radius: 12,
           liveBackdrop: true,
           child: Padding(
             padding: insets.asPadding,
@@ -1113,7 +1113,7 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
         // 可读性玻璃层内部提供 Material：内容多为 ListTile，缺少 Material
         // 祖先时 debug 断言会直接抛，同时高不透明填充避免背景干扰文字。
         child: GlassOverlaySurface(
-          radius: Theme.of(context).iosGlass == null ? 16 : 26,
+          radius: 16,
           liveBackdrop: true,
           child: Padding(
             padding: insets.asPadding,
@@ -1358,7 +1358,7 @@ class _SafeBottomSheetRoute<T> extends PopupRoute<T> {
     );
     final panel = useGlassSurface
         ? GlassOverlaySurface(
-            radius: glass != null ? 26 : (isCenteredDialog ? 20 : 16),
+            radius: isCenteredDialog ? 20 : 16,
             child: panelContent,
           )
         : DecoratedBox(

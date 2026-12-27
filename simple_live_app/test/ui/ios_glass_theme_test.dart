@@ -1,5 +1,12 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show GlassContainer;
+import 'package:simple_live_app/app/app_glass_mode.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
+import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
@@ -8,7 +15,59 @@ import 'package:simple_live_app/widgets/settings/settings_card.dart';
 import 'package:simple_live_app/widgets/settings/settings_number.dart';
 import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
+class _Settings extends AppSettingsController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
+
 void main() {
+  testWidgets('iOS 内容卡片保留主题与点击，高级模式下也不创建玻璃层', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      Get.reset();
+    });
+    final settings = Get.put<AppSettingsController>(_Settings());
+    settings.glassMode.value = AppGlassMode.premium;
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+      home: GlassSurface(
+        role: GlassSurfaceRole.content,
+        fallbackColor: const Color(0xff453162),
+        onTap: () => taps++,
+        child: const Center(child: Text('直播封面')),
+      ),
+    ));
+    expect(find.byType(GlassContainer), findsNothing);
+    expect(tester.widgetList<Material>(find.byType(Material)).first.color,
+        const Color(0xff453162));
+    await tester.tap(find.text('直播封面'));
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('启用原生导航保留应用按钮和列表主题', (tester) async {
+    final session = ValueNotifier<String?>('ready');
+    addTearDown(session.dispose);
+    final base = ThemeData(
+      textButtonTheme: TextButtonThemeData(
+          style: TextButton.styleFrom(foregroundColor: Colors.purple)),
+      listTileTheme: const ListTileThemeData(selectedColor: Colors.green),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: base,
+      builder: (_, child) => IosGlassTheme(session: session, child: child!),
+      home: const Scaffold(),
+    ));
+    final themed = Theme.of(tester.element(find.byType(Scaffold)));
+    expect(themed.textButtonTheme, base.textButtonTheme);
+    expect(themed.iconButtonTheme, base.iconButtonTheme);
+    expect(themed.listTileTheme, base.listTileTheme);
+    expect(themed.chipTheme, base.chipTheme);
+  });
+
   testWidgets('reduce transparency alone makes cards and overlays opaque',
       (tester) async {
     final session = ValueNotifier<String?>('ready');

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -65,7 +66,12 @@ class GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!Get.isRegistered<AppSettingsController>()) {
+    // Content keeps its own colours and gestures. Avoid a shader layer and
+    // a glass-mode subscription for every card or chat message on iOS.
+    final plainContent = !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        role == GlassSurfaceRole.content;
+    if (plainContent || !Get.isRegistered<AppSettingsController>()) {
       return _buildSurface(context, quality: null);
     }
     return Obx(() {
@@ -112,8 +118,12 @@ class GlassSurface extends StatelessWidget {
           isVideoChrome ? Colors.white.withAlpha(46) : colors.outlineVariant;
       final side =
           showBorder ? BorderSide(color: borderColor) : BorderSide.none;
+      final opaque = Theme.of(context).iosGlass?.reduceTransparency == true ||
+          (!kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.iOS &&
+              MediaQuery.highContrastOf(context));
       return Material(
-        color: Theme.of(context).iosGlass?.reduceTransparency == true
+        color: opaque
             ? Color.alphaBlend(fallbackColor,
                 isVideoChrome ? Colors.black : colors.surface.withAlpha(255))
             : fallbackColor,

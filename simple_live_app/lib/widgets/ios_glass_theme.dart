@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 
-/// Shared treatment for controls that stay in Flutter (lists, text editing
-/// and dialogs). A translucent fill and hairline avoid a live blur per row.
+/// Lightweight fills for Flutter controls that explicitly request them.
 class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
   const IosGlassStyle({
     required this.fill,
@@ -80,21 +79,8 @@ class IosGlassTheme extends StatelessWidget {
       rim: colors.onSurface.withAlpha(highContrast ? 140 : (dark ? 57 : 32)),
     );
     final side = BorderSide(color: glass.rim, width: highContrast ? 1 : 0);
-    const capsule = WidgetStatePropertyAll(StadiumBorder());
-    final button = ButtonStyle(
-      shape: capsule,
-      side: WidgetStatePropertyAll(side),
-      elevation: const WidgetStatePropertyAll(0),
-      backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled)) return Colors.transparent;
-        if (states.contains(WidgetState.selected)) {
-          return colors.primaryContainer;
-        }
-        return glass.fill;
-      }),
-    );
     final input = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(8),
       borderSide: side,
     );
     final active = WidgetStateProperty.resolveWith<Color?>((states) {
@@ -104,30 +90,6 @@ class IosGlassTheme extends StatelessWidget {
     });
     return base.copyWith(
       extensions: [...base.extensions.values, glass],
-      textButtonTheme: TextButtonThemeData(style: button),
-      elevatedButtonTheme: ElevatedButtonThemeData(style: button),
-      iconButtonTheme: IconButtonThemeData(
-        style: button.copyWith(
-            shape: const WidgetStatePropertyAll(CircleBorder())),
-      ),
-      filledButtonTheme: const FilledButtonThemeData(
-        style:
-            ButtonStyle(shape: capsule, elevation: WidgetStatePropertyAll(0)),
-      ),
-      outlinedButtonTheme: const OutlinedButtonThemeData(
-        style: ButtonStyle(shape: capsule),
-      ),
-      chipTheme: base.chipTheme.copyWith(
-        shape: const StadiumBorder(),
-        side: side,
-        backgroundColor: glass.fill,
-        selectedColor: colors.primaryContainer,
-        elevation: 0,
-      ),
-      listTileTheme: base.listTileTheme.copyWith(
-        selectedTileColor: colors.primary.withAlpha(dark ? 42 : 22),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
       inputDecorationTheme: base.inputDecorationTheme.copyWith(
         filled: true,
         fillColor: glass.fill,
@@ -160,13 +122,6 @@ class IosGlassTheme extends StatelessWidget {
             states.contains(WidgetState.selected)
                 ? active.resolve(states)
                 : null),
-      ),
-      dialogTheme: base.dialogTheme.copyWith(
-        backgroundColor: colors.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(26),
-          side: side,
-        ),
       ),
     );
   }

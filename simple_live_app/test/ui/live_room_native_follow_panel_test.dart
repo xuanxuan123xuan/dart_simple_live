@@ -34,6 +34,7 @@ void main() {
     ));
     IosNativeList currentList() => tester.widget(find.byType(IosNativeList));
     final id = 'follow:${user.id}';
+    expect(currentList().grouped, isFalse);
     final row = currentList().items.singleWhere((row) => row['id'] == id);
     expect(row['holdLabel'], '预览直播');
 

@@ -17,7 +17,7 @@ class SettingsCard extends StatelessWidget {
           glass.reduceTransparency ? 255 : 218,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(8),
           side: BorderSide(color: glass.rim, width: 0),
         ),
         clipBehavior: Clip.antiAlias,
