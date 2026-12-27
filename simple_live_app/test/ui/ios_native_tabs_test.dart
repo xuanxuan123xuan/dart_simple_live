@@ -661,6 +661,41 @@ void main() {
     }
   });
 
+  testWidgets('列表只改变布局宽度时不重发 500 行，数据更新仍同步', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final width = 400.0.obs;
+    final count = 500.obs;
+    await push(
+        tester,
+        Scaffold(
+          body: Obx(() => SizedBox(
+                width: width.value,
+                child: IosNativeList(
+                  fallback: const Text('备用'),
+                  items: [
+                    for (var i = 0; i < count.value; i++)
+                      {'id': 'room-$i', 'label': '直播间 $i'},
+                  ],
+                  onEvent: (_, __, ___) {},
+                ),
+              )),
+        ));
+    int updates() => host.calls.where((c) => c.method == 'apply').length;
+    final initial = updates();
+    expect((host.state['control']['items'] as List).length, 500);
+    for (final size in [360.0, 320.0, 400.0]) {
+      width.value = size;
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(NativeTopBar)).width, size);
+    }
+    expect(updates() - initial, 0);
+    count.value++;
+    await tester.pumpAndSettle();
+    expect(updates() - initial, 1);
+    expect((host.state['control']['items'] as List).length, 501);
+  });
+
   testWidgets('原生列表保留连续输入，拒绝过期点击、错误行和重置前的文本', (tester) async {
     await mount(tester);
     final host = TopBarHost(tester);

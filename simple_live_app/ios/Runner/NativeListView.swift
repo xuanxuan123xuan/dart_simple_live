@@ -21,6 +21,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   private var rows: [String: Row] = [:]
   private var groups: [Group] = []
   private var headerData: NSDictionary?
+  private var appearance: NSDictionary?
   private var heldID: String?
   var send: ((String, [String: Any]) -> Void)?
 
@@ -90,15 +91,22 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   func apply(_ state: [String: Any]) {
     let panel = state["panel"] as? Bool == true
     let contrast = state["contrast"] as? Bool == true
-    backgroundColor = contrast ? .systemGroupedBackground :
-      (UIColor(appRGB: state["background"]) ?? .systemGroupedBackground)
-    tintColor = contrast ? nil : UIColor(appRGB: state["accent"])
-    layer.cornerRadius = panel ? 12 : 0
-    clipsToBounds = panel
+    let colors: NSDictionary = ["panel": panel, "contrast": contrast,
+      "background": state["background"] ?? NSNull(), "accent": state["accent"] ?? NSNull()]
+    if appearance != colors {
+      appearance = colors
+      backgroundColor = contrast ? .systemGroupedBackground :
+        (UIColor(appRGB: state["background"]) ?? .systemGroupedBackground)
+      tintColor = contrast ? nil : UIColor(appRGB: state["accent"])
+      layer.cornerRadius = panel ? 12 : 0
+      clipsToBounds = panel
+    }
     updateHeader(state)
     let bottom = CGFloat((state["bottomInset"] as? NSNumber)?.doubleValue ?? 0)
-    table.contentInset.bottom = bottom
-    table.verticalScrollIndicatorInsets.bottom = bottom
+    if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
+    if table.verticalScrollIndicatorInsets.bottom != bottom {
+      table.verticalScrollIndicatorInsets.bottom = bottom
+    }
     refreshing = state["refreshing"] as? Bool == true
     if state["refreshable"] as? Bool == true {
       if table.refreshControl == nil { table.refreshControl = refresh }
@@ -122,7 +130,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let changed = groups.count != next.count || zip(groups, next).contains { pair in
       pair.0.title != pair.1.title || pair.0.ids != pair.1.ids
     }
-    let old = rows
     let previous = groups
     rows = records
     groups = next
@@ -152,7 +159,8 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     for path in table.indexPathsForVisibleRows ?? [] {
       guard let cell = table.cellForRow(at: path) as? ListCell,
             let id = key(at: path), let item = rows[id] else { continue }
-      if let prior = old[id], cell.rowID == id, (prior as NSDictionary).isEqual(item) { continue }
+      // A section reload or insertion may already have configured this cell.
+      if cell.displays(item) { continue }
       bind(cell, item)
     }
   }
@@ -309,6 +317,7 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
   private var send: DispatchRow?
   private var kind: String { item["kind"] as? String ?? "option" }
   var rowID: String { item["id"] as? String ?? "" }
+  func displays(_ data: Row) -> Bool { (item as NSDictionary).isEqual(data) }
   private var enabled: Bool { item["enabled"] as? Bool != false }
   private static let images: NSCache<NSString, UIImage> = {
     let cache = NSCache<NSString, UIImage>()

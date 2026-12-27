@@ -87,5 +87,16 @@ void main() {
     expect(host.state['active'], isFalse);
     await host.intent('1');
     expect(player.showDanmakuState.value, isTrue);
+    final hiddenCalls = host.calls.length;
+    for (final tick in ['00:03:01', '00:03:02', '00:03:03']) {
+      player.liveDuration.value = tick;
+      await tester.pumpAndSettle();
+    }
+    expect(host.calls.length, hiddenCalls);
+    player.lockControlsState.value = false;
+    await tester.pumpAndSettle();
+    expect(host.state['active'], isTrue);
+    expect(control()['status'], '00:03:03');
+    expect(host.calls.length, hiddenCalls + 1);
   });
 }

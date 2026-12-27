@@ -492,6 +492,9 @@ class _NativeTopBarState extends State<NativeTopBar>
         widget.visible &&
         _route?.isCurrent == true;
     _callbacks.clear();
+    // UIKit receives the table's actual bounds through the platform view.
+    // Toolbar geometry must not invalidate and resend every row on resize.
+    final isList = control?.data['kind'] == 'list';
     final sites = widget.sites;
     final next = <String, Object>{
       'title': widget.title,
@@ -501,11 +504,13 @@ class _NativeTopBarState extends State<NativeTopBar>
       'backLabel': widget.backLabel,
       'dark': dark,
       'overlay': widget.overlay,
-      'width': width,
-      'orientation': MediaQuery.orientationOf(context).name,
-      'posture': posture.kind.name,
-      'sideWidth': widget.sideWidth,
-      'scale': MediaQuery.textScalerOf(context).scale(17),
+      if (!isList) ...{
+        'width': width,
+        'orientation': MediaQuery.orientationOf(context).name,
+        'posture': posture.kind.name,
+        'sideWidth': widget.sideWidth,
+        'scale': MediaQuery.textScalerOf(context).scale(17),
+      },
       'actions': [
         for (final (i, action) in widget.actions.indexed) _action(action, '$i')
       ],
@@ -526,7 +531,13 @@ class _NativeTopBarState extends State<NativeTopBar>
     };
     // Keep only the message snapshot. A JSON copy would duplicate entire
     // lists and the contents of secure form fields on every keystroke.
-    if (!const DeepCollectionEquality().equals(_state, next)) {
+    // Send deactivation once. While a player toolbar is hidden or covered by
+    // a modal, its clock keeps ticking. Resume with the latest full snapshot.
+    final suspendedButtons = control?.data['kind'] == 'buttons' &&
+        !_active &&
+        _state['active'] == false;
+    if (!suspendedButtons &&
+        !const DeepCollectionEquality().equals(_state, next)) {
       _state = next;
       _apply();
     }
@@ -534,7 +545,7 @@ class _NativeTopBarState extends State<NativeTopBar>
     if (!_ready) {
       // Building the fallback form would create a platform view for each
       // individual control just before the native table replaces it.
-      if (control?.data['kind'] == 'list') return const SizedBox.expand();
+      if (isList) return const SizedBox.expand();
       return _scope.fallback;
     }
     if (control != null) {
