@@ -204,7 +204,7 @@ Widget buildLockButton(LiveRoomController controller) {
     final locked = controller.lockControlsState.value;
     return Center(
       child: IosActionBar(
-        fullscreenOverlay: true,
+        playerOverlay: true,
         width: 44,
         height: 44,
         floating: true,
@@ -257,7 +257,7 @@ Widget buildControls(
         buildPlayerSuperChatOverlay(controller),
         _buildBufferingIndicator(videoState),
         buildPlayerGestureLayer(controller),
-        _buildNormalBottomBar(
+        buildNormalBottomBar(
           controller,
           isPortrait: isPortrait,
           volumeButtonKey: volumeButtonKey,
@@ -657,15 +657,20 @@ Widget _playerActionBar(
   final muted = controller.mutedState.value;
   final danmaku = controller.showDanmakuState.value;
   return IosActionBar(
-    fullscreenOverlay: fullscreen,
-    canInteract: fullscreen ? () => _canInteractWithFullBar(controller) : null,
+    playerOverlay: true,
+    canInteract: () => fullscreen
+        ? _canInteractWithFullBar(controller)
+        : !controller.fullScreenState.value &&
+            controller.showControlsState.value,
+    padding:
+        fullscreen ? EdgeInsets.zero : const EdgeInsets.fromLTRB(8, 0, 8, 8),
     floating: true,
     dark: true,
     eager: true,
     visible: visible,
     splitAt: 3,
     status: controller.liveDuration.value,
-    statusLeading: fullscreen,
+    statusLeading: true,
     actions: [
       IosAction('刷新直播间', 'arrow.clockwise', controller.refreshRoom),
       IosAction(
@@ -891,7 +896,7 @@ Widget _buildFullscreenGlassTextButton({
   );
 }
 
-Widget _buildNormalBottomBar(
+Widget buildNormalBottomBar(
   LiveRoomController controller, {
   required bool isPortrait,
   required GlobalKey volumeButtonKey,

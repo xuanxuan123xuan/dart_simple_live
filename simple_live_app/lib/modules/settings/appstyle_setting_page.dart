@@ -314,7 +314,7 @@ class _NativeTabsSettingState extends State<_NativeTabsSetting> {
               () => SettingsSwitch(
                 title: "iOS 原生液态玻璃（实验性）",
                 subtitle:
-                    "用于顶部导航栏、底部标签栏、栏内搜索和菜单，以及直播全屏时的锁定键和底部控制栏。不可用时自动使用原有样式。",
+                    "用于顶部导航栏、底部标签栏、栏内搜索和菜单，以及直播画面底部控制栏和全屏锁定键。不可用时自动使用原有样式。",
                 value: settings.iosNativeTabs.value,
                 onChanged: settings.setIosNativeTabs,
               ),

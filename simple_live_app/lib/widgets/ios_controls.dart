@@ -83,7 +83,7 @@ class IosActionBar extends StatelessWidget {
       this.status,
       this.statusLeading = false,
       this.visible = true,
-      this.fullscreenOverlay = false,
+      this.playerOverlay = false,
       this.canInteract,
       this.padding = EdgeInsets.zero});
   final List<IosAction> actions;
@@ -102,19 +102,18 @@ class IosActionBar extends StatelessWidget {
   final bool statusLeading;
   final bool visible;
 
-  /// Fullscreen playback controls share the navigation bar's UIKit session.
-  final bool fullscreenOverlay;
+  /// Player controls share the navigation bar's UIKit session in both layouts.
+  final bool playerOverlay;
   final ValueGetter<bool>? canInteract;
   final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
-    if (actions.isEmpty ||
-        (!fullscreenOverlay && IosNativeTabs.navigationOnly)) {
+    if (actions.isEmpty || (!playerOverlay && IosNativeTabs.navigationOnly)) {
       return fallback;
     }
     final callbacks = <String, IosAction>{};
-    final bar = fullscreenOverlay ? AdaptiveBar.new : AdaptiveBar.content;
+    final bar = playerOverlay ? AdaptiveBar.new : AdaptiveBar.content;
     return bar(
       fallback: fallback,
       native: NativeTopBar(

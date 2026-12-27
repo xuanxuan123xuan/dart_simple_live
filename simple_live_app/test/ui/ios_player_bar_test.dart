@@ -33,6 +33,9 @@ class _Player extends LiveRoomController {
 
   @override
   void setDanmakuVisible(bool visible) => showDanmakuState.value = visible;
+
+  @override
+  Future<void> enterFullScreen() async => fullScreenState.value = true;
 }
 
 void main() {
@@ -93,6 +96,19 @@ void main() {
 
   for (final enabled in [false, true]) {
     final reason = enabled ? '原生视图创建失败' : '关闭原生导航';
+    testWidgets('$reason 时非全屏底栏保留 Flutter 控件', (tester) async {
+      final player = _Player()..showControlsState.value = true;
+      final host = await mount(
+        tester,
+        buildNormalBottomBar(player,
+            isPortrait: true, volumeButtonKey: GlobalKey()),
+        enabled: enabled,
+        failCreate: enabled,
+      );
+      expect(host.calls, isEmpty);
+      expect(find.byTooltip('全屏'), findsWidgets);
+    });
+
     testWidgets('$reason 时全屏锁定键和底栏保留 Flutter 控件', (tester) async {
       final player = _Player()
         ..fullScreenState.value = true
@@ -112,6 +128,49 @@ void main() {
       await tester.tap(find.byIcon(Icons.lock_open_outlined));
       await tester.pumpAndSettle();
       expect(player.lockControlsState.value, isTrue);
+    });
+  }
+
+  for (final portrait in [false, true]) {
+    testWidgets('非全屏${portrait ? '竖屏' : '横屏'}底栏跟随原生导航并保留对应操作', (tester) async {
+      final player = _Player()
+        ..showControlsState.value = true
+        ..currentQualityInfo.value = '蓝光'
+        ..currentLineInfo.value = '线路2 FLV';
+      final host = await mount(
+        tester,
+        buildNormalBottomBar(player,
+            isPortrait: portrait, volumeButtonKey: GlobalKey()),
+      );
+      expect(host.calls, isNotEmpty);
+      final control = host.state['control'] as Map;
+      expect(control['floating'], isTrue);
+      expect(control['statusLeading'], isTrue);
+      expect(host.state['dark'], isTrue);
+      final items = control['items'] as List;
+      expect(items.map((item) => item['label']), [
+        '刷新直播间',
+        '开启弹幕',
+        '弹幕设置',
+        '调节音量',
+        if (!portrait) ...['蓝光', '线路2 FLV'],
+        '全屏',
+      ]);
+      await host.intent('3', {
+        'frame': [100, 2, 44, 44]
+      });
+      expect(player.volumeAnchor, const Rect.fromLTWH(108, 146, 44, 44));
+      player.showControlsState.value = false;
+      await host.intent('1');
+      expect(player.showDanmakuState.value, isFalse);
+      await tester.pumpAndSettle();
+      expect(host.state['active'], isFalse);
+      player.showControlsState.value = true;
+      await tester.pumpAndSettle();
+      await host.intent(items.last['id']);
+      expect(player.fullScreenState.value, isTrue);
+      await host.intent('1');
+      expect(player.showDanmakuState.value, isFalse);
     });
   }
 
