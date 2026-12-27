@@ -13,6 +13,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/live_room/player/native_player_volume.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_chat_tabs.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_controller.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
@@ -939,57 +940,10 @@ class _ChatPanelState extends State<_ChatPanel> {
             ],
             selectedIndex: chatRoomIndex,
             onSelected: onSelect,
-            fallback: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 6,
-                children: List.generate(rooms.length, (i) {
-                  final room = rooms[i];
-                  final selected = i == chatRoomIndex;
-                  return GestureDetector(
-                    onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: selected ? Colors.white30 : Colors.transparent,
-                        ),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Image.asset(
-                            room.site.logo,
-                            width: 20,
-                            height: 20,
-                            opacity: selected
-                                ? const AlwaysStoppedAnimation(1)
-                                : const AlwaysStoppedAnimation(0.5),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            room.userName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: selected ? Colors.white : Colors.white54,
-                              fontSize: 13,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ),
+            fallback: MultiRoomChatTabs(
+              rooms: rooms,
+              selectedIndex: chatRoomIndex,
+              onSelected: onSelect,
             ),
           ),
           Obx(() {
