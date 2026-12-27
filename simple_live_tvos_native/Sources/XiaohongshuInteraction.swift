@@ -98,7 +98,8 @@ struct XiaohongshuInteraction {
             if recent.count > 1000 { seen.remove(recent.removeFirst()) }
             events.append(DanmakuEvent(
                 id: id.isEmpty ? UUID().uuidString : id, room: RoomKey(provider: .xiaohongshu, roomId: roomID),
-                userName: author, message: message, color: DanmakuColor(red: 255, green: 255, blue: 255), spans: [.text(message)]
+                userName: author, message: message, color: DanmakuColor(red: 255, green: 255, blue: 255),
+                spans: DanmakuEmoji.xiaohongshu(message)
             ))
         }
         guard validMessage || comments.isEmpty else { throw LiveProviderError.invalidResponse }

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:simple_live_core/simple_live_core.dart';
+import 'package:simple_live_core/src/danmaku/xiaohongshu_emoji_assets.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -213,6 +214,64 @@ void main() {
     expect(zeroViewers.viewerCount, 0);
     expect(zeroViewers.hasViewerCount, isTrue);
     expect(zeroViewers.nextRequestInterval, const Duration(seconds: 5));
+  });
+
+  test('preserves Redmoji positions and only deduplicates the URL list',
+      () async {
+    const message = '😀[笑哭R][捂脸R][未知R][笑哭R]结束';
+    const laugh = 'https://picasso-static.xiaohongshu.com/fe-platform/'
+        'ca75b2fc85b0a3e171fe5df1cbf90efdcd3ba571.png';
+    const facepalm = 'https://picasso-static.xiaohongshu.com/fe-platform/'
+        '83278234fdeb5c36682334f6eb756d243ee62201.png';
+    final chats = <LiveMessage>[];
+    final receiver = XiaohongshuDanmaku()..onMessage = chats.add;
+    await receiver.start(XiaohongshuDanmakuArgs(
+      roomId: 'emoji',
+      fetchPage: (_) async => XiaohongshuInteractionPage.fromResponse({
+        'comments': [
+          {'desc': message},
+          {'desc': '[笑哭][未知R]😀'},
+        ],
+      }),
+    ));
+    await receiver.stop();
+
+    expect(chats.first.message, message);
+    expect(chats.first.imageUrls, [laugh, facepalm]);
+    final spans = chats.first.spans!;
+    expect(spans.map((s) => s.text ?? s.imageUrl),
+        ['😀', laugh, facepalm, '[未知R]', laugh, '结束']);
+    expect(spans.map((s) => s.text ?? s.fallbackText).join(), message);
+    expect(chats.last.message, '[笑哭][未知R]😀');
+    expect(chats.last.spans, isNull);
+    expect(chats.last.imageUrls, isNull);
+  });
+
+  test('all official Xiaohongshu tokens round trip as image spans', () async {
+    expect(xiaohongshuEmojiAssets.keys,
+        containsAll(['[doge]', '[蹲后续H]', '[惊吓H]', '[天幕R]']));
+    final chats = <LiveMessage>[];
+    final receiver = XiaohongshuDanmaku()..onMessage = chats.add;
+    await receiver.start(XiaohongshuDanmakuArgs(
+      roomId: 'all-emoji',
+      fetchPage: (_) async => XiaohongshuInteractionPage.fromResponse({
+        'comments': [
+          {'desc': xiaohongshuEmojiAssets.keys.join()},
+        ],
+      }),
+    ));
+    await receiver.stop();
+
+    final spans = chats.single.spans!;
+    expect(spans.map((s) => s.fallbackText), xiaohongshuEmojiAssets.keys);
+    expect(spans.map((s) => s.imageUrl), xiaohongshuEmojiAssets.values);
+    for (final url in xiaohongshuEmojiAssets.values) {
+      final uri = Uri.parse(url);
+      expect(uri.scheme, 'https');
+      expect(uri.host,
+          isIn(['picasso-static.xiaohongshu.com', 'fe-video-qc.xhscdn.com']));
+      expect(uri.path, startsWith('/fe-platform/'));
+    }
   });
 
   test('starts at cursor zero, advances to endTimestamp, and deduplicates',

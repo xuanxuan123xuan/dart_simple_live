@@ -1,8 +1,23 @@
 import Foundation
+import SimpleLiveTVOSCore
 import XCTest
 @testable import SimpleLiveTVOS
 
 final class XiaohongshuInteractionTests: XCTestCase {
+    func testRedmojiPreservesUnknownTextAndRepeatedImages() throws {
+        var receiver = XiaohongshuInteraction(roomID: "12345678")
+        let message = "😀[笑哭R][天幕R][笑哭][笑哭R]"
+        let batch = try receiver.consume(JSONObject(["data": ["comments": [["desc": message]]]]))
+        let event = try XCTUnwrap(batch.events.first)
+        let laugh = try XCTUnwrap(URL(string: "https://picasso-static.xiaohongshu.com/fe-platform/ca75b2fc85b0a3e171fe5df1cbf90efdcd3ba571.png"))
+        let tent = try XCTUnwrap(URL(string: "https://fe-video-qc.xhscdn.com/fe-platform/7642341e830f97c45f3261b9adee8b5a7336499d.png"))
+        XCTAssertEqual(event.message, message)
+        XCTAssertEqual(event.spans, [.text("😀"), .image(url: laugh, fallbackText: "[笑哭R]"),
+                                     .image(url: tent, fallbackText: "[天幕R]"), .text("[笑哭]"),
+                                     .image(url: laugh, fallbackText: "[笑哭R]")])
+        XCTAssertFalse(DanmakuStickerURL.permits(URL(string: "https://picasso-static.xiaohongshu.com/other/a.png")!))
+    }
+
     func testRoomIsolationIDFallbackCursorAndAudience() throws {
         var first = XiaohongshuInteraction(roomID: "12345678")
         var second = XiaohongshuInteraction(roomID: "22345678")

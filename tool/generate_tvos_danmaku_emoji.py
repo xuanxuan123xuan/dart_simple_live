@@ -15,6 +15,7 @@ TABLES = {
     "common": [("common", "commonEmojiAssets", "urls")],
     "douyu": [("douyu", "douyuEmojiAssets", "urls")],
     "huya": [("huya", "huyaEmojiAssets", "urls")],
+    "xiaohongshu": [("xiaohongshu", "xiaohongshuEmojiAssets", "urls")],
     "kuaishou": [
         ("kuaishou", "kuaishouEmojiAssets", "web"),
         ("kuaishou_mobile", "kuaishouMobileEmojiAssets", "mobile"),

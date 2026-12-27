@@ -17,6 +17,10 @@ enum DanmakuEmoji {
         }
     }
 
+    static func xiaohongshu(_ message: String) -> [DanmakuSpan] {
+        spans(in: message, matching: shortToken) { XiaohongshuDanmakuEmojiAssets.urls[$0] }
+    }
+
     static func kuaishou(_ message: String, panel: [String: String]) -> [DanmakuSpan] {
         spans(in: message, matching: kuaishouToken) { token in
             var candidates = [token]
@@ -87,6 +91,9 @@ enum DanmakuStickerURL {
         if isBilibili(host) || host == "shark2.douyucdn.cn"
             || host == "cdnfile2.msstatic.com" || host == "materials-g-ai.msstatic.com" { return true }
         if kuaishouHosts.contains(host) { return true }
+        if host == "picasso-static.xiaohongshu.com" || host == "fe-video-qc.xhscdn.com" {
+            return url.path.hasPrefix("/fe-platform/")
+        }
         return host == "cdn.jsdelivr.net" && url.path.hasPrefix("/gh/twitter/twemoji@14.0.2/assets/72x72/")
     }
 

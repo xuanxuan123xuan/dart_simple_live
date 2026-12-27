@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show HttpDate;
 
 import 'package:simple_live_core/src/common/core_error.dart';
+import 'package:simple_live_core/src/danmaku/xiaohongshu_emoji_assets.dart';
 import 'package:simple_live_core/src/interface/live_danmaku.dart';
 import 'package:simple_live_core/src/model/live_message.dart';
 
@@ -321,13 +322,43 @@ class XiaohongshuDanmaku implements LiveDanmaku {
       final fingerprint = _fingerprint(comment);
       if (!_seen.add(fingerprint)) continue;
       if (_seen.length > 1000) _seen.remove(_seen.first);
+      final spans = _emojiSpans(comment.message);
       onMessage?.call(LiveMessage(
         type: LiveMessageType.chat,
         userName: comment.userName,
         message: comment.message,
         color: LiveMessageColor.white,
+        spans: spans,
+        imageUrls: spans
+            ?.map((span) => span.imageUrl)
+            .whereType<String>()
+            .toSet()
+            .toList(),
       ));
     }
+  }
+
+  static final _emojiToken = RegExp(r'\[[^\[\]\r\n]{1,16}\]');
+
+  static List<LiveMessageSpan>? _emojiSpans(String message) {
+    if (!message.contains('[')) return null;
+    final spans = <LiveMessageSpan>[];
+    var start = 0;
+    for (final match in _emojiToken.allMatches(message)) {
+      final token = match.group(0)!;
+      final url = xiaohongshuEmojiAssets[token];
+      if (url == null) continue;
+      if (start < match.start) {
+        spans.add(LiveMessageSpan.text(message.substring(start, match.start)));
+      }
+      spans.add(LiveMessageSpan.image(url, fallbackText: token));
+      start = match.end;
+    }
+    if (spans.isEmpty) return null;
+    if (start < message.length) {
+      spans.add(LiveMessageSpan.text(message.substring(start)));
+    }
+    return spans;
   }
 
   String _fingerprint(XiaohongshuComment comment) {
