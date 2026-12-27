@@ -314,7 +314,7 @@ class _NativeTabsSettingState extends State<_NativeTabsSetting> {
               () => SettingsSwitch(
                 title: "iOS 原生液态玻璃（实验性）",
                 subtitle:
-                    "仅用于顶部导航栏、底部标签栏和栏内搜索、菜单。列表、表单和播放器操作保留应用原有样式。不可用时自动使用 Flutter 导航。",
+                    "用于顶部导航栏、底部标签栏、栏内搜索和菜单，以及直播全屏时的锁定键和底部控制栏。不可用时自动使用原有样式。",
                 value: settings.iosNativeTabs.value,
                 onChanged: settings.setIosNativeTabs,
               ),

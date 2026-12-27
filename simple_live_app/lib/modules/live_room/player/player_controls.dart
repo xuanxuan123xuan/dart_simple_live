@@ -194,22 +194,34 @@ Widget buildDesktopPlayerWindow({
   );
 }
 
+bool _lockButtonVisible(LiveRoomController controller) =>
+    controller.lockControlsState.value
+        ? controller.showLockEdgeState.value
+        : controller.showControlsState.value;
+
 Widget buildLockButton(LiveRoomController controller) {
   return Obx(() {
     final locked = controller.lockControlsState.value;
-    final visible = locked
-        ? controller.showLockEdgeState.value
-        : controller.showControlsState.value;
     return Center(
-      child: IosGlassButton(
+      child: IosActionBar(
+        fullscreenOverlay: true,
+        width: 44,
+        height: 44,
         floating: true,
         dark: true,
         eager: true,
-        action: IosAction(
-          locked ? '解锁控件' : '锁定控件',
-          locked ? 'lock.fill' : 'lock.open',
-          visible ? controller.setLockState : null,
-        ),
+        visible: _lockButtonVisible(controller),
+        canInteract: () =>
+            controller.fullScreenState.value &&
+            controller.lockControlsState.value == locked &&
+            _lockButtonVisible(controller),
+        actions: [
+          IosAction(
+            locked ? '解锁控件' : '锁定控件',
+            locked ? 'lock.fill' : 'lock.open',
+            controller.setLockState,
+          ),
+        ],
         fallback: GlassSurface(
           role: GlassSurfaceRole.platformViewControl,
           radius: 18,
@@ -483,6 +495,11 @@ Widget _controlBar({
   );
 }
 
+bool _canInteractWithFullBar(LiveRoomController controller) =>
+    controller.fullScreenState.value &&
+    controller.showControlsState.value &&
+    !controller.lockControlsState.value;
+
 Widget buildFullTopBar(
   LiveRoomController controller, {
   required EdgeInsets padding,
@@ -507,10 +524,7 @@ Widget buildFullTopBar(
           overlay: true,
           insets: padding,
           visible: visible,
-          canInteract: () =>
-              controller.fullScreenState.value &&
-              controller.showControlsState.value &&
-              !controller.lockControlsState.value,
+          canInteract: () => _canInteractWithFullBar(controller),
           backLabel: '退出全屏',
           onBack: controller.exitPlayerWindowMode,
           actions: [
@@ -643,6 +657,8 @@ Widget _playerActionBar(
   final muted = controller.mutedState.value;
   final danmaku = controller.showDanmakuState.value;
   return IosActionBar(
+    fullscreenOverlay: fullscreen,
+    canInteract: fullscreen ? () => _canInteractWithFullBar(controller) : null,
     floating: true,
     dark: true,
     eager: true,
@@ -998,18 +1014,17 @@ Widget _buildSideLockButton(
   required bool alignLeft,
 }) {
   return Obx(() {
-    final visible = controller.lockControlsState.value
-        ? controller.showLockEdgeState.value
-        : controller.showControlsState.value;
     return Positioned(
       top: 0,
       bottom: 0,
       left: alignLeft ? padding.left + 32 : null,
       right: alignLeft ? null : padding.right + 32,
       child: PlayerControlTransition(
-        visible: visible,
+        visible: _lockButtonVisible(controller),
         hiddenOffset: Offset(alignLeft ? -6 : 6, 0),
-        child: buildLockButton(controller),
+        // Bound the UIKit placeholder during transitions without stretching
+        // the smaller Flutter fallback.
+        child: LimitedBox(maxWidth: 44, child: buildLockButton(controller)),
       ),
     );
   });

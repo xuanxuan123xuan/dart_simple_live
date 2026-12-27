@@ -31,6 +31,83 @@ class _Player extends LiveRoomController {
 void main() {
   tearDown(() => Get.reset());
 
+  Future<TopBarHost> mount(WidgetTester tester, Widget child,
+      {bool enabled = true, bool failCreate = false}) async {
+    final tabs = IndexedController()
+      ..items.assignAll(Constant.allHomePages.values);
+    final host = TopBarHost(tester)..failCreate = failCreate;
+    host.messenger.setMockMethodCallHandler(
+      const MethodChannel('simple_live/ios_tabs'),
+      (call) async => call.method == 'configure' ? [0.0, 60.0, 0.0] : true,
+    );
+    await tester.pumpWidget(GetMaterialApp(
+      navigatorObservers: [FlutterSmartDialog.observer],
+      builder: FlutterSmartDialog.init(),
+      home: IosNativeTabs(
+        enabled: enabled,
+        controller: tabs,
+        builder: (_, __) => Scaffold(
+          body: SizedBox(
+            width: 320,
+            height: 200,
+            child: Stack(children: [child]),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(IosNativeTabs.isReady, enabled);
+    expect(IosNativeTabs.contentSession.value, isNull);
+    return host;
+  }
+
+  testWidgets('全屏锁定键跟随原生导航，隐藏时拒绝重复操作', (tester) async {
+    final player = _Player()
+      ..fullScreenState.value = true
+      ..showControlsState.value = true;
+    final host = await mount(tester, buildLockButton(player));
+    expect(host.calls, isNotEmpty);
+    expect(host.state['control']['floating'], isTrue);
+    expect(host.state['control']['items'].single['label'], '锁定控件');
+    await host.intent('0');
+    await host.intent('0');
+    await tester.pumpAndSettle();
+    expect(player.lockControlsState.value, isTrue);
+    expect(host.state['active'], isFalse);
+    player.showLockEdgeState.value = true;
+    await tester.pumpAndSettle();
+    expect(host.state['control']['items'].single['label'], '解锁控件');
+    await host.intent('0');
+    await tester.pumpAndSettle();
+    expect(player.lockControlsState.value, isFalse);
+    expect(player.showControlsState.value, isTrue);
+  });
+
+  for (final enabled in [false, true]) {
+    final reason = enabled ? '原生视图创建失败' : '关闭原生导航';
+    testWidgets('$reason 时全屏锁定键和底栏保留 Flutter 控件', (tester) async {
+      final player = _Player()
+        ..fullScreenState.value = true
+        ..showControlsState.value = true;
+      final host = await mount(
+        tester,
+        Stack(children: [
+          buildLockButton(player),
+          buildFullBottomBar(player,
+              padding: EdgeInsets.zero, volumeButtonKey: GlobalKey()),
+        ]),
+        enabled: enabled,
+        failCreate: enabled,
+      );
+      expect(host.calls, isEmpty);
+      expect(find.byTooltip('刷新直播间'), findsWidgets);
+      await tester.tap(find.byIcon(Icons.lock_open_outlined));
+      await tester.pumpAndSettle();
+      expect(player.lockControlsState.value, isTrue);
+    });
+  }
+
   testWidgets(
       'compact player keeps native actions anchored and rejects hidden taps',
       (tester) async {
@@ -39,38 +116,13 @@ void main() {
       ..showControlsState.value = true
       ..currentQualityInfo.value = '原画'
       ..currentLineInfo.value = '线路1';
-    final tabs = IndexedController()
-      ..items.assignAll(Constant.allHomePages.values);
-    final host = TopBarHost(tester);
-    host.messenger.setMockMethodCallHandler(
-      const MethodChannel('simple_live/ios_tabs'),
-      (call) async => call.method == 'configure' ? [0.0, 60.0, 0.0] : true,
+    final host = await mount(
+      tester,
+      buildFullBottomBar(player,
+          padding: const EdgeInsets.only(bottom: 8),
+          volumeButtonKey: GlobalKey()),
     );
-    final key = GlobalKey();
-    await tester.pumpWidget(GetMaterialApp(
-      navigatorObservers: [FlutterSmartDialog.observer],
-      builder: FlutterSmartDialog.init(),
-      home: IosNativeTabs(
-        nativeContent: true,
-        enabled: true,
-        controller: tabs,
-        builder: (_, __) => Scaffold(
-          body: SizedBox(
-            width: 320,
-            height: 200,
-            child: Stack(children: [
-              buildFullBottomBar(
-                player,
-                padding: const EdgeInsets.only(bottom: 8),
-                volumeButtonKey: key,
-              ),
-            ]),
-          ),
-        ),
-      ),
-    ));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(host.calls, isNotEmpty);
     Map control() => host.state['control'] as Map;
     expect(control()['split'], 3);
     expect(control()['floating'], isTrue);
@@ -84,6 +136,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(control()['items'][1]['selected'], isTrue);
     player.lockControlsState.value = true;
+    await host.intent('1');
+    expect(player.showDanmakuState.value, isTrue);
     await tester.pumpAndSettle();
     expect(host.state['active'], isFalse);
     await host.intent('1');

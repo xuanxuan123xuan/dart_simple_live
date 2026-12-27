@@ -82,11 +82,14 @@ class IosActionBar extends StatelessWidget {
       this.splitAt,
       this.status,
       this.visible = true,
+      this.fullscreenOverlay = false,
+      this.canInteract,
       this.padding = EdgeInsets.zero});
   final List<IosAction> actions;
   final Widget fallback;
   final double height;
   final double? width;
+
   /// Only controls that float above content need their own material.
   final bool floating;
   final bool dark;
@@ -94,18 +97,27 @@ class IosActionBar extends StatelessWidget {
   final int? splitAt;
   final String? status;
   final bool visible;
+
+  /// Fullscreen playback controls share the navigation bar's UIKit session.
+  final bool fullscreenOverlay;
+  final ValueGetter<bool>? canInteract;
   final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) {
-    if (actions.isEmpty || IosNativeTabs.navigationOnly) return fallback;
+    if (actions.isEmpty ||
+        (!fullscreenOverlay && IosNativeTabs.navigationOnly)) {
+      return fallback;
+    }
     final callbacks = <String, IosAction>{};
-    return AdaptiveBar.content(
+    final bar = fullscreenOverlay ? AdaptiveBar.new : AdaptiveBar.content;
+    return bar(
       fallback: fallback,
       native: NativeTopBar(
         back: false,
         dark: dark,
         visible: visible,
+        canInteract: canInteract,
         control: NativeInlineControl({
           'kind': 'buttons',
           'floating': floating,
