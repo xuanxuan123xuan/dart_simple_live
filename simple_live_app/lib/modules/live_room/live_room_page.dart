@@ -1248,35 +1248,21 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     return Obx(() {
       final hasSuperChatTab = controller.site.id == Constant.kBiliBili ||
           controller.site.id == Constant.kHuya;
-      final tabs = <Widget>[];
       final pages = <Widget>[];
       final keys = <String>[];
       void addTab(String key) {
         switch (key) {
           case "chat":
             keys.add(key);
-            tabs.add(const Tab(text: "聊天"));
             pages.add(LiveRoomScrollFade(child: buildChatList()));
             break;
           case "super_chat":
             if (!hasSuperChatTab) return;
             keys.add(key);
-            tabs.add(
-              Tab(
-                child: Text(
-                  controller.superChats.isNotEmpty
-                      ? "${controller.site.id == Constant.kHuya ? "头条" : "SC"}(${controller.superChats.length})"
-                      : controller.site.id == Constant.kHuya
-                          ? "头条"
-                          : "SC",
-                ),
-              ),
-            );
             pages.add(LiveRoomScrollFade(child: buildSuperChats()));
             break;
           case "follow":
             keys.add(key);
-            tabs.add(const Tab(text: "关注"));
             pages.add(buildFollowList());
             break;
           case "contribution_rank":
@@ -1285,11 +1271,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               return;
             }
             keys.add(key);
-            tabs.add(
-              Tab(
-                text: controller.contributionRankTitle,
-              ),
-            );
             pages.add(
               KeepAliveWrapper(
                 child: LiveContributionRankPanel(controller: controller),
@@ -1301,20 +1282,10 @@ class LiveRoomPage extends GetView<LiveRoomController> {
               return;
             }
             keys.add(key);
-            tabs.add(
-              Tab(
-                child: Text(
-                  controller.liveEventFlows.isNotEmpty
-                      ? "动态(${controller.liveEventFlows.length})"
-                      : "动态",
-                ),
-              ),
-            );
             pages.add(LiveRoomScrollFade(child: buildLiveEventFlow()));
             break;
           case "settings":
             keys.add(key);
-            tabs.add(const Tab(text: "设置"));
             pages.add(LiveRoomScrollFade(child: buildSettings()));
             break;
         }
@@ -1323,9 +1294,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
       for (final key in AppSettingsController.instance.liveRoomTabSort) {
         addTab(key);
       }
-      if (tabs.isEmpty) {
+      if (keys.isEmpty) {
         keys.add("chat");
-        tabs.add(const Tab(text: "聊天"));
         pages.add(LiveRoomScrollFade(child: buildChatList()));
       }
       String tabLabel(String key) {
@@ -1353,35 +1323,44 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         }
       }
 
-      final selectedKey = controller.liveRoomSelectedPanelKey.value;
+      final selectedKey = controller.liveRoomSelectedPanelKey;
       final initialIndex =
           keys.contains(selectedKey) ? keys.indexOf(selectedKey) : 0;
       return Expanded(
         child: DefaultTabController(
           key: ValueKey(keys.join("|")),
-          length: tabs.length,
+          length: keys.length,
           initialIndex: initialIndex,
           child: Column(
             children: [
               Builder(
                 builder: (context) {
                   final tabController = DefaultTabController.of(context);
-                  return LiveRoomTabBar(
-                    controller: tabController,
-                    labels: keys.map(tabLabel).toList(growable: false),
-                    keys: keys,
-                    onTabSelected: (index) => _selectLiveRoomTab(
-                      tabController,
-                      keys,
-                      index,
-                    ),
-                    onTabChanged: (index) {
-                      if (index >= 0 && index < keys.length) {
-                        controller.liveRoomSelectedPanelKey.value = keys[index];
-                      }
-                    },
-                    iconBuilder: _liveRoomTabIcon,
-                  );
+                  LiveRoomTabBar buildBar() {
+                    return LiveRoomTabBar(
+                      controller: tabController,
+                      labels: keys.map(tabLabel).toList(growable: false),
+                      keys: keys,
+                      onTabSelected: (index) => _selectLiveRoomTab(
+                        tabController,
+                        keys,
+                        index,
+                      ),
+                      onTabChanged: (index) {
+                        if (index >= 0 && index < keys.length) {
+                          controller.liveRoomSelectedPanelKey = keys[index];
+                        }
+                      },
+                      iconBuilder: _liveRoomTabIcon,
+                    );
+                  }
+
+                  // Counter changes update only the labels, leaving the
+                  // scrollable pages and their filters in place.
+                  return keys.contains("super_chat") ||
+                          keys.contains("event_flow")
+                      ? Obx(buildBar)
+                      : buildBar();
                 },
               ),
               Expanded(
@@ -1402,7 +1381,6 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     int index,
   ) {
     if (index < 0 || index >= keys.length) return;
-    controller.liveRoomSelectedPanelKey.value = keys[index];
     if (tabController.index != index) tabController.animateTo(index);
   }
 
