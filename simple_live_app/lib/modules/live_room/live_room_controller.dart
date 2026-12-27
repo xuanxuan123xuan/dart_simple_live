@@ -52,6 +52,7 @@ import 'package:simple_live_app/services/db_service.dart';
 import 'package:simple_live_app/services/follow_service.dart';
 import 'package:simple_live_app/services/kuaishou_account_service.dart';
 import 'package:simple_live_app/services/local_storage_service.dart';
+import 'package:simple_live_app/services/live_frame_timings.dart';
 import 'package:simple_live_app/services/live_latency_telemetry_service.dart';
 import 'package:simple_live_app/services/live_link_health_collector.dart'
     show didLivePlaybackHostChange;
@@ -971,6 +972,10 @@ class LiveRoomController extends PlayerController
   Timer? _kuaishouContinuousBufferingTimer;
   Timer? _liveLatencyTelemetryTimer;
   final _liveLatencyTelemetryTracker = LiveLatencyTelemetryTracker();
+  late final _liveFrameTimings = LiveFrameTimings((summary) {
+    Log.i('[live-ui] source=${decodedVideoWidth.value}x${decodedVideoHeight.value} '
+        'panel=$liveRoomSelectedPanelKey $summary');
+  });
   static const _liveLatencyTelemetryInterval = Duration(seconds: 30);
   LiveStreamProtocol? _liveLatencyTelemetryProtocol;
   int? _liveLatencyTelemetryRequestRevision;
@@ -1025,6 +1030,7 @@ class LiveRoomController extends PlayerController
     _liveLatencyTelemetryLogWorker = ever<bool>(
       AppSettingsController.instance.logEnable,
       (enabled) {
+        if (!enabled) _liveFrameTimings.stop();
         if (enabled) {
           _scheduleLiveLatencyTelemetrySample(immediate: true);
         } else if (!_playbackDiagnosticsActive) {
@@ -3881,6 +3887,7 @@ class LiveRoomController extends PlayerController
   }
 
   void _stopLiveLatencyTelemetry() {
+    _liveFrameTimings.stop();
     _liveLatencyTelemetryTimer?.cancel();
     _liveLatencyTelemetryTimer = null;
     _liveLatencyTelemetryTracker.reset();
@@ -3916,6 +3923,9 @@ class LiveRoomController extends PlayerController
         _liveLatencyTelemetryRequestRevision == null ||
         _liveLatencyTelemetryLoadGeneration == null) {
       return;
+    }
+    if (Platform.isIOS && AppSettingsController.instance.logEnable.value) {
+      _liveFrameTimings.start();
     }
     final delay = immediate ? Duration.zero : _liveLatencyTelemetryInterval;
     _liveLatencyTelemetryTimer = Timer(

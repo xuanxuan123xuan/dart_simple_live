@@ -211,10 +211,12 @@ public class VideoOutput: NSObject {
     }
 
     texture.render(size)
-    guard notificationSlot.wait(timeout: .now()) == .success else { return }
+    let slot = notificationSlot
+    guard slot.wait(timeout: .now()) == .success else { return }
     DispatchQueue.main.async { [weak self] in
+      // Balance the wait even if the room closed before this callback.
+      slot.signal()
       guard let that = self else { return }
-      that.notificationSlot.signal()
       if let session = that.pictureInPicture,
          let frame = that.texture.copyPixelBuffer()?.takeRetainedValue() {
         session.enqueue(frame)
