@@ -42,7 +42,8 @@ class CategoryPage extends GetView<CategoryController> {
               ),
             ),
           ),
-          body: IosScrollEdge(
+          body: IosScrollEdge.sites(
+            statusBarHeight: MediaQuery.paddingOf(context).top,
             child: GlassBackgroundSource(
               child: ColoredBox(
                 color: scaffoldBackground,

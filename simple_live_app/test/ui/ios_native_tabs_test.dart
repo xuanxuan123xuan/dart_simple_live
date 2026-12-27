@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
+    show ProgressiveBlur;
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
 import 'package:simple_live_app/app/utils.dart';
@@ -906,7 +908,7 @@ void main() {
     expect(IosNativeTabs.reduceTransparency.value, isFalse);
   });
 
-  testWidgets('关注标题、两侧和状态栏在列表滚动与切换多选后仍有固定遮罩', (tester) async {
+  testWidgets('关注标题下的内容渐进模糊，滚动和切换多选不改变模糊范围', (tester) async {
     await mount(tester);
     final host = TopBarHost(tester);
     final scroll = ScrollController();
@@ -925,7 +927,7 @@ void main() {
                           () => NativeTopBar(back: false, title: title.value)),
                       fallback: AppBar(title: const Text('关注')),
                     ),
-                    body: IosScrollEdge(
+                    body: IosScrollEdge.title(
                       child: ListView.builder(
                         controller: scroll,
                         itemCount: 60,
@@ -935,25 +937,58 @@ void main() {
                     ),
                   ),
                 )));
-    final edge = find.byType(IosTopFade);
-    final solid = find.descendant(of: edge, matching: find.byType(ColoredBox));
-    final area = tester.getRect(solid);
-    expect(area, Rect.fromLTWH(0, 0, 800, 47 + host.height));
-    expect(tester.widget<ColoredBox>(solid).color.a, 1);
-    expect(tester.getRect(edge).bottom, area.bottom + 26);
+    final edge = find.byType(ProgressiveBlur);
+    final area = tester.getRect(edge);
+    expect(area, Rect.fromLTWH(0, 0, 800, 47 + host.height + 10));
+    expect(find.byType(IosTopFade), findsNothing);
+    final tint = tester.widget<DecoratedBox>(find.descendant(
+        of: find.byType(IosScrollEdge), matching: find.byType(DecoratedBox)));
+    final gradient = (tint.decoration as BoxDecoration).gradient!;
+    expect(gradient.colors.every((color) => color.a < 1), isTrue);
+    expect(gradient.colors.last.a, 0);
     await tester.dragFrom(Offset(200, area.bottom + 14), const Offset(0, -95));
     await tester.pumpAndSettle();
     expect(scroll.offset, greaterThan(0));
-    expect(tester.getRect(solid), area);
+    expect(tester.getRect(edge), area);
     for (final text in ['已选 3', '同屏（2）']) {
       title.value = text;
       await tester.pumpAndSettle();
       expect(host.state['title'], text);
-      expect(tester.getRect(solid), area);
+      expect(tester.getRect(edge), area);
     }
+    await send(tester, 'accessibilityChanged', {'reduceTransparency': true});
+    expect(edge, findsNothing);
+    expect(find.byType(IosTopFade), findsOneWidget);
+    await send(tester, 'accessibilityChanged', {'reduceTransparency': false});
+    expect(tester.getRect(edge), area);
     settings.iosNativeTabs.value = false;
     await tester.pumpAndSettle();
     expect(edge, findsNothing);
+  });
+
+  testWidgets('平台选择器下方直接透出页面，只在系统状态栏内渐隐', (tester) async {
+    await mount(tester);
+    final inset = 47.0.obs;
+    await push(tester, Obx(() {
+      final system = EdgeInsets.only(top: inset.value);
+      return MediaQuery(
+        data: MediaQueryData(padding: system, viewPadding: system),
+        child: Scaffold(
+          extendBodyBehindAppBar: true,
+          appBar: AppBar(),
+          body: IosScrollEdge.sites(
+            statusBarHeight: system.top,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      );
+    }));
+    expect(find.byType(IosTopFade), findsNothing);
+    expect(tester.getRect(find.byType(ProgressiveBlur)).bottom, inset.value);
+    inset.value = 0;
+    await tester.pumpAndSettle();
+    expect(find.byType(ProgressiveBlur), findsNothing);
+    expect(find.byType(IosTopFade), findsNothing);
   });
 
   testWidgets('分段选择拒绝错误标识和过期事件，失效后回退', (tester) async {

@@ -135,7 +135,8 @@ class HomePage extends GetView<HomeController> {
             onSearch: controller.toSearch,
             sites: tabs.sites,
           ),
-          body: IosScrollEdge(
+          body: IosScrollEdge.sites(
+            statusBarHeight: MediaQuery.paddingOf(context).top,
             child: GlassBackgroundSource(
               child: ColoredBox(
                 color: scaffoldBackground,

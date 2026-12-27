@@ -45,7 +45,7 @@ class _FollowUserPageState extends State<FollowUserPage> {
         native: Obx(() => _nativeBar(context, controller)),
         fallback: _flutterBar(context, controller),
       ),
-      body: IosScrollEdge(
+      body: IosScrollEdge.title(
         child:
             Builder(builder: (bodyContext) => _body(bodyContext, controller)),
       ),

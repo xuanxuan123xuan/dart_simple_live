@@ -59,6 +59,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
   private lazy var bar = UINavigationBar()
   private lazy var item = UINavigationItem()
   private lazy var tabs = NativeSiteTabs(items: [])
+  private var siteGlass: UIVisualEffectView?
   private lazy var field = NativeSearchField(frame: .zero)
   private var backButton: UIButton?
   private var modeButton: UIButton?
@@ -259,8 +260,17 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     } else if let sites = state["sites"] as? [[String: String]] {
       let icons = state["iconOnly"] as? Bool == true
       height = icons ? 44 : 48
-      if tabs.superview == nil {
-        root.addSubview(tabs)
+      if siteGlass == nil {
+        // Only the selector samples the feed. Search has its own glass button.
+        let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        glass.cornerConfiguration = .capsule()
+        tabs.backgroundColor = .clear
+        tabs.selectedSegmentTintColor = .systemFill
+        tabs.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        tabs.frame = glass.contentView.bounds
+        glass.contentView.addSubview(tabs)
+        root.addSubview(glass)
+        siteGlass = glass
         tabs.addAction(UIAction { [weak self] _ in
           guard let self else { return }
           let index = self.tabs.selectedSegmentIndex
@@ -308,7 +318,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       if bar.superview == nil || previous["overlay"] as? Bool != overlay ||
           previous["back"] as? Bool != back {
         let appearance = UINavigationBarAppearance()
-        // Flutter supplies the fixed scroll edge on root pages. Over video
+        // Flutter supplies the soft scroll edge on root pages. Over video
         // only the individual UIKit controls should have glass behind them.
         if overlay || !back {
           appearance.configureWithTransparentBackground()
@@ -338,6 +348,13 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
           visible = Array(actions.prefix(capacity - 1))
           visible.append(["label": "更多", "symbol": "ellipsis", "enabled": true,
                           "children": Array(actions.dropFirst(capacity - 1))])
+        }
+        // Keep the root title centered even when several actions are visible.
+        // Search and filters stay on the right, overflow goes on the left.
+        if !back && !overlay {
+          let leading = visible.count / 2
+          item.leftBarButtonItems = visible.suffix(leading).reversed().map { button($0) }
+          visible.removeLast(leading)
         }
         item.rightBarButtonItems = visible.reversed().map { button($0, showLabel: width >= 390 && visible.count == 1) }
       }
@@ -444,11 +461,11 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       button?.center = CGPoint(x: x + width / 2, y: bounds.midY)
     }
     let margin: CGFloat = width < 360 ? 4 : 10
-    if tabs.superview != nil {
+    if let siteGlass {
       let searchX = width - 10 - side
       let available = max(0, (searchButton == nil ? width - margin : searchX - 8) - margin)
       let w = min(560, available)
-      tabs.frame = CGRect(x: margin + (available - w) / 2, y: 0, width: w, height: bounds.height)
+      siteGlass.frame = CGRect(x: margin + (available - w) / 2, y: 0, width: w, height: bounds.height)
       place(searchButton, x: searchX)
     } else if let picker = modeButton {
       let logo: CGFloat = siteIcon == nil ? 0 : 28
