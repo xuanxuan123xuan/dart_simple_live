@@ -74,6 +74,10 @@ void main() {
       }
       expect(bounds.left, closeTo(right, .01));
       expect(tester.getCenter(find.byIcon(Icons.sort)).dy, bounds.center.dy);
+      final popup = tester.widget<PopupMenuButton<FollowSort>>(
+          find.byType(PopupMenuButton<FollowSort>));
+      expect(popup.borderRadius,
+          const BorderRadius.all(Radius.circular(16)));
       await tester.tap(sort);
       await tester.pumpAndSettle();
       expect(find.byType(GlassOverlaySurface), findsOneWidget);

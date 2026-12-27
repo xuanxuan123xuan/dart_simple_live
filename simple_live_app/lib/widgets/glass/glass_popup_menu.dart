@@ -45,6 +45,7 @@ class GlassPopupMenu<T> extends StatelessWidget {
       padding: _padding,
       position: PopupMenuPosition.under,
       offset: Offset(0, gap),
+      borderRadius: BorderRadius.circular(_radius),
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       elevation: 3,
