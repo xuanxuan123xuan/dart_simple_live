@@ -560,7 +560,7 @@ void main() {
   });
 
   testWidgets(
-      'hide through detail, cancelled back gesture and blocking overlays',
+      'keeps the bar during detail pop, cancelled back gesture and blocking overlays',
       (tester) async {
     await mount(tester);
     final navigator = Get.key.currentState!;
@@ -579,7 +579,7 @@ void main() {
     expect(getState()['visible'], false);
     navigator.pop();
     await tester.pump();
-    expect(getState()['visible'], false);
+    expect(getState()['visible'], true);
     await tester.pumpAndSettle();
     expect(getState()['visible'], true);
     SmartDialog.show(builder: (_) => const Text('blocked'));

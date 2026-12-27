@@ -164,7 +164,8 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       _insets ??= initial;
       setState(() => _ready = true);
       IosNativeTabs._session.value = session;
-      IosNativeTabs._contentSession.value = widget.nativeContent ? session : null;
+      IosNativeTabs._contentSession.value =
+          widget.nativeContent ? session : null;
       _badgeWorker =
           ever(AppUpdateService.instance.updateAvailable, (_) => _sync());
       _watchFrame(session);
@@ -181,8 +182,18 @@ class _IosNativeTabsState extends State<IosNativeTabs>
     if (route == null ||
         !route.isCurrent ||
         route.animation?.isCompleted == false ||
-        route.secondaryAnimation?.isDismissed == false ||
         route.navigator?.userGestureInProgress == true) {
+      return false;
+    }
+    // The root route becomes current as soon as a pushed page starts popping.
+    // Keep the native bar visible during that reverse transition so it does
+    // not blink off between the detail page and the glass-backed root page.
+    // A forward secondary animation still means another page is being pushed
+    // over the root, so the bar remains hidden in that case.
+    final secondary = route.secondaryAnimation;
+    if (secondary != null &&
+        !secondary.isDismissed &&
+        secondary.status != AnimationStatus.reverse) {
       return false;
     }
     return IosNativeTabs.unobstructed;
