@@ -25,7 +25,6 @@ import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/native_player_volume.dart';
-import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
@@ -2663,30 +2662,6 @@ class LiveRoomController extends PlayerController
   Future<dynamic> enablePIP() async {
     await closeFollowHoldPreview();
     return super.enablePIP();
-  }
-
-  bool _iosPipHomeOverlay = false;
-
-  @override
-  Future<void> onIosPipStarted() async {
-    if (!Platform.isIOS || _iosPipHomeOverlay || _roomDisposed) return;
-    if (Get.currentRoute == RoutePath.kIndex) return;
-    if (Get.isRegistered<IndexedController>()) {
-      Get.find<IndexedController>().setIndex(0);
-    }
-    _iosPipHomeOverlay = true;
-    await Get.toNamed(
-      RoutePath.kIndex,
-      arguments: const <String, dynamic>{'initialIndex': 0},
-    );
-  }
-
-  @override
-  Future<void> onIosPipStopped(bool restoring) async {
-    if (!Platform.isIOS || !_iosPipHomeOverlay) return;
-    _iosPipHomeOverlay = false;
-    if (Get.currentRoute == RoutePath.kLiveRoomDetail) return;
-    Get.until((route) => route.settings.name == RoutePath.kLiveRoomDetail);
   }
 
   @override

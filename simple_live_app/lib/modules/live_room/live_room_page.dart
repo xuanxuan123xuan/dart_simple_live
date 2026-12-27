@@ -39,6 +39,33 @@ import 'package:simple_live_app/widgets/status/app_empty_widget.dart';
 import 'package:simple_live_app/widgets/superchat_card.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
+/// Keep the original video mounted for AVKit without painting the texture,
+/// danmaku or controls in the room, or accepting gestures on them.
+class IosPipPlayerSurface extends StatelessWidget {
+  const IosPipPlayerSurface({
+    required this.hidden,
+    required this.child,
+    super.key,
+  });
+
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: Colors.black,
+        child: Visibility(
+          visible: !hidden,
+          maintainState: true,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class LiveRoomPage extends GetView<LiveRoomController> {
   static const double _desktopSidePanelWidth = 300.0;
   static const double _desktopSidePanelCollapsedWidth = 48.0;
@@ -871,6 +898,12 @@ class LiveRoomPage extends GetView<LiveRoomController> {
 
   Widget buildMediaPlayer() {
     final playerContent = _buildMediaPlayerContent();
+    if (Platform.isIOS) {
+      return Obx(() => IosPipPlayerSurface(
+            hidden: controller.hideInlinePlayerForIosPip,
+            child: playerContent,
+          ));
+    }
     if (!Platform.isAndroid) {
       return playerContent;
     }

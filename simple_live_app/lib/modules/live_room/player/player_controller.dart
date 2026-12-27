@@ -166,9 +166,6 @@ mixin PlayerMixin {
 
   Future<void> _finishIosPip(bool restoring) async {
     iosPipActive.value = false;
-    if (!_listeningClosed && !lifecycleClosing) {
-      await onIosPipStopped(restoring);
-    }
     if (_listeningClosed || lifecycleClosing) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!restoring &&
@@ -197,61 +194,6 @@ mixin PlayerMixin {
     }
   }
 
-  Future<void> _startIosPip() async {
-    if (_listeningClosed || lifecycleClosing || iosPipActive.value) return;
-    if (!playerViewReady.value || !player.state.playing) {
-      SmartDialog.showToast('请先播放直播');
-      return;
-    }
-    if (listeningRecordingBusy) {
-      SmartDialog.showToast('请先停止录制');
-      return;
-    }
-    iosPipActive.value = true;
-    bool canStart() =>
-        iosPipActive.value &&
-        !lifecycleClosing &&
-        !_listeningClosed &&
-        videoPresentationEnabled &&
-        player.state.playing;
-    try {
-      await _listening.withSource(() async {
-        if (!canStart()) throw StateError('播放器状态已变化');
-        await _iosPip.start(
-          handle: await player.handle,
-          setVideoEnabled: setListeningVideoEnabled,
-          activateAudio: () async {
-            final service = BackgroundPlaybackService.instance;
-            await service.start(requireAudioSession: true);
-            await service.updatePlaybackState(playing: player.state.playing);
-          },
-          canStart: canStart,
-        );
-        if (iosPipActive.value) {
-          await onIosPipStarted();
-        }
-      });
-    } catch (error) {
-      Log.d('启动 iOS 画中画失败: $error');
-      if (!iosPipActive.value) return;
-      await _finishIosPip(false);
-      if (!_listeningClosed && !lifecycleClosing) {
-        SmartDialog.showToast(switch (error) {
-          UnsupportedError() => '设备不支持小窗播放',
-          PlatformException(code: 'AUDIO_SESSION_START_FAILED') =>
-            '小窗启动失败，无法激活音频会话',
-          PlatformException(code: 'pip_no_window') => '请回到直播间前台后再开启画中画',
-          PlatformException(code: 'pip_start_failed') =>
-            IosPipSession.failureMessage(error),
-          PlatformException(code: 'pip_timeout', message: 'no_frame') =>
-            '小窗未收到视频画面，请刷新直播后重试',
-          PlatformException(code: 'pip_timeout') => '等待系统启动画中画超时',
-          _ => '开启小窗失败，请稍后重试',
-        });
-      }
-    }
-  }
-
   bool get backgroundPlaybackAllowed =>
       iosPipActive.value ||
       shouldContinueLivePlaybackInBackground(
@@ -261,15 +203,6 @@ mixin PlayerMixin {
       );
 
   bool get lifecycleClosing => false;
-
-  /// Called after iOS has created the system PiP session.
-  ///
-  /// A room controller can move its source page out of the way while keeping
-  /// the player alive for the native PiP session.
-  Future<void> onIosPipStarted() async {}
-
-  /// Called after the native PiP session has stopped.
-  Future<void> onIosPipStopped(bool restoring) async {}
 
   /// Waits for the previous single-room owner and for the native video output
   /// itself. The page must use [playerViewReady] before building [Video], so a
@@ -1616,6 +1549,7 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
 
   /// 进入全屏
   Future<void> enterFullScreen() async {
+    if (iosPipActive.value) return;
     if (smallWindowState.value) {
       await exitSmallWindow();
       return;
@@ -2498,13 +2432,76 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
     }
   }
 
+  bool get hideInlinePlayerForIosPip =>
+      iosPipActive.value && !fullScreenState.value;
+
+  @visibleForTesting
+  Future<void> startIosPip() async {
+    if (_listeningClosed || lifecycleClosing || iosPipActive.value) return;
+    if (!playerViewReady.value || !player.state.playing) {
+      SmartDialog.showToast('请先播放直播');
+      return;
+    }
+    if (listeningRecordingBusy) {
+      SmartDialog.showToast('请先停止录制');
+      return;
+    }
+    iosPipActive.value = true;
+    bool canStart() =>
+        iosPipActive.value &&
+        !lifecycleClosing &&
+        !_listeningClosed &&
+        videoPresentationEnabled &&
+        player.state.playing;
+    try {
+      if (fullScreenState.value) await exitFull();
+      if (!iosPipActive.value || _listeningClosed || lifecycleClosing) return;
+      // Commit the black inline surface before changing the video output.
+      // Never hold the source queue while waiting for a UI frame.
+      await WidgetsBinding.instance.endOfFrame
+          .timeout(const Duration(seconds: 2));
+      if (!iosPipActive.value || _listeningClosed || lifecycleClosing) return;
+      await _listening.withSource(() async {
+        if (!canStart()) throw StateError('播放器状态已变化');
+        await _iosPip.start(
+          handle: await player.handle,
+          setVideoEnabled: setListeningVideoEnabled,
+          activateAudio: () async {
+            final service = BackgroundPlaybackService.instance;
+            await service.start(requireAudioSession: true);
+            await service.updatePlaybackState(playing: player.state.playing);
+          },
+          canStart: canStart,
+        );
+      });
+    } catch (error) {
+      Log.d('启动 iOS 画中画失败: $error');
+      if (!iosPipActive.value) return;
+      await _finishIosPip(false);
+      if (!_listeningClosed && !lifecycleClosing) {
+        SmartDialog.showToast(switch (error) {
+          UnsupportedError() => '设备不支持小窗播放',
+          PlatformException(code: 'AUDIO_SESSION_START_FAILED') =>
+            '小窗启动失败，无法激活音频会话',
+          PlatformException(code: 'pip_no_window') => '请回到直播间前台后再开启画中画',
+          PlatformException(code: 'pip_start_failed') =>
+            IosPipSession.failureMessage(error),
+          PlatformException(code: 'pip_timeout', message: 'no_frame') =>
+            '小窗未收到视频画面，请刷新直播后重试',
+          PlatformException(code: 'pip_timeout') => '等待系统启动画中画超时',
+          _ => '开启小窗失败，请稍后重试',
+        });
+      }
+    }
+  }
+
   Future enablePIP() async {
     if (!videoPresentationEnabled) {
       SmartDialog.showToast('请先返回视频');
       return;
     }
     if (Platform.isIOS) {
-      await _startIosPip();
+      await startIosPip();
       return;
     }
     if (!Platform.isAndroid) {
