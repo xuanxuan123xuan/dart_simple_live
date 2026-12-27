@@ -1030,22 +1030,22 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     bool useStaticSurface = false,
     bool showDividers = true,
   }) {
+    const profileRadius = 16.0;
+    final divider = BorderSide(color: Colors.grey.withAlpha(25));
     final content = Container(
-      decoration: showDividers
+      foregroundDecoration: showDividers
           ? BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  color: Colors.grey.withAlpha(25),
-                ),
-                bottom: BorderSide(
-                  color: Colors.grey.withAlpha(25),
-                ),
-              ),
+              border: useStaticSurface
+                  ? Border.fromBorderSide(divider)
+                  : Border.symmetric(horizontal: divider),
+              borderRadius: useStaticSurface
+                  ? BorderRadius.circular(profileRadius)
+                  : null,
             )
           : null,
-      padding: AppStyle.edgeInsetsA8.copyWith(
-        left: 12,
-        right: 12,
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: showDividers ? 8 + divider.width : 8,
       ),
       child: Obx(
         () => Row(
@@ -1118,7 +1118,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     if (useStaticSurface) {
       return _buildStaticGlassPanel(
         context,
-        radius: 16,
+        radius: profileRadius,
         role: GlassSurfaceRole.content,
         child: content,
       );
