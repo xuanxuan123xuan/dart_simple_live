@@ -276,7 +276,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('切换原生导航保持设置样式，减少透明度时覆盖层使用实色', (tester) async {
+  testWidgets('切换原生导航或减少透明度时设置分组保持无底色、无描边', (tester) async {
     await mount(
         tester,
         const Scaffold(
@@ -286,23 +286,27 @@ void main() {
         )));
     final surfaces = find.descendant(
         of: find.byType(SettingsCard), matching: find.byType(Material));
-    Material card() => tester.widgetList<Material>(surfaces).first;
-    final initial = card();
-    expect(initial.color!.a, 1);
+    void expectFlatGroup() {
+      final card = tester.widgetList<Material>(surfaces).first;
+      expect(card.type, MaterialType.transparency);
+      expect(card.color, isNull);
+      expect(card.shape, isNull);
+    }
+
+    expectFlatGroup();
     expect(
         Theme.of(tester.element(find.byType(SettingsCard))).iosGlass, isNull);
     for (final enabled in [false, true]) {
       settings.iosNativeTabs.value = enabled;
       await tester.pumpAndSettle();
-      expect(card().shape, initial.shape);
-      expect(card().color, initial.color);
+      expectFlatGroup();
     }
     final reduce = IosNativeTabs.reduceTransparency as ValueNotifier<bool>;
     addTearDown(() => reduce.value = false);
     reduce.value = true;
     await tester.pumpAndSettle();
-    expect(tester.widgetList<Material>(surfaces).map((m) => m.color!.a),
-        [1.0, 1.0]);
+    expectFlatGroup();
+    expect(tester.widgetList<Material>(surfaces).last.color!.a, 1);
     expect(find.byType(GlassContainer), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });

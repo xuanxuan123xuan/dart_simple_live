@@ -68,8 +68,7 @@ void main() {
     expect(themed.chipTheme, base.chipTheme);
   });
 
-  testWidgets('reduce transparency alone makes cards and overlays opaque',
-      (tester) async {
+  testWidgets('iOS 减少透明度只让覆盖层变实色，设置分组沿用页面背景', (tester) async {
     final session = ValueNotifier<String?>('ready');
     final reduce = IosNativeTabs.reduceTransparency as ValueNotifier<bool>;
     addTearDown(() {
@@ -87,12 +86,15 @@ void main() {
     ));
     final surfaces = find.descendant(
         of: find.byType(SettingsCard), matching: find.byType(Material));
-    expect(tester.widgetList<Material>(surfaces).first.color!.a, lessThan(1));
+    expect(tester.widgetList<Material>(surfaces).first.type,
+        MaterialType.transparency);
+    expect(tester.widgetList<Material>(surfaces).last.color!.a, lessThan(1));
     reduce.value = true;
     await tester.pumpAndSettle();
-    expect(tester.widgetList<Material>(surfaces).map((m) => m.color!.a),
-        [1.0, 1.0]);
-  });
+    expect(tester.widgetList<Material>(surfaces).first.type,
+        MaterialType.transparency);
+    expect(tester.widgetList<Material>(surfaces).last.color!.a, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets(
       'theme follows the native session without resetting routes or input',
