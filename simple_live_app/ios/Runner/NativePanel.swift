@@ -172,7 +172,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
   var canDismissInteractively: Bool {
     dismissible && !submitting && Date().timeIntervalSince(openedAt) >= 1
   }
-  private let surface = UIVisualEffectView()
+  private let surface = UIView()
   private let scroll = UIScrollView()
   private let list = UITableView(frame: .zero, style: .plain)
   private var options: [Payload] = []
@@ -196,7 +196,6 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
     } else if let sheet = sheetPresentationController {
       sheet.detents = data["kind"] as? String == "form" ? [.large()] : [.medium(), .large()]
       sheet.prefersGrabberVisible = dismissible
-      sheet.preferredCornerRadius = 30
     }
     isModalInPresentation = !dismissible
   }
@@ -220,7 +219,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         self.submit(nil)
       }, for: .touchUpInside)
       view.addSubview(mask)
-      surface.layer.cornerRadius = 28
+      surface.layer.cornerRadius = 12
       surface.clipsToBounds = true
     }
     view.addSubview(surface)
@@ -242,7 +241,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
         surface.bottomAnchor.constraint(equalTo: view.bottomAnchor)
       ])
     }
-    let container = surface.contentView
+    let container = surface
     let header = UIStackView()
     header.alignment = .center
     header.spacing = 8
@@ -251,7 +250,8 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
     heading.numberOfLines = 2
     header.addArrangedSubview(heading)
     if dismissible, let cancel = data["cancel"] as? String, !cancel.isEmpty {
-      let close = UIButton(configuration: .glass())
+      let close = UIButton(configuration: .plain())
+      close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
       close.setTitle(cancel, for: .normal)
       close.setContentCompressionResistancePriority(.required, for: .horizontal)
       close.addAction(UIAction { [weak self] _ in self?.submit(nil) }, for: .touchUpInside)
@@ -267,9 +267,10 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
     errorLabel.textColor = .systemRed
     errorLabel.isHidden = true
     actions.addArrangedSubview(errorLabel)
-    for action in data["actions"] as? [Payload] ?? [] {
+    let footerActions = data["actions"] as? [Payload] ?? []
+    for action in footerActions {
       guard let id = action["id"] as? String else { continue }
-      let button = UIButton(configuration: .prominentGlass())
+      let button = UIButton(configuration: footerActions.count == 1 ? .filled() : .plain())
       button.setTitle(action["label"] as? String, for: .normal)
       if action["destructive"] as? Bool == true { button.tintColor = .systemRed }
       button.isEnabled = action["enabled"] as? Bool != false
@@ -310,8 +311,10 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
   @objc private func updateMaterial() {
     let opaque = UIAccessibility.isReduceTransparencyEnabled || NativeGlassAppearance.shared.highContrast
     view.backgroundColor = .clear
-    surface.backgroundColor = opaque ? .systemBackground : .clear
-    surface.effect = opaque ? nil : UIGlassEffect(style: .regular)
+    // A page sheet already owns its presentation material. Custom side
+    // panels and forms need a stable reading surface over the live stream.
+    surface.backgroundColor = side || opaque || data["kind"] as? String == "form"
+      ? .systemBackground : .clear
   }
 
   override func viewWillLayoutSubviews() {
@@ -588,7 +591,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
       }
     case "info": break
     default:
-      var config = UIButton.Configuration.glass()
+      var config = UIButton.Configuration.plain()
       config.title = title
       config.subtitle = subtitle.isEmpty ? nil : subtitle
       config.titleAlignment = .leading
@@ -596,7 +599,7 @@ private final class PanelController: UIViewController, UITableViewDataSource, UI
       config.cornerStyle = .large
       if item["selected"] as? Bool == true {
         config.image = UIImage(systemName: "checkmark.circle.fill")
-        config.baseForegroundColor = .systemBlue
+        config.baseForegroundColor = .tintColor
       } else if let symbol = item["symbol"] as? String {
         config.image = UIImage(systemName: symbol)
       }

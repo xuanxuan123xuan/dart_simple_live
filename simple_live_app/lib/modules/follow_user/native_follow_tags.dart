@@ -115,7 +115,6 @@ class _NativeFollowTagsState extends State<_NativeFollowTags> {
           title: title,
           searchHint: '搜索标签',
           searchText: search,
-          glass: true,
           dark: Theme.of(context).brightness == Brightness.dark,
           items: rows,
           actions: [

@@ -136,7 +136,6 @@ class _SyncServerPickerDialogState extends State<SyncServerPickerDialog> {
     return IosNativeList(
       title: '选择同步站点',
       dark: Theme.of(context).brightness == Brightness.dark,
-      glass: true,
       items: [
         const {'id': 'help', 'kind': 'info', 'label': _probeHelp},
         for (final preset in presets.values)

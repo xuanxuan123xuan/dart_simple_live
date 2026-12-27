@@ -316,7 +316,6 @@ class NativeDanmuSettingsView extends StatelessWidget {
       return IosNativeList(
         bottomInset: inPanel ? 0 : MediaQuery.paddingOf(context).bottom,
         title: inPanel ? '弹幕设置' : null,
-        glass: inPanel,
         dark: Theme.of(context).brightness == Brightness.dark,
         items: rows,
         actions: [

@@ -19,7 +19,6 @@ class IosNativeList extends StatelessWidget {
     this.searchText,
     this.refreshable = false,
     this.refreshing = false,
-    this.glass = false,
     this.dark = false,
     this.bottomInset = 0,
     this.actions = const [],
@@ -31,7 +30,7 @@ class IosNativeList extends StatelessWidget {
   final List<Map<String, Object>> actions;
   final IosListEvent onEvent;
   final String? title, searchHint, searchText;
-  final bool refreshable, refreshing, glass, dark;
+  final bool refreshable, refreshing, dark;
   final double bottomInset;
 
   @override
@@ -41,6 +40,12 @@ class IosNativeList extends StatelessWidget {
           if (!bounds.hasBoundedHeight || !bounds.hasBoundedWidth) {
             return fallback;
           }
+          final theme = Theme.of(context);
+          // The route owns the shape. A list never needs to sample the video
+          // behind it, even when presented as a floating sheet.
+          final panel = ModalRoute.of(context) is _ListRoute;
+          final background =
+              panel ? theme.cardColor : theme.scaffoldBackgroundColor;
           return NativeTopBar(
             back: false,
             dark: dark,
@@ -53,7 +58,9 @@ class IosNativeList extends StatelessWidget {
               if (searchText != null) 'searchText': searchText!,
               'refreshable': refreshable,
               'refreshing': refreshing,
-              'glass': glass,
+              'panel': panel,
+              'background': background.withAlpha(255).toARGB32(),
+              'accent': theme.colorScheme.primary.toARGB32(),
               'bottomInset': bottomInset,
               'contrast': MediaQuery.highContrastOf(context),
             }, (action, args, box) {
@@ -199,6 +206,7 @@ class _ListRoute<T> extends PopupRoute<T> {
   @override
   Widget buildTransitions(BuildContext context, Animation<double> animation,
       Animation<double> secondaryAnimation, Widget child) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
     final offset = side ? const Offset(1, 0) : const Offset(0, 1);
     return SlideTransition(
         position: animation.drive(Tween(begin: offset, end: Offset.zero)

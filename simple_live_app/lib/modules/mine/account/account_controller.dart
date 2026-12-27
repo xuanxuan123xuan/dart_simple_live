@@ -1569,7 +1569,6 @@ class _DouyinCookieFormState extends State<_DouyinCookieForm> {
           return IosNativeList(
             title: '配置抖音 Cookie',
             dark: Theme.of(context).brightness == Brightness.dark,
-            glass: true,
             items: [
               const {
                 'id': 'help',

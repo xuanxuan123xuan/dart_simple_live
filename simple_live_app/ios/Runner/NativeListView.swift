@@ -13,7 +13,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   }
 
   private let registrar: FlutterPluginRegistrar
-  private let surface = UIVisualEffectView()
   private let header = UIStackView()
   private let search = NativeSearchField(frame: .zero)
   private let table = UITableView(frame: .zero, style: .insetGrouped)
@@ -23,15 +22,11 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   private var groups: [Group] = []
   private var headerData: NSDictionary?
   private var heldID: String?
-  private var material: Bool?
-  private var glass = false
-  private var contrast = false
   var send: ((String, [String: Any]) -> Void)?
 
   init(registrar: FlutterPluginRegistrar) {
     self.registrar = registrar
     super.init(frame: .zero)
-    addSubview(surface)
     header.spacing = 6
     header.alignment = .center
     search.autofocus = false
@@ -59,8 +54,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let stack = UIStackView(arrangedSubviews: [header, search, table])
     stack.axis = .vertical
     stack.spacing = 8
-    let content = surface.contentView
-    content.addSubview(stack)
+    addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     header.isLayoutMarginsRelativeArrangement = true
     header.directionalLayoutMargins = .init(top: 6, leading: 12, bottom: 0, trailing: 12)
@@ -68,31 +62,20 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     searchHeight.priority = .defaultHigh
     searchHeight.isActive = true
     NSLayoutConstraint.activate([
-      stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 6),
-      stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-      stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 6),
-      stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -6)
+      stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
+      stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+      stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+      stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6)
     ])
-    NotificationCenter.default.addObserver(self, selector: #selector(updateMaterial),
-      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    surface.frame = bounds
-  }
-
-  @objc private func updateMaterial() {
-    let useGlass = glass && !contrast && !UIAccessibility.isReduceTransparencyEnabled
-    if material != useGlass {
-      surface.effect = useGlass ? UIGlassEffect(style: .regular) : nil
-      material = useGlass
-    }
-    surface.backgroundColor = useGlass ? .clear : .systemGroupedBackground
-    surface.layer.cornerRadius = glass ? 28 : 0
-    surface.clipsToBounds = true
+  private static func opaqueColor(_ value: Any?) -> UIColor? {
+    guard let rgb = (value as? NSNumber)?.uint32Value else { return nil }
+    return UIColor(red: CGFloat((rgb >> 16) & 255) / 255,
+                   green: CGFloat((rgb >> 8) & 255) / 255,
+                   blue: CGFloat(rgb & 255) / 255, alpha: 1)
   }
 
   private func emit(_ id: String, _ event: String, _ value: Any? = nil) {
@@ -111,9 +94,13 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   }
 
   func apply(_ state: [String: Any]) {
-    glass = state["glass"] as? Bool == true
-    contrast = state["contrast"] as? Bool == true
-    updateMaterial()
+    let panel = state["panel"] as? Bool == true
+    let contrast = state["contrast"] as? Bool == true
+    backgroundColor = contrast ? .systemGroupedBackground :
+      (Self.opaqueColor(state["background"]) ?? .systemGroupedBackground)
+    tintColor = contrast ? nil : Self.opaqueColor(state["accent"])
+    layer.cornerRadius = panel ? 12 : 0
+    clipsToBounds = panel
     updateHeader(state)
     let bottom = CGFloat((state["bottomInset"] as? NSNumber)?.doubleValue ?? 0)
     table.contentInset.bottom = bottom
@@ -194,7 +181,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
       for data in buttons {
         guard let id = data["id"] as? String else { continue }
         let name = data["label"] as? String ?? ""
-        var config = UIButton.Configuration.glass()
+        var config = UIButton.Configuration.plain()
         if let symbol = data["symbol"] as? String, let image = UIImage(systemName: symbol) {
           config.image = image
         } else { config.title = name }
@@ -521,7 +508,7 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
       }
     default:
       if let extras = data["actions"] as? [Row], !extras.isEmpty {
-        let menu = UIButton(configuration: .glass())
+        let menu = UIButton(configuration: .plain())
         menu.setImage(UIImage(systemName: "ellipsis"), for: .normal)
         menu.accessibilityLabel = label + "，更多操作"
         menu.showsMenuAsPrimaryAction = true

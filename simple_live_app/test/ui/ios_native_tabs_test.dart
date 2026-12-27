@@ -596,6 +596,52 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('列表底色来自应用主题，面板形状与高对比度和玻璃模式独立', (tester) async {
+    await mount(tester);
+    final host = TopBarHost(tester);
+    final contrast = false.obs;
+    final theme = ThemeData(
+      colorSchemeSeed: Colors.orange,
+      cardColor: const Color(0x88443322),
+      scaffoldBackgroundColor: const Color(0xffeef1fa),
+    );
+    Widget list() => Theme(
+          data: theme,
+          child: Obx(() => MediaQuery(
+                data: MediaQueryData(highContrast: contrast.value),
+                child: IosNativeList(
+                  fallback: const Text('备用'),
+                  items: const [],
+                  onEvent: (_, __, ___) {},
+                ),
+              )),
+        );
+    Map control() => host.state['control'] as Map;
+    await push(tester, Scaffold(body: list()));
+    expect(control()['panel'], isFalse);
+    expect(control()['background'], 0xffeef1fa);
+    expect(control().containsKey('glass'), isFalse);
+    for (final side in [true, false]) {
+      final panel = IosListPanel.show<void>(
+        Get.context!,
+        side: side,
+        child: list(),
+      );
+      await tester.pumpAndSettle();
+      expect(control()['panel'], isTrue);
+      expect(control()['background'], 0xff443322);
+      expect(control()['accent'], theme.colorScheme.primary.toARGB32());
+      expect(control().containsKey('glass'), isFalse);
+      contrast.toggle();
+      await tester.pumpAndSettle();
+      expect(control()['contrast'], contrast.value);
+      expect(control()['panel'], isTrue);
+      Navigator.of(Get.context!).pop();
+      await tester.pumpAndSettle();
+      await panel;
+    }
+  });
+
   testWidgets('原生列表保留连续输入，拒绝过期点击、错误行和重置前的文本', (tester) async {
     await mount(tester);
     final host = TopBarHost(tester);

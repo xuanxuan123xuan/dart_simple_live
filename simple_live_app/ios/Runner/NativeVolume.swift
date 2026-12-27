@@ -42,8 +42,8 @@ final class NativeVolumeBridge: NSObject, UIPopoverPresentationControllerDelegat
     NativeGlassAppearance.shared.track(content)
     content.view.backgroundColor = .clear
     content.preferredContentSize = CGSize(width: 230, height: 66)
-    let mute = UIButton(configuration: .glass())
-    mute.frame = CGRect(x: 12, y: 14, width: 38, height: 38)
+    let mute = UIButton(configuration: .plain())
+    mute.frame = CGRect(x: 8, y: 11, width: 44, height: 44)
     mute.setImage(UIImage(systemName: "speaker.slash.fill"), for: .normal)
     mute.accessibilityLabel = "静音"
     mute.addTarget(self, action: #selector(mutePressed), for: .touchUpInside)
