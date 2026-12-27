@@ -44,6 +44,7 @@ class ChatMessageItem extends StatelessWidget {
 
     final settings = AppSettingsController.instance;
     final emojiEnabled = settings.danmuRenderEmoji.value;
+    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
 
     Widget content(
         {required TextStyle userStyle, required TextStyle messageStyle}) {
@@ -80,8 +81,7 @@ class ChatMessageItem extends StatelessWidget {
                       userStyle:
                           TextStyle(color: Colors.grey, fontSize: textSize),
                       messageStyle: TextStyle(
-                        color:
-                            Get.isDarkMode ? Colors.white : AppColors.black333,
+                        color: isDarkTheme ? Colors.white : AppColors.black333,
                         fontSize: textSize,
                       ),
                     ),
@@ -92,7 +92,7 @@ class ChatMessageItem extends StatelessWidget {
           : content(
               userStyle: TextStyle(color: Colors.grey, fontSize: textSize),
               messageStyle: TextStyle(
-                color: Get.isDarkMode ? Colors.white : AppColors.black333,
+                color: isDarkTheme ? Colors.white : AppColors.black333,
                 fontSize: textSize,
               ),
             ),

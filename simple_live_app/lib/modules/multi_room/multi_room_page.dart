@@ -369,27 +369,35 @@ class MultiRoomPage extends GetView<MultiRoomController> {
   ) {
     return Padding(
       padding: EdgeInsets.all(gap),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: _tileAt(0, rooms, loadDanmaku: true),
-          ),
-          SizedBox(width: gap),
-          Expanded(
-            flex: 2,
-            child: Column(
-              children: [
-                for (var i = 1; i < rooms.length; i += 1) ...[
-                  if (i > 1) SizedBox(height: gap),
-                  Expanded(
-                    child: _tileAt(i, rooms, loadDanmaku: false),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final contentWidth = constraints.maxWidth - gap;
+          final sideWidth = _mainSubSideWidth(contentWidth);
+          final mainWidth =
+              (contentWidth - sideWidth).clamp(0.0, double.infinity).toDouble();
+          return Row(
+            children: [
+              SizedBox(
+                width: mainWidth,
+                child: _tileAt(0, rooms, loadDanmaku: true),
+              ),
+              SizedBox(width: gap),
+              SizedBox(
+                width: sideWidth,
+                child: Column(
+                  children: [
+                    for (var i = 1; i < rooms.length; i += 1) ...[
+                      if (i > 1) SizedBox(height: gap),
+                      Expanded(
+                        child: _tileAt(i, rooms, loadDanmaku: false),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -512,8 +520,12 @@ class MultiRoomPage extends GetView<MultiRoomController> {
         padding: EdgeInsets.all(gap),
         child: LayoutBuilder(
           builder: (ctx, innerConstraints) {
-            final chatWidth =
-                _chatPanelWidth(innerConstraints.maxWidth, gap, chatPanelRatio);
+            final chatWidth = _chatPanelWidth(
+              innerConstraints.maxWidth,
+              gap,
+              chatPanelRatio,
+              minWidth: mainSubLayoutActive ? _multiRoomTileMinWidth : 0,
+            );
             final dragHandle =
                 _buildChatResizeHandle(innerConstraints.maxWidth, gap);
             // 主次布局：左主格 + 右（上次直播间小 + 下聊天区大）。
@@ -585,8 +597,14 @@ class MultiRoomPage extends GetView<MultiRoomController> {
       padding: EdgeInsets.all(gap),
       child: LayoutBuilder(
         builder: (ctx, innerConstraints) {
-          final chatColumnWidth =
-              _chatPanelWidth(innerConstraints.maxWidth, gap, chatPanelRatio);
+          final chatColumnWidth = _chatPanelWidth(
+            innerConstraints.maxWidth,
+            gap,
+            chatPanelRatio,
+            minWidth: mainSubLayoutActive
+                ? _multiRoomTileMinWidth * 2 + gap
+                : _multiRoomTileMinWidth,
+          );
           final dragHandle =
               _buildChatResizeHandle(innerConstraints.maxWidth, gap);
           return Row(
@@ -654,18 +672,34 @@ class MultiRoomPage extends GetView<MultiRoomController> {
   }
 
   static const double _chatResizeHandleWidth = 24;
+  // The native action row needs room for the five primary actions plus the
+  // quality/line controls before it has to collapse them into an overflow menu.
+  static const double _multiRoomTileMinWidth = 352;
+
+  double _mainSubSideWidth(double contentWidth) {
+    if (contentWidth <= 0) return 0;
+    final proportional = contentWidth * 2 / 5;
+    if (proportional >= _multiRoomTileMinWidth) return proportional;
+    return contentWidth < _multiRoomTileMinWidth
+        ? contentWidth
+        : _multiRoomTileMinWidth;
+  }
 
   double _chatPanelWidth(
     double availableWidth,
     double gap,
     double chatPanelRatio,
+    {double minWidth = 0},
   ) {
     final contentWidth = availableWidth - _chatResizeHandleWidth - gap * 2;
     final resizableWidth = contentWidth > 0 ? contentWidth : 0.0;
-    return (resizableWidth * chatPanelRatio).clamp(
-      resizableWidth * 0.2,
-      resizableWidth * 0.6,
-    );
+    if (resizableWidth == 0) return 0;
+    final lowerBound = minWidth.clamp(0.0, resizableWidth).toDouble();
+    final upperBound =
+        (resizableWidth * 0.6).clamp(lowerBound, resizableWidth).toDouble();
+    return (resizableWidth * chatPanelRatio)
+        .clamp(lowerBound, upperBound)
+        .toDouble();
   }
 
   Widget _buildChatResizeHandle(double availableWidth, double gap) {
@@ -875,13 +909,25 @@ class _ChatPanelState extends State<_ChatPanel> {
     final chatController = widget.chatController;
     final chatRoomIndex = widget.chatRoomIndex;
     final onSelect = widget.onSelect;
-    return GlassSurface(
-      role: GlassSurfaceRole.platformViewControl,
-      radius: 8,
-      disablePlatformViewBackdrop: true,
-      fallbackColor: Colors.black.withAlpha(120),
-      child: Column(
-        children: [
+    final parentTheme = Theme.of(context);
+    final darkTheme = parentTheme.copyWith(
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: parentTheme.colorScheme.primary,
+        brightness: Brightness.dark,
+      ),
+    );
+    return Theme(
+      data: darkTheme,
+      child: GlassSurface(
+        role: GlassSurfaceRole.platformViewControl,
+        radius: 8,
+        disablePlatformViewBackdrop: true,
+        fallbackColor: const Color(0xff101114),
+        child: ColoredBox(
+          color: const Color(0xcc101114),
+          child: Column(
+            children: [
           IosSegments(
             dark: true,
             eager: true,
@@ -993,7 +1039,9 @@ class _ChatPanelState extends State<_ChatPanel> {
               );
             }),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
