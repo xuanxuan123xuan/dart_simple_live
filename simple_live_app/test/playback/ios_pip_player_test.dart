@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -45,7 +47,7 @@ void main() {
   const video = ValueKey('inline video');
   late _Room room;
   late List<String> calls;
-  late bool accepted;
+  late Completer<bool> accepted;
   late bool hiddenAtStart;
   late int taps;
 
@@ -54,7 +56,7 @@ void main() {
       ..playerViewReady.value = true
       ..fullScreenState.value = fullscreen;
     calls = [];
-    accepted = true;
+    accepted = Completer<bool>();
     hiddenAtStart = false;
     taps = 0;
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -64,7 +66,7 @@ void main() {
       if (call.method == 'start') {
         hiddenAtStart =
             !room.fullScreenState.value && find.byKey(video).evaluate().isEmpty;
-        return accepted;
+        return accepted.future;
       }
       return null;
     });
@@ -83,6 +85,7 @@ void main() {
           height: 180,
           child: Obx(() => IosPipPlayerSurface(
                 hidden: room.hideInlinePlayerForIosPip,
+                loading: room.iosPipStarting.value,
                 child: GestureDetector(
                   key: video,
                   onTap: () => taps++,
@@ -106,12 +109,18 @@ void main() {
       if (fullscreen) {
         await tester.pump();
         expect(find.byKey(video), findsOneWidget);
+        expect(find.text('小窗加载中'), findsNothing);
         expect(calls, isEmpty);
       }
       await tester.pump(const Duration(milliseconds: 32));
       expect(calls, ['check', 'start']);
       expect(hiddenAtStart, isTrue);
+      expect(find.text('小窗加载中'), findsOneWidget);
+      expect(find.text('聊天'), findsOneWidget);
+      accepted.complete(true);
       await start;
+      await tester.pump();
+      expect(find.text('小窗加载中'), findsNothing);
       expect(room.exits, fullscreen ? 1 : 0);
       expect(room.iosPipActive.value, isTrue);
       expect(find.text('聊天'), findsOneWidget);
@@ -151,13 +160,15 @@ void main() {
 
   testWidgets('failed PiP startup restores the inline player', (tester) async {
     await mount(tester);
-    accepted = false;
     final start = room.startIosPip();
     await tester.pump();
+    expect(find.text('小窗加载中'), findsOneWidget);
     expect(calls, ['check', 'start']);
+    accepted.complete(false);
     await start;
     await tester.pump();
     expect(room.iosPipActive.value, isFalse);
+    expect(find.text('小窗加载中'), findsNothing);
     expect(find.byKey(video), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();

@@ -11,6 +11,7 @@ import 'package:simple_live_app/app/utils.dart';
 import 'package:simple_live_app/models/sync_client_info_model.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/routes/account_route_target.dart';
+import 'package:simple_live_app/routes/ios_pip_room_route.dart';
 import 'package:simple_live_app/routes/kuaishou_login_recommendation.dart';
 import 'package:simple_live_app/routes/route_path.dart';
 import 'package:simple_live_app/services/bilibili_account_service.dart';
@@ -91,6 +92,9 @@ class AppNavigator {
     bool initialDesktopSidePanelCollapsed = false,
     bool replace = false,
   }) async {
+    if (Platform.isIOS && IosPipRoomRoute.isDetachedRoom(site.id, roomId)) {
+      return IosPipRoomRoute.openDetached(replace: replace);
+    }
     final roomKey = "${site.id}_$roomId";
     final lastOpenAt = _lastLiveRoomOpenAt[roomKey];
     final now = DateTime.now();

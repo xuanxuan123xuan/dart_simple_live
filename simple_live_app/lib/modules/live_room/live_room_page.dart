@@ -44,23 +44,46 @@ import 'package:simple_live_core/simple_live_core.dart';
 class IosPipPlayerSurface extends StatelessWidget {
   const IosPipPlayerSurface({
     required this.hidden,
+    required this.loading,
     required this.child,
     super.key,
   });
 
   final bool hidden;
+  final bool loading;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox.expand(
-      child: ColoredBox(
-        color: Colors.black,
-        child: Visibility(
-          visible: !hidden,
-          maintainState: true,
-          child: child,
-        ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: Colors.black),
+          Visibility(
+            visible: !hidden,
+            maintainState: true,
+            child: child,
+          ),
+          if (hidden && loading)
+            const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    '小窗加载中',
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -901,6 +924,7 @@ class LiveRoomPage extends GetView<LiveRoomController> {
     if (Platform.isIOS) {
       return Obx(() => IosPipPlayerSurface(
             hidden: controller.hideInlinePlayerForIosPip,
+            loading: controller.iosPipStarting.value,
             child: playerContent,
           ));
     }

@@ -154,6 +154,14 @@ mixin PlayerMixin {
       !listeningMode.value && !listeningModeChanging.value;
 
   final iosPipActive = false.obs;
+
+  /// The native controller may need a few frames before PiP is accepted.
+  /// Keep this separate so the inline surface can show progress.
+  final iosPipStarting = false.obs;
+  int _iosPipRequest = 0;
+
+  /// Installed only while PiP owns playback after the room has popped.
+  void Function(bool restore)? onDetachedPipEnded;
   bool pausedByIosPip = false;
   late final _iosPip = IosPipSession(
     onControl: (control) async {
@@ -166,6 +174,8 @@ mixin PlayerMixin {
 
   Future<void> _finishIosPip(bool restoring) async {
     iosPipActive.value = false;
+    iosPipStarting.value = false;
+    onDetachedPipEnded?.call(restoring);
     if (_listeningClosed || lifecycleClosing) return;
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (!restoring &&
@@ -185,12 +195,14 @@ mixin PlayerMixin {
 
   Future<void> stopIosPip() async {
     if (!iosPipActive.value) return;
+    // A cancelled native start may complete after the room is reattached.
+    _iosPipRequest++;
     try {
       await _iosPip.stop();
     } catch (error) {
       Log.d('停止画中画失败: $error');
     } finally {
-      await _finishIosPip(true);
+      await _finishIosPip(false);
     }
   }
 
@@ -2446,21 +2458,24 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
       SmartDialog.showToast('请先停止录制');
       return;
     }
+    final request = ++_iosPipRequest;
+    iosPipStarting.value = true;
     iosPipActive.value = true;
-    bool canStart() =>
+    bool isCurrent() =>
+        request == _iosPipRequest &&
         iosPipActive.value &&
         !lifecycleClosing &&
-        !_listeningClosed &&
-        videoPresentationEnabled &&
-        player.state.playing;
+        !_listeningClosed;
+    bool canStart() =>
+        isCurrent() && videoPresentationEnabled && player.state.playing;
     try {
       if (fullScreenState.value) await exitFull();
-      if (!iosPipActive.value || _listeningClosed || lifecycleClosing) return;
+      if (!isCurrent()) return;
       // Commit the black inline surface before changing the video output.
       // Never hold the source queue while waiting for a UI frame.
       await WidgetsBinding.instance.endOfFrame
           .timeout(const Duration(seconds: 2));
-      if (!iosPipActive.value || _listeningClosed || lifecycleClosing) return;
+      if (!isCurrent()) return;
       await _listening.withSource(() async {
         if (!canStart()) throw StateError('播放器状态已变化');
         await _iosPip.start(
@@ -2473,10 +2488,11 @@ mixin PlayerSystemMixin on PlayerMixin, PlayerStateMixin, PlayerDanmakuMixin {
           },
           canStart: canStart,
         );
+        if (isCurrent()) iosPipStarting.value = false;
       });
     } catch (error) {
+      if (!isCurrent()) return;
       Log.d('启动 iOS 画中画失败: $error');
-      if (!iosPipActive.value) return;
       await _finishIosPip(false);
       if (!_listeningClosed && !lifecycleClosing) {
         SmartDialog.showToast(switch (error) {

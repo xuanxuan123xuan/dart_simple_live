@@ -2418,6 +2418,11 @@ class LiveRoomController extends PlayerController
           "定时关闭到点：platform=${Platform.operatingSystem} room=${site.id}/$roomId");
       autoExitEnable.value = false;
       await AppSettingsController.instance.setAutoExitEnable(false);
+      if (onDetachedPipEnded != null) {
+        onDetachedPipEnded!(false);
+        return;
+      }
+      if (iosPipActive.value) await stopIosPip();
       await cancelAutoPipOnLeave();
       await stopBackgroundPlaybackService();
       await liveDanmaku.stop();
@@ -2718,7 +2723,10 @@ class LiveRoomController extends PlayerController
       windowManager.removeListener(this);
     }
     unawaited(cancelAutoPipOnLeave());
-    CurrentRoomService.instance.clearRoom();
+    if (!Get.isRegistered<LiveRoomController>() ||
+        identical(Get.find<LiveRoomController>(), this)) {
+      CurrentRoomService.instance.clearRoom();
+    }
     scrollController.removeListener(scrollListener);
     liveRoomFollowScrollController.dispose();
     liveRoomFollowDialogScrollController.dispose();

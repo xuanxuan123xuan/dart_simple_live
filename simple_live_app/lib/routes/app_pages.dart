@@ -82,6 +82,7 @@ import 'package:simple_live_app/modules/settings/settings_page.dart';
 
 import '../modules/indexed/indexed_page.dart';
 import 'app_navigation.dart';
+import 'ios_pip_room_route.dart';
 import 'route_path.dart';
 
 class AppPages {
@@ -220,17 +221,24 @@ class AppPages {
     //直播间
     GetPage(
       name: RoutePath.kLiveRoomDetail,
-      page: () => const LiveRoomPage(),
+      page: () => Platform.isIOS
+          ? const IosPipRoomRoute(child: LiveRoomPage())
+          : const LiveRoomPage(),
       transition: Platform.isIOS ? Transition.cupertino : null,
       popGesture: Platform.isIOS,
       binding: BindingsBuilder.put(() {
         final args = Get.arguments;
         final site = args is Map<String, dynamic> ? args["site"] : args;
+        final roomId = Get.parameters["roomId"] ?? "";
+        if (Platform.isIOS) {
+          final existing = IosPipRoomRoute.takeDetached(site.id, roomId);
+          if (existing != null) return existing;
+        }
         final initialCollapsed = args is Map<String, dynamic> &&
             args["initialDesktopSidePanelCollapsed"] == true;
         return LiveRoomController(
           pSite: site,
-          pRoomId: Get.parameters["roomId"] ?? "",
+          pRoomId: roomId,
           douyinSecUserId: args is Map<String, dynamic>
               ? args["douyinSecUserId"] as String?
               : null,
@@ -239,7 +247,7 @@ class AppPages {
               : null,
           initialDesktopSidePanelCollapsed: initialCollapsed,
         );
-      }),
+      }, permanent: Platform.isIOS),
     ),
     // 多开同屏
     GetPage(
@@ -248,6 +256,7 @@ class AppPages {
       binding: BindingsBuilder.put(
         () {
           final args = Get.arguments;
+          if (Platform.isIOS) IosPipRoomRoute.closeDetached();
           if (args is MultiRoomLaunchArgs) {
             return MultiRoomController(
               args.rooms,
