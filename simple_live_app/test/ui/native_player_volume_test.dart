@@ -26,6 +26,7 @@ void main() {
       ..items.assignAll(Constant.allHomePages.values);
     await tester.pumpWidget(GetMaterialApp(
         home: IosNativeTabs(
+        nativeContent: true,
       enabled: true,
       controller: tabs,
       builder: (_, __) => const Scaffold(),

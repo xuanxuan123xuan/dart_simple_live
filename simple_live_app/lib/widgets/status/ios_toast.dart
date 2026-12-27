@@ -57,7 +57,7 @@ class IosFeedback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: IosNativeTabs.session,
+        valueListenable: IosNativeTabs.contentSession,
         builder: (context, session, _) => session == null
             ? fallback
             : _FeedbackEntry(

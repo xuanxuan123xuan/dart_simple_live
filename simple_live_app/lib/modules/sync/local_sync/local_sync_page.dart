@@ -31,7 +31,11 @@ class LocalSyncPage extends GetView<LocalSyncController> {
               icon: Icons.qr_code, showLabel: true),
         ],
       ),
-      body: ListenableBuilder(
+      body: IosNativeList.preferFlutter ? _buildFallback() : _buildNativeForm(),
+    );
+  }
+
+  Widget _buildNativeForm() => ListenableBuilder(
         listenable: controller.addressController,
         builder: (context, fallback) => Obx(() {
           final sync = SyncService.instance;
@@ -108,9 +112,7 @@ class LocalSyncPage extends GetView<LocalSyncController> {
           );
         }),
         child: _buildFallback(),
-      ),
-    );
-  }
+      );
 
   Widget _buildFallback() => ListView(
         padding: AppStyle.edgeInsetsA12,

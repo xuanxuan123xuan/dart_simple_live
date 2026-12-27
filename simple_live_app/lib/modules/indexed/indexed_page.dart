@@ -14,7 +14,14 @@ import 'indexed_navigation_layout.dart';
 import 'ios_native_tabs.dart';
 
 class IndexedPage extends GetView<IndexedController> {
-  const IndexedPage({Key? key, this.glassEnabled = true}) : super(key: key);
+  const IndexedPage({
+    super.key,
+    this.glassEnabled = true,
+    this.nativeContent = false,
+  });
+
+  /// Separate from the user's iOS navigation preference.
+  final bool nativeContent;
 
   /// Allows the app-level glass policy to turn the navigation surface off
   /// without changing navigation behavior. The plain Material surface is
@@ -29,6 +36,7 @@ class IndexedPage extends GetView<IndexedController> {
       return Obx(() => IosNativeTabs(
             enabled: AppSettingsController.instance.iosNativeTabs.value,
             controller: controller,
+            nativeContent: nativeContent,
             builder: (_, insets) => _buildRoot(insets, ios: true),
           ));
     }

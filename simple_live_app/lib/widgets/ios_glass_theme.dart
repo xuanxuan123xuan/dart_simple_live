@@ -8,11 +8,13 @@ class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
     required this.fill,
     required this.rim,
     this.reduceTransparency = false,
+    this.navigationOnly = false,
   });
 
   final Color fill;
   final Color rim;
   final bool reduceTransparency;
+  final bool navigationOnly;
 
   ShapeDecoration get capsule => ShapeDecoration(
         color: fill,
@@ -25,6 +27,7 @@ class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
         fill: fill ?? this.fill,
         rim: rim ?? this.rim,
         reduceTransparency: reduceTransparency,
+        navigationOnly: navigationOnly,
       );
 
   @override
@@ -34,11 +37,17 @@ class IosGlassStyle extends ThemeExtension<IosGlassStyle> {
           fill: Color.lerp(fill, other.fill, t)!,
           rim: Color.lerp(rim, other.rim, t)!,
           reduceTransparency: other.reduceTransparency,
+          navigationOnly: other.navigationOnly,
         );
 }
 
 extension IosGlassThemeData on ThemeData {
-  IosGlassStyle? get iosGlass => extension<IosGlassStyle>();
+  // Keep accessibility information available without overriding the
+  // application's controls, input decoration or settings layout.
+  IosGlassStyle? get iosGlass {
+    final style = extension<IosGlassStyle>();
+    return style?.navigationOnly == true ? null : style;
+  }
 }
 
 class IosGlassTheme extends StatelessWidget {
@@ -73,11 +82,15 @@ class IosGlassTheme extends StatelessWidget {
     final dark = base.brightness == Brightness.dark;
     final glass = IosGlassStyle(
       reduceTransparency: highContrast,
+      navigationOnly: IosNativeTabs.navigationOnly,
       fill: highContrast
           ? colors.surfaceContainerHighest
           : colors.onSurface.withAlpha(dark ? 28 : 15),
       rim: colors.onSurface.withAlpha(highContrast ? 140 : (dark ? 57 : 32)),
     );
+    if (glass.navigationOnly) {
+      return base.copyWith(extensions: [...base.extensions.values, glass]);
+    }
     final side = BorderSide(color: glass.rim, width: highContrast ? 1 : 0);
     final input = OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),

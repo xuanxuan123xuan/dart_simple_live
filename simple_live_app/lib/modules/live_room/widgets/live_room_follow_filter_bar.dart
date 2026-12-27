@@ -7,6 +7,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 
 class LiveRoomFollowFilterView extends StatefulWidget {
   const LiveRoomFollowFilterView({
@@ -113,7 +114,7 @@ class LiveRoomFollowFilterBar extends StatelessWidget {
       );
 
   Widget _buildFlutterBar(BuildContext context) {
-    if (!Get.isRegistered<AppSettingsController>()) {
+    if (IosNativeTabs.navigationOnly || !Get.isRegistered<AppSettingsController>()) {
       return _buildFallback(context);
     }
     return Obx(() {

@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:remixicon/remixicon.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
@@ -31,7 +32,10 @@ class ImmersiveVolumeSlider extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: IosNativeTabs.reduceTransparency,
-      builder: (context, reduce, _) => _panel(context, reduce),
+      builder: (context, reduce, _) => _panel(
+        context,
+        reduce || (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS),
+      ),
     );
   }
 

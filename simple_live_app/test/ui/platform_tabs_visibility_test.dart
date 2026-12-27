@@ -155,6 +155,17 @@ void main() {
     expect(find.byIcon(Icons.search), findsNothing);
     expect(host.state['selected'], 0);
     expect(host.state['back'], false);
+    expect(host.state['siteAccent'],
+        Theme.of(tester.element(native)).colorScheme.primary.toARGB32());
+    expect(host.state['contrast'], isFalse);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(highContrast: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(host.state['contrast'], isTrue);
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    await tester.pumpAndSettle();
+    expect(host.state['contrast'], isFalse);
     final original = Sites.visibleSites;
     expect(host.state['sites'].map((item) => item['title']),
         original.map((site) => site.name));

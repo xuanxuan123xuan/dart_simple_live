@@ -68,6 +68,7 @@ void main() {
       navigatorObservers: [FlutterSmartDialog.observer],
       builder: FlutterSmartDialog.init(),
       home: IosNativeTabs(
+        nativeContent: true,
         enabled: true,
         controller: root,
         builder: (_, __) => Scaffold(

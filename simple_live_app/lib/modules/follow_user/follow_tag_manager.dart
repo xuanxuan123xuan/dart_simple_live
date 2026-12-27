@@ -30,10 +30,25 @@ class FollowTagManager extends StatelessWidget {
       );
       return;
     }
+    final query = ''.obs;
     Utils.showBottomSheet(
       title: '标签管理',
       maxHeightFactor: .7,
-      child: manager,
+      child: IosNativeList.preferFlutter
+          ? Column(mainAxisSize: MainAxisSize.min, children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  decoration: const InputDecoration(
+                      labelText: '搜索标签', prefixIcon: Icon(Icons.search)),
+                  onChanged: (value) => query.value = value.trim().toLowerCase(),
+                ),
+              ),
+              Flexible(child: Builder(
+                builder: (context) => manager._buildTags(context, query),
+              )),
+            ])
+          : manager,
     );
   }
 
@@ -188,17 +203,34 @@ class FollowTagManager extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _buildTags(context, null);
+
+  Widget _buildTags(BuildContext context, RxString? query) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
+    // Only changes to follows should rescan tag membership. Typing in
+    // the filter just selects from the tags in the inner observer.
     return Obx(() {
-      final tags = controller.userTagList.toList();
       final counts = <String, int>{};
       for (final user in FollowService.instance.followList) {
         for (final tag in user.tagNames) {
           counts[tag] = (counts[tag] ?? 0) + 1;
         }
       }
+      return _tagRows(context, query, theme, counts);
+    });
+  }
+
+  Widget _tagRows(BuildContext context, RxString? query, ThemeData theme,
+      Map<String, int> counts) {
+    final colors = theme.colorScheme;
+    return Obx(() {
+      final filter = query?.value ?? '';
+      final all = controller.userTagList;
+      final tags = filter.isEmpty
+          ? all.toList()
+          : all.where((tag) => tag.tag.toLowerCase().contains(filter)).toList();
+      // Filtered indices are not positions in the persistent tag order.
+      final canReorder = filter.isEmpty && tags.length > 1;
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -215,7 +247,12 @@ class FollowTagManager extends StatelessWidget {
             label: const Text('新建标签'),
           ),
           const Divider(height: 1),
-          if (tags.isEmpty)
+          if (tags.isEmpty && filter.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('没有匹配的标签', textAlign: TextAlign.center),
+            )
+          else if (tags.isEmpty)
             const Flexible(
               child: SingleChildScrollView(
                 padding: EdgeInsets.symmetric(vertical: 24, horizontal: 16),
@@ -232,6 +269,7 @@ class FollowTagManager extends StatelessWidget {
                 buildDefaultDragHandles: false,
                 itemCount: tags.length,
                 onReorderItem: (from, to) async {
+                  if (!canReorder || query?.value.isNotEmpty == true) return;
                   try {
                     await FollowService.instance.reorderFollowTags(from, to);
                   } catch (error) {
@@ -248,18 +286,18 @@ class FollowTagManager extends StatelessWidget {
                     child: Row(
                       children: [
                         ReorderableDragStartListener(
-                          enabled: tags.length > 1,
+                          enabled: canReorder,
                           index: index,
                           child: Container(
                             width: 48,
                             height: 48,
                             color: Colors.transparent,
                             child: Icon(
-                              tags.length > 1
+                              canReorder
                                   ? Icons.drag_handle
                                   : Icons.label_outline,
                               color: colors.onSurfaceVariant,
-                              semanticLabel: tags.length > 1 ? '拖动排序' : null,
+                              semanticLabel: canReorder ? '拖动排序' : null,
                             ),
                           ),
                         ),
@@ -285,7 +323,7 @@ class FollowTagManager extends StatelessWidget {
                 },
               ),
             ),
-          if (tags.length > 1 && MediaQuery.sizeOf(context).height >= 400)
+          if (canReorder && MediaQuery.sizeOf(context).height >= 400)
             Padding(
               padding: const EdgeInsets.only(top: 8, bottom: 4),
               child: Text('拖动左侧手柄调整标签顺序',

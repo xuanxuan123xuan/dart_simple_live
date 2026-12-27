@@ -19,24 +19,37 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
 
   @override
   Widget build(BuildContext context) {
+    final query = IosNativeList.preferFlutter ? controller.searchQuery : null;
+    final list = ListView(
+      padding: AppStyle.pagePadding(),
+      children: [
+        _buildSwitchSection(),
+        AppStyle.vGap24,
+        _buildKeywordSection(query),
+        AppStyle.vGap24,
+        _buildUserSection(query),
+        AppStyle.vGap24,
+        _buildPresetSection(query),
+      ],
+    );
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       appBar: const PageBar("弹幕屏蔽"),
-      body: _NativeDanmuShield(
-        page: this,
-        fallback: ListView(
-          padding: AppStyle.pagePadding(),
-          children: [
-            _buildSwitchSection(),
-            AppStyle.vGap24,
-            _buildKeywordSection(),
-            AppStyle.vGap24,
-            _buildUserSection(),
-            AppStyle.vGap24,
-            _buildPresetSection(),
-          ],
-        ),
-      ),
+      body: query == null
+          ? _NativeDanmuShield(page: this, fallback: list)
+          : Column(children: [
+              Padding(
+                padding: AppStyle.edgeInsetsH12,
+                child: TextField(
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: '搜索关键词、用户名或预设',
+                  ),
+                  onChanged: (value) => query.value = value.trim().toLowerCase(),
+                ),
+              ),
+              Expanded(child: list),
+            ]),
     );
   }
 
@@ -86,7 +99,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     );
   }
 
-  Widget _buildKeywordSection() {
+  Widget _buildKeywordSection(RxString? query) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -140,6 +153,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
         Obx(
           () => _buildShieldChips(
             items: controller.settingsController.shieldList,
+            query: query?.value ?? '',
             onEdit: (item) => _showEditValueDialog(
               title: "编辑关键词",
               initialValue: item,
@@ -156,7 +170,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     );
   }
 
-  Widget _buildUserSection() {
+  Widget _buildUserSection(RxString? query) {
     final settings = controller.settingsController;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -256,6 +270,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
           final siteId = controller.currentUserSiteId;
           return _buildShieldChips(
             items: controller.currentUserShieldValues,
+            query: query?.value ?? '',
             onEdit: (item) => _showEditValueDialog(
               title: "编辑用户名",
               initialValue: item,
@@ -265,7 +280,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
               onConfirm: (value) =>
                   controller.editUser(item, value, siteId: siteId),
             ),
-            onRemove: (item) => controller.removeUser(item),
+            onRemove: (item) => controller.removeUser(item, siteId: siteId),
             emptyText: "当前分组还没有屏蔽用户名",
           );
         }),
@@ -282,7 +297,7 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
     );
   }
 
-  Widget _buildPresetSection() {
+  Widget _buildPresetSection(RxString? query) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -319,9 +334,12 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
         ),
         AppStyle.vGap12,
         Obx(() {
-          final presets = controller.settingsController.shieldPresetList;
+          final filter = query?.value ?? '';
+          final presets = controller.settingsController.shieldPresetList
+              .where((item) => item.name.toLowerCase().contains(filter))
+              .toList();
           if (presets.isEmpty) {
-            return _buildEmptyBox("还没有保存过屏蔽预设");
+            return _buildEmptyBox(filter.isEmpty ? "还没有保存过屏蔽预设" : "没有匹配的结果");
           }
 
           return SettingsCard(
@@ -385,13 +403,16 @@ class DanmuShieldPage extends GetView<DanmuShieldController> {
 
   Widget _buildShieldChips({
     required Iterable<String> items,
+    required String query,
     required ValueChanged<String> onEdit,
     required ValueChanged<String> onRemove,
     required String emptyText,
   }) {
-    final values = items.toList();
+    final values = query.isEmpty
+        ? items.toList()
+        : items.where((item) => item.toLowerCase().contains(query)).toList();
     if (values.isEmpty) {
-      return _buildEmptyBox(emptyText);
+      return _buildEmptyBox(query.isEmpty ? emptyText : '没有匹配的结果');
     }
 
     return Wrap(

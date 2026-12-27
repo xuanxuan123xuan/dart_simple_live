@@ -40,6 +40,7 @@ class NativeDanmuSettingsView extends StatelessWidget {
           view,
       ],
     );
+    if (IosNativeList.preferFlutter) return fallback;
     final settings = view.controller;
     final viewport = view._resolvePreviewViewportHeight(context);
 

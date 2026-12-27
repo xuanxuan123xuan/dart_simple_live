@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -165,6 +166,11 @@ class _MinePageState extends State<MinePage> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final iconTint = MediaQuery.highContrastOf(context)
+        ? null
+        : (ListTileTheme.of(context).iconColor ??
+                Theme.of(context).colorScheme.onSurfaceVariant)
+            .toARGB32();
     final logo =
         dark ? 'assets/images/logo_dark.png' : 'assets/images/logo.png';
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -178,7 +184,11 @@ class _MinePageState extends State<MinePage> {
         bottom: false,
         child: Obx(() {
           final hasUpdate = AppUpdateService.instance.updateAvailable.value;
+          if (IosNativeList.preferFlutter) {
+            return _buildFallback(logo, bottomInset, hasUpdate);
+          }
           return IosNativeList(
+            grouped: false,
             dark: dark,
             bottomInset: bottomInset,
             items: [
@@ -186,11 +196,18 @@ class _MinePageState extends State<MinePage> {
                 {
                   'id': row.id,
                   'label': row.label,
+                  'disclosure': true,
                   if (row.id == 'about') ...{
                     'asset': logo,
                     'subtitle': '简简单单看直播',
-                  } else
+                  } else ...{
+                    if (iconTint != null) 'iconTint': iconTint,
+                    if (row.icon.fontFamily case final String family)
+                      'iconFamily': family,
+                    'iconCode': row.icon.codePoint,
+                    // Older hosts and builds without the font use SF Symbols.
                     'symbol': row.symbol,
+                  },
                   if (row.id == 'cache') ...{
                     'subtitle': _isClearingCache ? '正在清理缓存…' : _cacheSize,
                     'enabled': !_isClearingCache,
@@ -201,7 +218,9 @@ class _MinePageState extends State<MinePage> {
             onEvent: (id, event, _) {
               if (event == 'tap') _open(id);
             },
-            fallback: _buildFallback(logo, bottomInset, hasUpdate),
+            fallback: Builder(
+              builder: (_) => _buildFallback(logo, bottomInset, hasUpdate),
+            ),
           );
         }),
       ),
@@ -209,24 +228,29 @@ class _MinePageState extends State<MinePage> {
   }
 
   Widget _buildFallback(String logo, double bottomInset, bool hasUpdate) {
-    return ListView(
+    final ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+    final about = ListTile(
+      leading: Image.asset(logo, width: 56, height: 56),
+      title: Text(_rows.first.label, style: const TextStyle(height: 1)),
+      subtitle: const Text('简简单单看直播'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => _open('about'),
+    );
+    final list = ListView(
       primary: false,
       // Let rows scroll behind the floating bar while keeping the last
       // row clear of it at the end of the list.
       padding: AppStyle.edgeInsetsA4.copyWith(bottom: bottomInset),
       children: [
         AppStyle.vGap12,
-        GlassSurface(
-          role: GlassSurfaceRole.content,
-          radius: 20,
-          child: ListTile(
-            leading: Image.asset(logo, width: 56, height: 56),
-            title: Text(_rows.first.label, style: const TextStyle(height: 1)),
-            subtitle: const Text('简简单单看直播'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _open('about'),
+        if (ios)
+          about
+        else
+          GlassSurface(
+            role: GlassSurfaceRole.content,
+            radius: 20,
+            child: about,
           ),
-        ),
         for (final row in _rows.skip(1)) ...[
           Divider(indent: 12, endIndent: 12, color: Colors.grey.withAlpha(25)),
           ListTile(
@@ -262,5 +286,8 @@ class _MinePageState extends State<MinePage> {
         ],
       ],
     );
+    // Paint ink above IndexedPage's opaque background during the handshake
+    // and on devices that use the Flutter list.
+    return ios ? Material(type: MaterialType.transparency, child: list) : list;
   }
 }

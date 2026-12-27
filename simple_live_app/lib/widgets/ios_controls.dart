@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
 class IosAction {
@@ -97,9 +98,9 @@ class IosActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (actions.isEmpty) return fallback;
+    if (actions.isEmpty || IosNativeTabs.navigationOnly) return fallback;
     final callbacks = <String, IosAction>{};
-    return AdaptiveBar(
+    return AdaptiveBar.content(
       fallback: fallback,
       native: NativeTopBar(
         back: false,
@@ -173,10 +174,13 @@ class IosSegments extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty || selectedIndex < 0 || selectedIndex >= items.length) {
+    if (IosNativeTabs.navigationOnly ||
+        items.isEmpty ||
+        selectedIndex < 0 ||
+        selectedIndex >= items.length) {
       return fallback;
     }
-    return AdaptiveBar(
+    return AdaptiveBar.content(
         fallback: fallback,
         native: NativeTopBar(
           back: false,
@@ -223,7 +227,7 @@ class IosGlassSwitch extends StatelessWidget {
   final String? semanticLabel;
 
   @override
-  Widget build(BuildContext context) => AdaptiveBar(
+  Widget build(BuildContext context) => AdaptiveBar.content(
       fallback: fallback,
       native: NativeTopBar(
           back: false,
@@ -266,8 +270,10 @@ class IosGlassSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (max <= min || !value.isFinite) return fallback;
-    return AdaptiveBar(
+    if (IosNativeTabs.navigationOnly || max <= min || !value.isFinite) {
+      return fallback;
+    }
+    return AdaptiveBar.content(
         fallback: fallback,
         native: NativeTopBar(
             back: false,
@@ -332,7 +338,7 @@ class _IosSearchInputState extends State<IosSearchInput> {
   }
 
   @override
-  Widget build(BuildContext context) => AdaptiveBar(
+  Widget build(BuildContext context) => AdaptiveBar.content(
         fallback: TextField(
             controller: _controller,
             decoration: InputDecoration(

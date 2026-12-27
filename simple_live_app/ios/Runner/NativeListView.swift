@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import ImageIO
+import CoreText
 
 private typealias Row = [String: Any]
 private typealias DispatchRow = (String, String, Any?) -> Void
@@ -13,8 +14,9 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
   }
 
   private let registrar: FlutterPluginRegistrar
+  private let stack = UIStackView()
   private let header = UIStackView()
-  private let search = NativeSearchField(frame: .zero)
+  private var search: NativeSearchField?
   private let table: UITableView
   private let refresh = UIRefreshControl()
   private var refreshing = false
@@ -31,9 +33,6 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     super.init(frame: .zero)
     header.spacing = 6
     header.alignment = .center
-    search.autofocus = false
-    search.leftViewMode = .always
-    search.onEdit = { [weak self] in self?.emit("", "search", $0) }
     table.backgroundColor = .clear
     table.contentInsetAdjustmentBehavior = .never
     table.keyboardDismissMode = .onDrag
@@ -42,6 +41,8 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     table.estimatedRowHeight = 64
     table.rowHeight = UITableView.automaticDimension
     table.register(ListCell.self, forCellReuseIdentifier: "row")
+    table.register(ListCell.self, forCellReuseIdentifier: "destination")
+    table.register(ListCell.self, forCellReuseIdentifier: "brand")
     table.allowsSelectionDuringEditing = true
     refresh.addAction(UIAction { [weak self] _ in
       self?.emit("", "refresh")
@@ -53,16 +54,14 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     let press = UILongPressGestureRecognizer(target: self, action: #selector(hold(_:)))
     press.delegate = self
     table.addGestureRecognizer(press)
-    let stack = UIStackView(arrangedSubviews: [header, search, table])
+    stack.addArrangedSubview(header)
+    stack.addArrangedSubview(table)
     stack.axis = .vertical
     stack.spacing = 8
     addSubview(stack)
     stack.translatesAutoresizingMaskIntoConstraints = false
     header.isLayoutMarginsRelativeArrangement = true
     header.directionalLayoutMargins = .init(top: 6, leading: 12, bottom: 0, trailing: 12)
-    let searchHeight = search.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
-    searchHeight.priority = .defaultHigh
-    searchHeight.isActive = true
     NSLayoutConstraint.activate([
       stack.topAnchor.constraint(equalTo: topAnchor, constant: 6),
       stack.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -102,6 +101,7 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
       clipsToBounds = panel
     }
     updateHeader(state)
+    updateSearch(state)
     let bottom = CGFloat((state["bottomInset"] as? NSNumber)?.doubleValue ?? 0)
     if table.contentInset.bottom != bottom { table.contentInset.bottom = bottom }
     if table.verticalScrollIndicatorInsets.bottom != bottom {
@@ -172,6 +172,8 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     if signature != headerData {
       headerData = signature
       header.arrangedSubviews.forEach { $0.removeFromSuperview() }
+      header.isHidden = title.isEmpty && buttons.isEmpty
+      if header.isHidden { return }
       let label = UILabel()
       label.text = title
       label.font = .preferredFont(forTextStyle: .headline)
@@ -195,12 +197,33 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         header.addArrangedSubview(button)
       }
-      header.isHidden = title.isEmpty && buttons.isEmpty
     }
-    let hint = state["searchHint"] as? String
-    search.isHidden = hint == nil
-    search.placeholder = hint
-    search.accessibilityLabel = hint
+  }
+
+  private func updateSearch(_ state: Row) {
+    guard let hint = state["searchHint"] as? String else {
+      search?.isHidden = true
+      return
+    }
+    // Most tables never search. Keep the same field once created so updates
+    // don't interrupt an active keyboard or marked text.
+    if search == nil {
+      let field = NativeSearchField(frame: .zero)
+      field.autofocus = false
+      field.leftViewMode = .always
+      field.onEdit = { [weak self] in self?.emit("", "search", $0) }
+      stack.insertArrangedSubview(field, at: 1)
+      let height = field.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
+      height.priority = .defaultHigh
+      height.isActive = true
+      search = field
+    }
+    guard let search else { return }
+    if search.isHidden { search.isHidden = false }
+    if search.placeholder != hint {
+      search.placeholder = hint
+      search.accessibilityLabel = hint
+    }
     if let text = state["searchText"] as? String, search.markedTextRange == nil,
        search.text != text, !search.isFirstResponder || text.isEmpty {
       search.text = text
@@ -228,9 +251,13 @@ final class NativeListView: UIView, UITableViewDataSource, UITableViewDelegate, 
     return text.isEmpty ? nil : text
   }
   func tableView(_ tableView: UITableView, cellForRowAt path: IndexPath) -> UITableViewCell {
-    let cell = table.dequeueReusableCell(withIdentifier: "row", for: path) as! ListCell
+    let item = key(at: path).flatMap { rows[$0] }
+    // Keep the logo, menu icons and live thumbnails in separate reuse pools.
+    let destination = item?["disclosure"] as? Bool == true
+    let reuse = destination ? (item?["asset"] == nil ? "destination" : "brand") : "row"
+    let cell = table.dequeueReusableCell(withIdentifier: reuse, for: path) as! ListCell
     if table.style == .plain { cell.backgroundColor = .clear }
-    if let id = key(at: path), let item = rows[id] { bind(cell, item) }
+    if let item { bind(cell, item) }
     return cell
   }
   func tableView(_ tableView: UITableView, didSelectRowAt path: IndexPath) {
@@ -311,6 +338,7 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
   private let title = UILabel()
   private let detail = UILabel()
   private let icon = UIImageView()
+  private var badgeDot: UIView?
   private var control: UIView?
   private var download: URLSessionDataTask?
   private var item: Row = [:]
@@ -327,8 +355,11 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
+    let brand = reuseIdentifier == "brand"
+    let destination = brand || reuseIdentifier == "destination"
+    let iconSize: CGFloat = brand ? 56 : (destination ? 24 : 34)
     line.alignment = .center
-    line.spacing = 10
+    line.spacing = destination ? 16 : 10
     line.addArrangedSubview(icon)
     line.addArrangedSubview(column)
     column.axis = .vertical
@@ -337,6 +368,21 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
     column.addArrangedSubview(detail)
     title.font = .preferredFont(forTextStyle: .body)
     detail.font = .preferredFont(forTextStyle: .subheadline)
+    if destination {
+      title.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 16))
+      detail.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 14))
+      let arrow = UIImageView(image: UIImage(systemName: "chevron.forward",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
+      arrow.contentMode = .center
+      arrow.tintColor = brand ? .secondaryLabel : .systemGray
+      arrow.widthAnchor.constraint(equalToConstant: 24).isActive = true
+      line.addArrangedSubview(arrow)
+      // The table already has a 6pt outer inset. Match the Flutter tiles'
+      // 20pt leading edge, 28pt trailing edge and 16pt top clearance.
+      contentView.preservesSuperviewLayoutMargins = false
+      contentView.directionalLayoutMargins = .init(
+        top: brand ? 18 : 8, leading: 14, bottom: brand ? 16 : 8, trailing: 22)
+    }
     detail.textColor = .secondaryLabel
     for label in [title, detail] {
       label.adjustsFontForContentSizeCategory = true
@@ -346,20 +392,25 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
     contentView.addSubview(line)
     line.translatesAutoresizingMaskIntoConstraints = false
     let guide = contentView.layoutMarginsGuide
-    let minimum = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 48)
+    // Include both halves of the Flutter Divider in the row's tap target.
+    let minimum = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: destination ? 72 : 48)
     minimum.priority = .defaultHigh
-    let iconWidth = icon.widthAnchor.constraint(equalToConstant: 34)
+    let iconWidth = icon.widthAnchor.constraint(equalToConstant: iconSize)
     iconWidth.priority = .defaultHigh
     NSLayoutConstraint.activate([
       line.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
       line.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
       line.topAnchor.constraint(equalTo: guide.topAnchor),
       line.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
-      minimum, iconWidth, icon.heightAnchor.constraint(equalToConstant: 34)
+      minimum, iconWidth, icon.heightAnchor.constraint(equalToConstant: iconSize)
     ])
     icon.contentMode = .scaleAspectFit
-    icon.clipsToBounds = true
-    icon.layer.cornerRadius = 8
+    if destination {
+      separatorInset = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+    } else {
+      icon.clipsToBounds = true
+      icon.layer.cornerRadius = 8
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -371,6 +422,7 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
     send = nil
     item = [:]
     icon.image = nil
+    badgeDot?.isHidden = true
     control?.removeFromSuperview()
     control = nil
   }
@@ -391,11 +443,15 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
     title.textColor = !enabled ? .secondaryLabel :
       (data["destructive"] as? Bool == true ? .systemRed : (kind == "button" ? .tintColor : .label))
     detail.text = data["subtitle"] as? String
-    detail.isHidden = detail.text?.isEmpty != false
+    // A menu's secondary value (cache size) stays available to VoiceOver
+    // and in the confirmation dialog without adding a second visible line.
+    detail.isHidden = detail.text?.isEmpty != false || reuseIdentifier == "destination"
     let selected = data["selected"] as? Bool == true
     let tappable = enabled && ["button", "option", "toggle", "check"].contains(kind)
     selectionStyle = tappable ? .default : .none
     showsReorderControl = data["reorder"] as? Bool == true
+    let destination = data["disclosure"] as? Bool == true
+    if destination { icon.tintColor = UIColor(appRGB: data["iconTint"]) ?? .label }
     accessoryType = selected ? .checkmark : .none
     accessibilityCustomActions = nil
     isAccessibilityElement = !["text", "slider", "toggle", "segments"].contains(kind)
@@ -420,7 +476,8 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
       icon.image = UIImage(systemName: symbol)
       icon.isHidden = false
       accessibilityValue = value == nil ? "部分选中" : (value == true ? "已选中" : "未选中")
-    } else if !same || ["asset", "symbol", "image"].contains(where: {
+    } else if !same || old["iconCode"] as? Int != data["iconCode"] as? Int ||
+        ["asset", "symbol", "image", "iconFamily"].contains(where: {
       old[$0] as? String != data[$0] as? String
     }) {
       updateIcon(registrar)
@@ -526,6 +583,8 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
                           attributes: attributes) { _ in send(id, "tap", nil) }
         })
         install(menu, in: line)
+      } else if destination {
+        showBadge(data["badge"] as? Bool == true)
       } else if data["badge"] as? Bool == true {
         let badge = UIImageView(image: UIImage(systemName: "circle.fill"))
         badge.tintColor = .systemRed
@@ -535,6 +594,25 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
         control = nil
       }
     }
+  }
+
+  private func showBadge(_ visible: Bool) {
+    if visible && badgeDot == nil {
+      let dot = UIView()
+      dot.isUserInteractionEnabled = false
+      dot.backgroundColor = .systemRed
+      dot.layer.cornerRadius = 4
+      dot.translatesAutoresizingMaskIntoConstraints = false
+      icon.addSubview(dot)
+      NSLayoutConstraint.activate([
+        dot.widthAnchor.constraint(equalToConstant: 8),
+        dot.heightAnchor.constraint(equalToConstant: 8),
+        dot.trailingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 2),
+        dot.topAnchor.constraint(equalTo: icon.topAnchor, constant: -2)
+      ])
+      badgeDot = dot
+    }
+    badgeDot?.isHidden = !visible
   }
 
   private func install(_ view: UIView, in stack: UIStackView) {
@@ -625,11 +703,52 @@ private final class ListCell: UITableViewCell, UITextViewDelegate, UITextFieldDe
     return true
   }
 
+  // Use the same two bundled icon fonts as Flutter without registering
+  // process-wide fonts. A missing asset or subset glyph falls back to the
+  // supplied system symbol. Apply the list's icon tint without rerasterizing.
+  private static var iconFonts: [String: CTFont] = [:]
+
+  private func menuIcon(_ registrar: FlutterPluginRegistrar) -> UIImage? {
+    guard let family = item["iconFamily"] as? String, let code = item["iconCode"] as? Int,
+          var character = UniChar(exactly: code) else { return nil }
+    let key = "glyph:\(family):\(code)" as NSString
+    if let image = Self.images.object(forKey: key) { return image }
+    if Self.iconFonts[family] == nil {
+      let asset: String
+      switch family {
+      case "Remix": asset = "packages/remixicon/fonts/Remix.ttf"
+      case "MaterialIcons": asset = "fonts/MaterialIcons-Regular.otf"
+      default: return nil
+      }
+      let resource = registrar.lookupKey(forAsset: asset)
+      guard let url = Bundle.main.url(forResource: resource, withExtension: nil),
+            let provider = CGDataProvider(url: url as CFURL), let face = CGFont(provider) else { return nil }
+      Self.iconFonts[family] = CTFontCreateWithGraphicsFont(face, 24, nil, nil)
+    }
+    var glyph = CGGlyph()
+    guard let font = Self.iconFonts[family],
+          CTFontGetGlyphsForCharacters(font, &character, &glyph, 1),
+          let path = CTFontCreatePathForGlyph(font, glyph, nil) else { return nil }
+    let bounds = path.boundingBoxOfPath
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24))
+    let image = renderer.image { renderer in
+      let context = renderer.cgContext
+      context.translateBy(x: 12 - bounds.midX, y: 12 + bounds.midY)
+      context.scaleBy(x: 1, y: -1)
+      context.addPath(path)
+      context.fillPath()
+    }.withRenderingMode(.alwaysTemplate)
+    Self.images.setObject(image, forKey: key)
+    return image
+  }
+
   private func updateIcon(_ registrar: FlutterPluginRegistrar) {
     download?.cancel()
     icon.image = nil
     if let asset = item["asset"] as? String {
       icon.image = UIImage(named: registrar.lookupKey(forAsset: asset))
+    } else if let image = menuIcon(registrar) {
+      icon.image = image
     } else if let symbol = item["symbol"] as? String {
       icon.image = UIImage(systemName: symbol)
     }

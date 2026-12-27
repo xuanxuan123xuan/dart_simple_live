@@ -78,7 +78,14 @@ class PageBar extends StatelessWidget implements PreferredSizeWidget {
 /// A failure is local to this slot and session. Keep the original AppBar
 /// mounted until UIKit acknowledges its first usable layout.
 class AdaptiveBar extends StatelessWidget implements PreferredSizeWidget {
-  const AdaptiveBar({super.key, required this.fallback, required this.native});
+  const AdaptiveBar({super.key, required this.fallback, required this.native})
+      : _content = false;
+
+  const AdaptiveBar.content(
+      {super.key, required this.fallback, required this.native})
+      : _content = true;
+
+  final bool _content;
 
   final Widget fallback;
   final Widget native;
@@ -88,7 +95,8 @@ class AdaptiveBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<String?>(
-        valueListenable: IosNativeTabs.session,
+        valueListenable:
+            _content ? IosNativeTabs.contentSession : IosNativeTabs.session,
         builder: (context, session, _) => session == null
             ? fallback
             : _BarScope(
@@ -515,6 +523,8 @@ class _NativeTopBarState extends State<NativeTopBar>
         for (final (i, action) in widget.actions.indexed) _action(action, '$i')
       ],
       if (sites != null) ...{
+        'siteAccent': Theme.of(context).colorScheme.primary.toARGB32(),
+        'contrast': MediaQuery.highContrastOf(context),
         'sites': [
           for (final site in sites) {'title': site.name, 'asset': site.logo}
         ],
@@ -531,13 +541,12 @@ class _NativeTopBarState extends State<NativeTopBar>
     };
     // Keep only the message snapshot. A JSON copy would duplicate entire
     // lists and the contents of secure form fields on every keystroke.
-    // Send deactivation once. While a player toolbar is hidden or covered by
-    // a modal, its clock keeps ticking. Resume with the latest full snapshot.
-    final suspendedButtons = control?.data['kind'] == 'buttons' &&
-        !_active &&
-        _state['active'] == false;
-    if (!suspendedButtons &&
-        !const DeepCollectionEquality().equals(_state, next)) {
+    // Deactivate once, then resume with the latest snapshot. Only defer
+    // lists in inactive tabs, not a visible form under a modal or gesture.
+    final suspended = !_active &&
+        _state['active'] == false &&
+        (control?.data['kind'] == 'buttons' || (isList && !_enabled));
+    if (!suspended && !const DeepCollectionEquality().equals(_state, next)) {
       _state = next;
       _apply();
     }

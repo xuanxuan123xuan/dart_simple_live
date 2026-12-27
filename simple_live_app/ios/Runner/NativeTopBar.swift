@@ -262,7 +262,7 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       height = icons ? 44 : 48
       if siteGlass == nil {
         // Only the selector samples the feed. Search has its own glass button.
-        let glass = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+        let glass = UIVisualEffectView()
         glass.cornerConfiguration = .capsule()
         tabs.backgroundColor = .clear
         tabs.selectedSegmentTintColor = .systemFill
@@ -271,6 +271,8 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
         glass.contentView.addSubview(tabs)
         root.addSubview(glass)
         siteGlass = glass
+        NotificationCenter.default.addObserver(self, selector: #selector(updateSiteMaterial),
+          name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
         tabs.addAction(UIAction { [weak self] _ in
           guard let self else { return }
           let index = self.tabs.selectedSegmentIndex
@@ -278,9 +280,13 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
           self.send("site", ["index": index])
         }, for: .valueChanged)
       }
+      let contrast = state["contrast"] as? Bool == true
+      let accent = state["siteAccent"] as? NSNumber
       if previous["sites"] as? [[String: String]] != sites ||
-          previous["iconOnly"] as? Bool != icons || previous["dark"] as? Bool != dark {
-        tabs.configure(sites, registrar: registrar, iconOnly: icons, dark: dark)
+          previous["iconOnly"] as? Bool != icons || previous["dark"] as? Bool != dark ||
+          previous["contrast"] as? Bool != contrast || previous["siteAccent"] as? NSNumber != accent {
+        let color = contrast ? UIColor.label : (UIColor(appRGB: accent) ?? .tintColor)
+        tabs.configure(sites, registrar: registrar, iconOnly: icons, dark: dark, accentColor: color)
       }
       tabs.select(state["selected"] as? Int ?? 0)
       if let search = actions.first, changed {
@@ -361,7 +367,20 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
       updateTitle(state, width: width)
     }
     previous = state
+    if siteGlass != nil { updateSiteMaterial() }
     root.setNeedsLayout()
+  }
+
+  @objc private func updateSiteMaterial() {
+    guard let glass = siteGlass else { return }
+    let opaque = UIAccessibility.isReduceTransparencyEnabled || previous["contrast"] as? Bool == true
+    if opaque {
+      if glass.effect != nil { glass.effect = nil }
+      glass.backgroundColor = .systemBackground
+    } else if glass.effect == nil {
+      glass.backgroundColor = .clear
+      glass.effect = UIGlassEffect(style: .regular)
+    }
   }
 
   private func updateTitle(_ state: Payload, width: CGFloat) {

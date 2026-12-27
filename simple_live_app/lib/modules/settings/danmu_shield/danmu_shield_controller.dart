@@ -19,6 +19,7 @@ class DanmuShieldController extends BaseController {
   final AppSettingsController settingsController =
       Get.find<AppSettingsController>();
 
+  final searchQuery = ''.obs;
   final RxString selectedUserSiteId =
       AppSettingsController.kGlobalUserShieldSiteId.obs;
 

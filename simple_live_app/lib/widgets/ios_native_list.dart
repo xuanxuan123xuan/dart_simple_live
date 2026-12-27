@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 
@@ -26,6 +27,10 @@ class IosNativeList extends StatelessWidget {
   });
 
   static bool get available => IosPanel.available;
+
+  /// Skip row serialization before constructing a list, including while
+  /// the navigation handshake is still pending.
+  static bool get preferFlutter => IosNativeTabs.navigationOnly;
   final Widget fallback;
   final List<Map<String, Object>> items;
   final List<Map<String, Object>> actions;
@@ -36,7 +41,7 @@ class IosNativeList extends StatelessWidget {
   final double bottomInset;
 
   @override
-  Widget build(BuildContext context) => AdaptiveBar(
+  Widget build(BuildContext context) => AdaptiveBar.content(
         fallback: fallback,
         native: LayoutBuilder(builder: (context, bounds) {
           if (!bounds.hasBoundedHeight || !bounds.hasBoundedWidth) {

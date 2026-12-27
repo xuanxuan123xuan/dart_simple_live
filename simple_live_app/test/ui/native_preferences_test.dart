@@ -108,6 +108,7 @@ void main() {
     await tester.pumpWidget(GetMaterialApp(
       navigatorObservers: [IosPanel.observer],
       home: IosNativeTabs(
+        nativeContent: true,
         enabled: true,
         controller: tabs,
         builder: (_, __) => child,

@@ -11,6 +11,7 @@ import 'package:simple_live_app/modules/live_room/widgets/native_room_list.dart'
 import 'package:simple_live_app/services/live_link_health_presentation.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
 typedef QuickAccessItemCallback = FutureOr<void> Function(String key);
@@ -173,7 +174,7 @@ class _LiveRoomQuickAccessPanelState extends State<LiveRoomQuickAccessPanel> {
       case "network_diagnostics":
         controller.setPlaybackDiagnosticsActive(true);
         unawaited(_runDiagnostics());
-        if (widget.nativeDiagnostics) {
+        if (widget.nativeDiagnostics || IosNativeTabs.navigationOnly) {
           _healthTimer = Timer.periodic(const Duration(seconds: 2), (_) {
             if (mounted && _showDiagnostics) {
               setState(() => _healthPresentation = _readHealthPresentation());

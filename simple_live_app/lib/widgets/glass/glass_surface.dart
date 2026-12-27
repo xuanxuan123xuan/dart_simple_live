@@ -68,10 +68,8 @@ class GlassSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     // Content keeps its own colours and gestures. Avoid a shader layer and
     // a glass-mode subscription for every card or chat message on iOS.
-    final plainContent = !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.iOS &&
-        role == GlassSurfaceRole.content;
-    if (plainContent || !Get.isRegistered<AppSettingsController>()) {
+    if (AppGlassController.usesPlainSurface(role) ||
+        !Get.isRegistered<AppSettingsController>()) {
       return _buildSurface(context, quality: null);
     }
     return Obx(() {
@@ -118,7 +116,10 @@ class GlassSurface extends StatelessWidget {
           isVideoChrome ? Colors.white.withAlpha(46) : colors.outlineVariant;
       final side =
           showBorder ? BorderSide(color: borderColor) : BorderSide.none;
-      final opaque = Theme.of(context).iosGlass?.reduceTransparency == true ||
+      final opaque = Theme.of(context)
+                  .extension<IosGlassStyle>()
+                  ?.reduceTransparency ==
+              true ||
           (!kIsWeb &&
               defaultTargetPlatform == TargetPlatform.iOS &&
               MediaQuery.highContrastOf(context));

@@ -25,6 +25,7 @@ import 'package:simple_live_app/models/db/follow_user.dart';
 import 'package:simple_live_app/models/db/history.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/native_player_volume.dart';
+import 'package:simple_live_app/widgets/ios_native_list.dart';
 import 'package:simple_live_app/widgets/ios_panel.dart';
 import 'package:simple_live_app/modules/live_room/player/live_player_layout.dart';
 import 'package:simple_live_app/modules/live_room/live_room_danmaku_status.dart';
@@ -5034,25 +5035,13 @@ class LiveRoomController extends PlayerController
     bool excludeCurrent = true,
   }) {
     final currentSite = site;
-    final histories = <History>[].obs;
-    final loading = true.obs;
+    final db = DBService.instance;
+    final filter =
+        searchQuery == null && IosNativeList.preferFlutter ? ''.obs : null;
 
-    Future<void> loadHistory() async {
-      loading.value = true;
-      try {
-        histories.value = DBService.instance.getHistores();
-      } finally {
-        loading.value = false;
-      }
-    }
-
-    unawaited(loadHistory());
-
-    return Obx(() {
-      if (loading.value && histories.isEmpty) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      final query = searchQuery?.call() ?? '';
+    Widget selection(
+        List<History> histories, Future<void> Function() loadHistory) {
+      final query = searchQuery?.call() ?? filter?.value ?? '';
       final visible = histories
           .where((item) => matchesLiveRoomHistory(item, query))
           .toList();
@@ -5071,7 +5060,7 @@ class LiveRoomController extends PlayerController
           padding: AppStyle.edgeInsetsA12,
           itemCount: visible.length,
           separatorBuilder: (_, __) => AppStyle.divider,
-          itemBuilder: (_, i) {
+          itemBuilder: (context, i) {
             final item = visible[i];
             final historySite = Sites.allSites[item.siteId];
             final isCurrent =
@@ -5141,8 +5130,16 @@ class LiveRoomController extends PlayerController
                   if (!confirmed) {
                     return;
                   }
-                  await DBService.instance.historyBox.delete(item.id);
-                  await loadHistory();
+                  if (filter == null) {
+                    await db.historyBox.delete(item.id);
+                    await loadHistory();
+                    return;
+                  }
+                  try {
+                    await db.historyBox.delete(item.id);
+                  } catch (_) {
+                    if (context.mounted) SmartDialog.showToast('删除记录失败，请重试');
+                  }
                 },
               ),
             );
@@ -5150,7 +5147,37 @@ class LiveRoomController extends PlayerController
         ),
       );
       return LiveRoomScrollFade(child: list);
-    });
+    }
+
+    Widget buildList() {
+      // Read once per database update, not on every search keystroke.
+      final histories = db.getHistores().obs;
+      Future<void> loadHistory() async {
+        histories.value = db.getHistores();
+      }
+
+      return Obx(() => selection(histories, loadHistory));
+    }
+
+    if (filter == null) return buildList();
+    return Column(children: [
+      Padding(
+        padding: AppStyle.edgeInsetsH12,
+        child: TextField(
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            hintText: '搜索主播、房间号或平台',
+          ),
+          onChanged: (value) => filter.value = value,
+        ),
+      ),
+      Expanded(
+        child: StreamBuilder(
+          stream: db.historyBox.watch(),
+          builder: (_, __) => buildList(),
+        ),
+      ),
+    ]);
   }
 
   Widget buildCategoryRecommendationSelection({

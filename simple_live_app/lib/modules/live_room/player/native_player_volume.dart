@@ -15,7 +15,7 @@ class NativePlayerVolume {
   static String? _tabs;
 
   static void _sessionChanged() {
-    if (_tabs != IosNativeTabs.session.value) unawaited(dismiss());
+    if (_tabs != IosNativeTabs.contentSession.value) unawaited(dismiss());
   }
 
   static void _finish(String session, {bool notify = true}) {
@@ -26,7 +26,7 @@ class NativePlayerVolume {
     _onDismissed = null;
     _owner = null;
     _tabs = null;
-    IosNativeTabs.session.removeListener(_sessionChanged);
+    IosNativeTabs.contentSession.removeListener(_sessionChanged);
     _channel.setMethodCallHandler(null);
     if (notify) callback?.call();
   }
@@ -44,8 +44,8 @@ class NativePlayerVolume {
     if (_onDismissed != null) unawaited(dismiss());
     final session = '${++_generation}';
     _owner = owner;
-    _tabs = IosNativeTabs.session.value;
-    IosNativeTabs.session.addListener(_sessionChanged);
+    _tabs = IosNativeTabs.contentSession.value;
+    IosNativeTabs.contentSession.addListener(_sessionChanged);
     _onChanged = onChanged;
     _onDismissed = onDismissed;
     _onMute = onMute;

@@ -6,14 +6,14 @@ final class NativeSiteTabs: UISegmentedControl {
   private var highlightedIndex = UISegmentedControl.noSegment
 
   func configure(_ items: [[String: String]], registrar: FlutterPluginRegistrar,
-                 iconOnly: Bool, dark: Bool) {
+                 iconOnly: Bool, dark: Bool, accentColor: UIColor) {
     removeAllSegments()
     labels.removeAll()
     highlightedIndex = UISegmentedControl.noSegment
     overrideUserInterfaceStyle = dark ? .dark : .light
     let traits = UITraitCollection(userInterfaceStyle: overrideUserInterfaceStyle)
     let textColor = UIColor.label.resolvedColor(with: traits)
-    let accent = UIColor.systemBlue.resolvedColor(with: traits)
+    let accent = accentColor.resolvedColor(with: traits)
     for (index, item) in items.enumerated() {
       let title = item["title"] ?? ""
       if let asset = item["asset"],

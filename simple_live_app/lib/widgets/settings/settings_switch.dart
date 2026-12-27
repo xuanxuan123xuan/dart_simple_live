@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:simple_live_app/app/app_style.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
 
@@ -26,9 +27,9 @@ class SettingsSwitch extends StatelessWidget {
         ? null
         : Text(subtitle!,
             style: theme.textTheme.bodySmall!.copyWith(
-              color: theme.iosGlass == null
-                  ? Colors.grey
-                  : theme.colorScheme.onSurfaceVariant,
+              color: IosNativeTabs.navigationOnly || theme.iosGlass != null
+                  ? theme.colorScheme.onSurfaceVariant
+                  : Colors.grey,
             ));
     return GlassSwitchTile(
       secondary: leading,

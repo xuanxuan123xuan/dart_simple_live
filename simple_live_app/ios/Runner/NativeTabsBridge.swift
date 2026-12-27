@@ -329,7 +329,7 @@ final class NativeTabsBridge: NSObject, UITabBarControllerDelegate {
 /// in the host scene without creating a key window or moving keyboard focus.
 @available(iOS 26.0, *)
 private final class NativeFeedback: UIView {
-  private let bubble = UIVisualEffectView()
+  private let bubble = UIView()
   private let label = UILabel()
   private var bottomConstraint: NSLayoutConstraint?
 
@@ -337,7 +337,7 @@ private final class NativeFeedback: UIView {
     super.init(frame: .zero)
     isUserInteractionEnabled = loading
     accessibilityViewIsModal = loading
-    bubble.layer.cornerRadius = 24
+    bubble.layer.cornerRadius = loading ? 12 : 20
     bubble.clipsToBounds = true
     bubble.translatesAutoresizingMaskIntoConstraints = false
     addSubview(bubble)
@@ -346,17 +346,18 @@ private final class NativeFeedback: UIView {
     stack.spacing = 10
     if loading {
       let spinner = UIActivityIndicatorView(style: .medium)
+      spinner.color = .white
       spinner.startAnimating()
       stack.addArrangedSubview(spinner)
     }
     label.font = .preferredFont(forTextStyle: .body)
+    label.textColor = .white
     label.adjustsFontForContentSizeCategory = true
     label.numberOfLines = 5
     label.textAlignment = .center
     stack.addArrangedSubview(label)
     stack.translatesAutoresizingMaskIntoConstraints = false
-    bubble.contentView.addSubview(stack)
-    let content = bubble.contentView
+    bubble.addSubview(stack)
     let position = loading ? bubble.centerYAnchor.constraint(equalTo: centerYAnchor)
       : bubble.bottomAnchor.constraint(equalTo: bottomAnchor)
     position.priority = .defaultHigh
@@ -367,23 +368,23 @@ private final class NativeFeedback: UIView {
       bubble.widthAnchor.constraint(lessThanOrEqualTo: safeAreaLayoutGuide.widthAnchor, constant: -36),
       bubble.topAnchor.constraint(greaterThanOrEqualTo: safeAreaLayoutGuide.topAnchor),
       bubble.bottomAnchor.constraint(lessThanOrEqualTo: keyboardLayoutGuide.topAnchor, constant: -6),
-      stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-      stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-      stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
-      stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -14)
+      stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 20),
+      stack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -20),
+      stack.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 14),
+      stack.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -14)
     ])
-    for name in [NativeGlassAppearance.changed, UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
-      NotificationCenter.default.addObserver(self, selector: #selector(updateMaterial), name: name, object: nil)
-    }
+    NotificationCenter.default.addObserver(self, selector: #selector(updateAppearance),
+      name: NativeGlassAppearance.changed, object: nil)
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  @objc private func updateMaterial() {
-    overrideUserInterfaceStyle = NativeGlassAppearance.shared.currentStyle
-    let opaque = UIAccessibility.isReduceTransparencyEnabled || NativeGlassAppearance.shared.highContrast
-    bubble.effect = opaque ? nil : UIGlassEffect(style: .regular)
-    bubble.backgroundColor = opaque ? .systemBackground : .clear
+  @objc private func updateAppearance() {
+    // Match IosToast's opaque feedback over both ordinary pages and video.
+    let appearance = NativeGlassAppearance.shared
+    overrideUserInterfaceStyle = appearance.currentStyle
+    bubble.backgroundColor = appearance.currentStyle == .dark && !appearance.highContrast
+      ? UIColor(white: 96.0 / 255.0, alpha: 1) : .black
   }
 
   func show(in window: UIWindow, message: String, bottom: Double) {
@@ -391,7 +392,7 @@ private final class NativeFeedback: UIView {
       frame = window.bounds
       autoresizingMask = [.flexibleWidth, .flexibleHeight]
       window.addSubview(self)
-      updateMaterial()
+      updateAppearance()
     }
     bottomConstraint?.constant = -CGFloat(bottom)
     if label.text != message {

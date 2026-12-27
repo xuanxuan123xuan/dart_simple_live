@@ -36,6 +36,13 @@ class IosNativeTabs extends StatefulWidget {
 
   static final _session = ValueNotifier<String?>(null);
   static ValueListenable<String?> get session => _session;
+  // A navigation handshake only authorizes bars. Embedders that still
+  // use the full UIKit bridge must explicitly opt in for their session.
+  static final _contentSession = ValueNotifier<String?>(null);
+  static ValueListenable<String?> get contentSession => _contentSession;
+  static bool get navigationOnly =>
+      !kIsWeb && _IosNativeTabsState._owner?.widget.nativeContent == false;
+
   static final _reduceTransparency = ValueNotifier(false);
   static ValueListenable<bool> get reduceTransparency => _reduceTransparency;
   static final _blocked = ValueNotifier(false);
@@ -55,11 +62,13 @@ class IosNativeTabs extends StatefulWidget {
   const IosNativeTabs({
     super.key,
     required this.enabled,
+    this.nativeContent = false,
     required this.controller,
     required this.builder,
   });
 
   final bool enabled;
+  final bool nativeContent;
   final IndexedController controller;
   final Widget Function(BuildContext, EdgeInsets?) builder;
 
@@ -103,6 +112,9 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   @override
   void initState() {
     super.initState();
+    // The renderer belongs to this host, even when navigation is turned
+    // off. Changing a bar must not remount a focused Flutter form.
+    _owner = this;
     WidgetsBinding.instance.addObserver(this);
     if (widget.enabled) _start();
   }
@@ -111,6 +123,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   void didUpdateWidget(IosNativeTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled == widget.enabled &&
+        oldWidget.nativeContent == widget.nativeContent &&
         oldWidget.controller == widget.controller) {
       return;
     }
@@ -122,7 +135,6 @@ class _IosNativeTabsState extends State<IosNativeTabs>
     _retryOnResume = false;
     final session = '${DateTime.now().microsecondsSinceEpoch}-${++_nextId}';
     _session = session;
-    _owner = this;
     _request = _version = 0;
     _ids = [
       for (final item in widget.controller.items)
@@ -152,6 +164,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
       _insets ??= initial;
       setState(() => _ready = true);
       IosNativeTabs._session.value = session;
+      IosNativeTabs._contentSession.value = widget.nativeContent ? session : null;
       _badgeWorker =
           ever(AppUpdateService.instance.updateAvailable, (_) => _sync());
       _watchFrame(session);
@@ -282,10 +295,10 @@ class _IosNativeTabsState extends State<IosNativeTabs>
     _badgeWorker = null;
     final session = _session;
     if (session != null && _owner == this) {
-      _owner = null;
       // A settings change can stop the session during widget build.
       scheduleMicrotask(() {
         if (IosNativeTabs._session.value == session) {
+          IosNativeTabs._contentSession.value = null;
           IosNativeTabs._session.value = null;
           IosNativeTabs._blocked.value = false;
           IosNativeTabs._reduceTransparency.value = false;
@@ -319,6 +332,7 @@ class _IosNativeTabsState extends State<IosNativeTabs>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stop();
+    if (_owner == this) _owner = null;
     super.dispose();
   }
 

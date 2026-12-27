@@ -96,7 +96,7 @@ void main() {
         IosPanel.observer
       ],
       builder: FlutterSmartDialog.init(toastBuilder: IosToast.new),
-      home: const IndexedPage(glassEnabled: false),
+      home: const IndexedPage(glassEnabled: false, nativeContent: true),
     ));
     await tester.pumpAndSettle();
     debugDefaultTargetPlatformOverride = null;

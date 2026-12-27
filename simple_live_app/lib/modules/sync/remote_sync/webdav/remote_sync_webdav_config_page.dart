@@ -107,7 +107,11 @@ class _RemoteSyncWebDAVConfigPageState
         ],
         centerTitle: true,
       ),
-      body: ListenableBuilder(
+      body: IosNativeList.preferFlutter ? _buildFallback() : _buildNativeForm(),
+    );
+  }
+
+  Widget _buildNativeForm() => ListenableBuilder(
         listenable: Listenable.merge([
           _urlController,
           _userNameController,
@@ -144,9 +148,7 @@ class _RemoteSyncWebDAVConfigPageState
           fallback: fallback!,
         ),
         child: _buildFallback(),
-      ),
-    );
-  }
+      );
 
   Widget _buildFallback() => GetX<RemoteSyncWebDAVController>(
         builder: (controller) {

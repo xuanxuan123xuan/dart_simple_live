@@ -30,7 +30,7 @@ class IosPanel {
 
   static final observer = _PanelObserver();
   static bool get available =>
-      IosNativeTabs.isReady && IosNativeTabs.session.value != null;
+      IosNativeTabs.isReady && IosNativeTabs.contentSession.value != null;
 
   IosPanel._(this.session, this.tag, this.onChange, this.validate);
   final String session;
@@ -61,10 +61,10 @@ class IosPanel {
     if (!available) return _fallback;
     if (_active != null) return const PanelResult();
     final panel =
-        IosPanel._(IosNativeTabs.session.value!, tag, onChange, validate);
+        IosPanel._(IosNativeTabs.contentSession.value!, tag, onChange, validate);
     _active = panel;
     _channel.setMethodCallHandler(panel._handle);
-    IosNativeTabs.session.addListener(panel._sessionChanged);
+    IosNativeTabs.contentSession.addListener(panel._sessionChanged);
     try {
       final accepted = await panel._send('present', {
         'title': title,
@@ -92,7 +92,7 @@ class IosPanel {
       true;
 
   void _sessionChanged() {
-    if (IosNativeTabs.session.value != session) unawaited(_close());
+    if (IosNativeTabs.contentSession.value != session) unawaited(_close());
   }
 
   Future<Object?> _handle(MethodCall call) async {
@@ -124,7 +124,7 @@ class IosPanel {
     if (_active != this) return;
     _active = null;
     _channel.setMethodCallHandler(null);
-    IosNativeTabs.session.removeListener(_sessionChanged);
+    IosNativeTabs.contentSession.removeListener(_sessionChanged);
     _result.complete(result);
   }
 

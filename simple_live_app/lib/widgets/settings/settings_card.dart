@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
@@ -11,14 +12,18 @@ class SettingsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final glass = theme.iosGlass;
-    if (glass != null) {
+    final plain = AppGlassController.usesPlainSurface(GlassSurfaceRole.content);
+    if (plain || glass != null) {
       return Material(
         color: theme.colorScheme.surfaceContainerLow.withAlpha(
-          glass.reduceTransparency ? 255 : 218,
+          plain || glass?.reduceTransparency == true ? 255 : 218,
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(8),
-          side: BorderSide(color: glass.rim, width: 0),
+          side: BorderSide(
+            color: glass?.rim ?? theme.colorScheme.outlineVariant,
+            width: 0,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: child,

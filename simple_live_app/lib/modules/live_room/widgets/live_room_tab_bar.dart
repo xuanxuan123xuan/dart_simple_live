@@ -8,6 +8,7 @@ import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/glass_controller.dart';
 import 'package:simple_live_app/app/glass_quality_policy.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 
 double liveRoomTabIndicatorPosition(double animationValue, int tabCount) {
   if (tabCount <= 1 || !animationValue.isFinite) return 0;
@@ -130,7 +131,7 @@ class _LiveRoomTabBarState extends State<LiveRoomTabBar> {
               widget.controller.index.toDouble(),
           tabCount,
         );
-        if (!Get.isRegistered<AppSettingsController>()) {
+        if (IosNativeTabs.navigationOnly || !Get.isRegistered<AppSettingsController>()) {
           return _buildFallback(context, tabCount: tabCount, position: position);
         }
         return Obx(() {

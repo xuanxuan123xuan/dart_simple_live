@@ -1220,7 +1220,8 @@ class LiveRoomPage extends GetView<LiveRoomController> {
         ),
       );
     }
-    final glassOff =
+    // Follow, refresh and share are inline actions below the chat.
+    final glassOff = Platform.isIOS ||
         AppSettingsController.instance.glassMode.value == AppGlassMode.off;
     final content = Container(
       color: glassOff ? Theme.of(context).colorScheme.surface : null,

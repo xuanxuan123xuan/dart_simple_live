@@ -38,7 +38,7 @@ class FollowGroupBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return ValueListenableBuilder<String?>(
-      valueListenable: IosNativeTabs.session,
+      valueListenable: IosNativeTabs.contentSession,
       builder: (context, session, _) {
         if (session == null) return _flutterGroup(context, colors);
         return ConstrainedBox(
@@ -151,7 +151,7 @@ class FollowGroupBar extends StatelessWidget {
 
   Widget _sortButton(ColorScheme colors) {
     final active = sort != FollowSort.defaultOrder;
-    return AdaptiveBar(
+    return AdaptiveBar.content(
       native: NativeTopBar(
         back: false,
         inlineMenu: BarAction(
