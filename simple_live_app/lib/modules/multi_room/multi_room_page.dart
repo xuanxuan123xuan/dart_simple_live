@@ -688,9 +688,9 @@ class MultiRoomPage extends GetView<MultiRoomController> {
   double _chatPanelWidth(
     double availableWidth,
     double gap,
-    double chatPanelRatio,
-    {double minWidth = 0},
-  ) {
+    double chatPanelRatio, {
+    double minWidth = 0,
+  }) {
     final contentWidth = availableWidth - _chatResizeHandleWidth - gap * 2;
     final resizableWidth = contentWidth > 0 ? contentWidth : 0.0;
     if (resizableWidth == 0) return 0;
