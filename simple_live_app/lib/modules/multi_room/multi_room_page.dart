@@ -47,7 +47,8 @@ GlobalKey<_MultiRoomTileState> _tileKeyFor(
   );
 }
 
-const _overlayDuration = Duration(milliseconds: 200);
+const _overlayDuration = Duration(milliseconds: 240);
+const _overlayCurve = Curves.easeInOut;
 
 // 网格已避开状态栏。只给首行浮动控件留出顶栏高度，避免显隐时缩放视频和弹幕。
 // UIKit 顶栏最高为 kToolbarHeight，加载中和回退时 Flutter 顶栏也使用此高度。
@@ -56,6 +57,7 @@ Widget _belowTopBar(RxBool? visible, Widget child) {
   return Obx(() => AnimatedPadding(
         padding: EdgeInsets.only(top: visible.value ? kToolbarHeight : 0),
         duration: _overlayDuration,
+        curve: _overlayCurve,
         child: child,
       ));
 }
@@ -162,6 +164,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                     ? 0
                     : -(kToolbarHeight + MediaQuery.viewPaddingOf(context).top),
                 duration: _overlayDuration,
+                curve: _overlayCurve,
                 child: AdaptiveBar(
                   native: _nativeTopBar(context),
                   fallback: ExcludeSemantics(
@@ -209,7 +212,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
       ].join(' · '),
       overlay: true,
       insets: MediaQuery.viewPaddingOf(context),
-      visible: controller.showOverlay.value,
+      // 由 AnimatedPositioned 把顶栏滑出画面，收起时立即停止交互，保留原生视图。
       canInteract: () =>
           controller.showOverlay.value &&
           focused == (controller.focusedRoomKey.value != null),

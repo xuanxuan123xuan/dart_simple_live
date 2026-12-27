@@ -1349,6 +1349,42 @@ void main() {
     expect(tester.getTopLeft(pins.first).dy, lessThan(barBottom));
   });
 
+  testWidgets('multi-room bar and pin ease together even when reversed',
+      (tester) async {
+    await mount(tester, nativeContent: false);
+    final host = TopBarHost(tester);
+    final rooms = createRooms(2);
+    await push(tester, const MultiRoomPage());
+    final pin = find.byTooltip('设为主画面').first;
+    double pinY() => tester.getTopLeft(pin).dy;
+    double gap() => pinY() - tester.getBottomLeft(surface).dy;
+    final initial = pinY();
+    final clearance = gap();
+
+    rooms.toggleOverlay();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(host.state['active'], isFalse);
+    expect(initial - pinY(), inExclusiveRange(0, kToolbarHeight / 4));
+    expect(gap(), closeTo(clearance, 0.1));
+    await tester.pump(const Duration(milliseconds: 60));
+    final halfway = pinY();
+    expect(initial - halfway, closeTo(kToolbarHeight / 2, 0.1));
+    expect(gap(), closeTo(clearance, 0.1));
+
+    rooms.toggleOverlay();
+    await tester.pump();
+    expect(pinY(), closeTo(halfway, 0.1));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(pinY(), inExclusiveRange(halfway, initial));
+    expect(gap(), closeTo(clearance, 0.1));
+    await tester.pumpAndSettle();
+    expect(pinY(), initial);
+    expect(host.state['active'], isTrue);
+    rooms.toggleOverlay();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('native multi-room buttons and chat stay below the top bar',
       (tester) async {
     await mount(tester);

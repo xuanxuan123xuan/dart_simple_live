@@ -550,6 +550,7 @@ class _NativeTopBarState extends State<NativeTopBar>
         !gesture &&
         _enabled &&
         widget.visible &&
+        (widget.canInteract?.call() ?? true) &&
         settled &&
         _route?.isCurrent == true;
     _callbacks.clear();
