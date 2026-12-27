@@ -167,7 +167,6 @@ class NetworkDiagnoseService {
       return candidateIndices.isEmpty ? 0 : candidateIndices.first;
     }
 
-    final endpoints = <(String, int)>[];
     final indexByEndpoint = <(String, int), int>{};
     for (final i in candidateIndices) {
       final uri = Uri.tryParse(urls[i]);
@@ -179,47 +178,36 @@ class NetworkDiagnoseService {
           : uri.scheme.toLowerCase() == 'rtmp'
               ? 1935
               : 443;
-      final endpoint = (host, port);
-      if (!indexByEndpoint.containsKey(endpoint)) {
-        indexByEndpoint[endpoint] = i;
-        endpoints.add(endpoint);
-      }
+      indexByEndpoint.putIfAbsent((host, port), () => i);
     }
-    if (endpoints.length <= 1) {
-      return candidateIndices.first;
+    if (indexByEndpoint.length <= 1) {
+      return indexByEndpoint.isEmpty
+          ? candidateIndices.first
+          : indexByEndpoint.values.first;
     }
-    List<NetworkDiagnosisResult> results;
-    try {
-      results = await Future.wait(
-        endpoints.map(
-          (endpoint) => diagnoseHost(
-            endpoint.$1,
-            samples: samples,
-            timeout: timeout,
-            port: endpoint.$2,
-          ),
-        ),
-      ).timeout(totalBudget);
-    } on TimeoutException {
-      // 总测速超时：走最低延迟协议档的默认线路。
-      return candidateIndices.first;
-    }
-    var bestIndex = 0;
+    // Don't let one stuck DNS lookup discard successful connections.
+    final results = <(String, int), NetworkDiagnosisResult>{};
+    await Future.wait(indexByEndpoint.keys.map((endpoint) async {
+      results[endpoint] = await diagnoseHost(
+        endpoint.$1,
+        samples: samples,
+        timeout: timeout,
+        port: endpoint.$2,
+      );
+    })).timeout(totalBudget, onTimeout: () => []);
+    var bestIndex = candidateIndices.first;
     var bestLatency = double.infinity;
-    for (var i = 0; i < results.length; i += 1) {
-      final r = results[i];
-      if (r.lost == r.samples) {
+    for (final endpoint in indexByEndpoint.keys) {
+      final r = results[endpoint];
+      if (r == null || r.lost == r.samples) {
         continue; // 完全不通，跳过
       }
       if (r.avgMs < bestLatency) {
         bestLatency = r.avgMs;
-        bestIndex = i;
+        bestIndex = indexByEndpoint[endpoint]!;
       }
     }
-    if (bestLatency == double.infinity) {
-      return candidateIndices.first;
-    }
-    return indexByEndpoint[endpoints[bestIndex]] ?? candidateIndices.first;
+    return bestIndex;
   }
 
   /// 汇总判断：供无分层上下文的调用方使用（自动网络诊断等）。

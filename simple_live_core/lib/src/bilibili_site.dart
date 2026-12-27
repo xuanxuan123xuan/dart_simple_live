@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:simple_live_core/src/common/bilibili_playback.dart';
 import 'package:simple_live_core/src/common/core_cancellation.dart';
 import 'package:simple_live_core/src/common/convert_helper.dart';
 import 'package:simple_live_core/src/common/core_error.dart';
@@ -259,15 +260,14 @@ class BiliBiliSite implements LiveSite {
       CoreLog.w("B站播放信息未返回可用地址：roomId=${detail.roomId}");
       throw CoreError("B站暂时无法获取播放地址，请稍后重试");
     }
-    // 对链接进行排序，包含mcdn的在后
-    // 比较器需满足一致性：两个 URL 同时含或不含 mcdn 时返回 0
-    urls.sort((a, b) {
-      final aMcdn = a.contains("mcdn") ? 1 : 0;
-      final bMcdn = b.contains("mcdn") ? 1 : 0;
-      return aMcdn - bMcdn;
-    });
+    // 保留同组内的接口顺序，签名中的随机字符不参与线路分类。
+    final primary = <String>[];
+    final backup = <String>[];
+    for (final url in urls) {
+      (isBilibiliMcdn(url) ? backup : primary).add(url);
+    }
     return LivePlayUrl(
-      urls: urls,
+      urls: [...primary, ...backup],
       headers: {
         "referer": "https://live.bilibili.com",
         "user-agent":

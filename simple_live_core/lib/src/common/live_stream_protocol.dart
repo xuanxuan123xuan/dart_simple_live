@@ -17,6 +17,13 @@ enum LiveStreamProtocol {
       };
 }
 
+/// Use the same endpoint for playback and probing. Leave signed query values
+/// alone, even when they contain another URL.
+String livePlaybackUrl(String url, {required bool forceHttps}) =>
+    forceHttps && url.startsWith('http://')
+        ? 'https://${url.substring(7)}'
+        : url;
+
 /// Classifies a live stream URL without inspecting or opening the stream.
 ///
 /// Detection is deliberately conservative: RTMP schemes take precedence,
