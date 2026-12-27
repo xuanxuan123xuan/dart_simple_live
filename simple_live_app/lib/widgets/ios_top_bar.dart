@@ -219,6 +219,8 @@ class _NativeTopBarState extends State<NativeTopBar>
   String? _nativeText;
   Map<String, Object> _state = {};
   final _callbacks = <String, VoidCallback>{};
+  Animation<double>? _routeAnimation;
+  Animation<double>? _secondaryAnimation;
 
   Map<String, Object> get _identity => {'session': _session, 'page': _id};
   bool get _owns =>
@@ -232,6 +234,7 @@ class _NativeTopBarState extends State<NativeTopBar>
       widget.visible &&
       (widget.canInteract?.call() ?? true) &&
       _route?.isCurrent == true &&
+      _routeTransitionSettled &&
       _route?.navigator?.userGestureInProgress != true &&
       IosNativeTabs.unobstructed;
 
@@ -256,13 +259,51 @@ class _NativeTopBarState extends State<NativeTopBar>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _scope = context.dependOnInheritedWidgetOfExactType<_BarScope>()!;
-    _route = ModalRoute.of(context);
+    final route = ModalRoute.of(context);
+    if (_route != route) {
+      _unbindRouteAnimations();
+      _route = route;
+      _bindRouteAnimations(route);
+    }
     _enabled = TickerMode.valuesOf(context).enabled;
     if (!_started) {
       _started = true;
       _session = _scope.session;
       _create(Directionality.of(context));
     }
+  }
+
+  void _bindRouteAnimations(ModalRoute<dynamic>? route) {
+    final animation = route?.animation;
+    final secondary = route?.secondaryAnimation;
+    _routeAnimation = animation;
+    _secondaryAnimation = secondary;
+    animation?.addStatusListener(_routeAnimationStatusChanged);
+    secondary?.addStatusListener(_routeAnimationStatusChanged);
+  }
+
+  void _unbindRouteAnimations() {
+    _routeAnimation?.removeStatusListener(_routeAnimationStatusChanged);
+    _secondaryAnimation?.removeStatusListener(_routeAnimationStatusChanged);
+    _routeAnimation = null;
+    _secondaryAnimation = null;
+  }
+
+  void _routeAnimationStatusChanged(AnimationStatus status) {
+    if (mounted) setState(() {});
+  }
+
+  bool get _routeTransitionSettled {
+    final route = _route;
+    final animation = route?.animation;
+    if (animation != null && !animation.isCompleted) return false;
+    final secondary = route?.secondaryAnimation;
+    if (secondary != null &&
+        !secondary.isDismissed &&
+        secondary.status != AnimationStatus.reverse) {
+      return false;
+    }
+    return true;
   }
 
   Future<void> _create(TextDirection direction) async {
@@ -310,6 +351,7 @@ class _NativeTopBarState extends State<NativeTopBar>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.search?.removeListener(_syncText);
+    _unbindRouteAnimations();
     _detach();
     _focus.dispose();
     super.dispose();
@@ -494,10 +536,12 @@ class _NativeTopBarState extends State<NativeTopBar>
     final dark = widget.dark ||
         widget.overlay ||
         Theme.of(context).brightness == Brightness.dark;
+    final settled = _routeTransitionSettled;
     _active = !blocked &&
         !gesture &&
         _enabled &&
         widget.visible &&
+        settled &&
         _route?.isCurrent == true;
     _callbacks.clear();
     // UIKit receives the table's actual bounds through the platform view.
@@ -546,11 +590,18 @@ class _NativeTopBarState extends State<NativeTopBar>
     final suspended = !_active &&
         _state['active'] == false &&
         (control?.data['kind'] == 'buttons' || (isList && !_enabled));
-    if (!suspended && !const DeepCollectionEquality().equals(_state, next)) {
+    if (settled &&
+        !suspended &&
+        !const DeepCollectionEquality().equals(_state, next)) {
       _state = next;
       _apply();
     }
     if (!widget.visible) return const SizedBox.shrink();
+    if (!settled) {
+      final height = control?.height ??
+          (_height + (widget.bottom?.preferredSize.height ?? 0));
+      return SizedBox(width: constraints.maxWidth, height: height);
+    }
     if (!_ready) {
       // Building the fallback form would create a platform view for each
       // individual control just before the native table replaces it.

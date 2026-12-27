@@ -58,7 +58,9 @@ class SearchToolbar extends StatelessWidget {
         fallback: GlassSurface(
           role: GlassSurfaceRole.navigation,
           radius: 22,
-          liveBackdrop: true,
+          // The toolbar is over an opaque search page. Avoid a per-frame
+          // backdrop capture while a route is being mounted or resumed.
+          liveBackdrop: false,
           child: SizedBox(
             height: 48,
             child: Row(

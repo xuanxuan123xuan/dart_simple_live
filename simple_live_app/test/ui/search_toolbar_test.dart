@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
+import 'package:simple_live_app/widgets/glass/glass_surface.dart';
 
 void main() {
   for (final withLogo in [false, true]) {
@@ -45,4 +46,24 @@ void main() {
       expect(tester.getCenter(field).dy, closeTo(centerY, 1));
     });
   }
+
+  testWidgets('fallback toolbar avoids live backdrop sampling', (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        appBar: AppBar(
+          title: SearchToolbar(
+            controller: controller,
+            mode: 0,
+            onModeChanged: (_) {},
+            onSearch: () {},
+          ),
+        ),
+      ),
+    ));
+
+    final surface = tester.widget<GlassSurface>(find.byType(GlassSurface));
+    expect(surface.liveBackdrop, isFalse);
+  });
 }
