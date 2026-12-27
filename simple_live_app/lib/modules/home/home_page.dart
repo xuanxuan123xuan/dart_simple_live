@@ -72,6 +72,8 @@ class HomeTopBar extends StatelessWidget implements PreferredSizeWidget {
       elevation: 0,
       scrolledUnderElevation: 0,
       forceMaterialTransparency: true,
+      // The circular search action fills the toolbar. Let its shadow fade outside.
+      clipBehavior: Clip.none,
       title: null,
       flexibleSpace: SafeArea(
         bottom: false,

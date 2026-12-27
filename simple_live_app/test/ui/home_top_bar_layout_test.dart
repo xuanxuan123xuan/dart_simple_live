@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
@@ -47,11 +50,14 @@ void main() {
           length: Sites.supportSites.length,
           child: Builder(
             builder: (context) {
-              return Scaffold(
-                appBar: HomeTopBar(
-                  controller: DefaultTabController.of(context),
-                  iconOnly: true,
-                  onSearch: onSearch ?? () {},
+              return RepaintBoundary(
+                key: const ValueKey('home-screen'),
+                child: Scaffold(
+                  appBar: HomeTopBar(
+                    controller: DefaultTabController.of(context),
+                    iconOnly: width < 600,
+                    onSearch: onSearch ?? () {},
+                  ),
                 ),
               );
             },
@@ -105,6 +111,38 @@ void main() {
       },
       {56.0},
     );
+  });
+
+  testWidgets('search shadow fades below the toolbar on a wide screen',
+      (tester) async {
+    settings.glassMode.value = AppGlassMode.standard;
+    final previous = debugDisableShadows;
+    debugDisableShadows = false;
+    try {
+      await pumpTopBar(tester, 1024);
+      final bottom = tester
+          .getRect(find.byKey(const ValueKey('home-top-search-action')))
+          .bottomCenter;
+      final screen = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(const ValueKey('home-screen')),
+      );
+      await tester.runAsync(() async {
+        final image = await screen.toImage();
+        try {
+          final data =
+              await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          final x = bottom.dx.round();
+          int red(int distance) => data!
+              .getUint8(((bottom.dy.round() + distance) * image.width + x) * 4);
+          expect(red(1), lessThan(red(5)));
+          expect(red(5), lessThan(red(16)));
+        } finally {
+          image.dispose();
+        }
+      });
+    } finally {
+      debugDisableShadows = previous;
+    }
   });
 
   testWidgets('search action keeps a circular surface and opens search once',
