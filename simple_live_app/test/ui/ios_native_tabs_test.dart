@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderUiKitView;
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,8 @@ void main() {
   const channel = MethodChannel('simple_live/ios_tabs');
   const codec = StandardMethodCodec();
   final bar = find.byKey(const ValueKey('root-bottom-navigation'));
+  final surface = find.byElementPredicate(
+      (e) => e is RenderObjectElement && e.renderObject is RenderUiKitView);
   late AppSettingsController settings;
   late IndexedController tabs;
   late AppleMenuNavigation menu;
@@ -344,6 +347,58 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  for (final room in [false, true]) {
+    final title = room ? '直播间' : '关于 Simple Live';
+    testWidgets('$title 顶栏随页面进出，转场期间不接受操作', (tester) async {
+      await mount(tester);
+      final host = TopBarHost(tester);
+      final navigator = Get.key.currentState!;
+      var taps = 0;
+      final route = GetPageRoute<void>(
+        transition: Transition.cupertino,
+        page: () => Scaffold(
+          appBar: room
+              ? AdaptiveBar(
+                  native: NativeTopBar(title: title, actions: [
+                    BarAction('更多', 'ellipsis', () => taps++),
+                  ]),
+                  fallback: AppBar(title: Text(title)),
+                )
+              : PageBar(title),
+          body: const SizedBox.expand(key: ValueKey('content')),
+        ),
+      );
+      navigator.push(route);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(route.animation!.status, AnimationStatus.forward);
+      expect(surface, findsOneWidget);
+      final view = tester.renderObject(surface);
+      expect(host.state['active'], isFalse);
+      expect(host.state['title'], title);
+      expect(tester.getTopLeft(find.byKey(const ValueKey('content'))).dy,
+          host.height);
+      await host.intent('back');
+      await host.intent('0');
+      expect(taps, 0);
+      await tester.pumpAndSettle();
+      expect(tester.renderObject(surface), same(view));
+      expect(host.state['active'], isTrue);
+      if (room) {
+        await host.intent('0');
+        expect(taps, 1);
+      }
+      await host.intent('back');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(route.animation!.status, AnimationStatus.reverse);
+      expect(tester.renderObject(surface), same(view));
+      expect(host.state['active'], isFalse);
+      await tester.pumpAndSettle();
+      expect(surface, findsNothing);
+    });
+  }
+
   testWidgets('native search syncs text and submits on a pushed route',
       (tester) async {
     await mount(tester);
@@ -373,6 +428,10 @@ void main() {
         ),
       ),
     ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(host.calls.where((call) => call.method == 'apply'), isEmpty);
+    expect(find.byType(TextField), findsNothing);
     await tester.pumpAndSettle();
     expect(getState()['visible'], false);
     expect(host.creation['text'], '初始');
@@ -1122,13 +1181,18 @@ void main() {
     expect(host.state['active'], false);
     SmartDialog.dismiss();
     await tester.pumpAndSettle();
+    final view = tester.renderObject(surface);
     final swipe = await tester.startGesture(const Offset(2, 300));
     await swipe.moveBy(const Offset(90, 0));
     await tester.pump();
     expect(Get.key.currentState!.userGestureInProgress, true);
+    expect(tester.renderObject(surface), same(view));
+    expect(host.state['active'], isFalse);
     await host.intent('back');
     await swipe.cancel();
     await tester.pumpAndSettle();
+    expect(tester.renderObject(surface), same(view));
+    expect(host.state['active'], isTrue);
     await host.intent('0');
     expect(taps, 2);
     final firstId = host.state['page'];

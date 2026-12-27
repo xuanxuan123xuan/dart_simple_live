@@ -295,6 +295,8 @@ class _NativeTopBarState extends State<NativeTopBar>
 
   bool get _routeTransitionSettled {
     final route = _route;
+    // Hero measurement temporarily exposes a completed animation offstage.
+    if (route?.offstage == true) return false;
     final animation = route?.animation;
     if (animation != null && !animation.isCompleted) return false;
     final secondary = route?.secondaryAnimation;
@@ -537,6 +539,13 @@ class _NativeTopBarState extends State<NativeTopBar>
         widget.overlay ||
         Theme.of(context).brightness == Brightness.dark;
     final settled = _routeTransitionSettled;
+    // Detail and player bars slide with their page. Only interaction waits
+    // for the route to settle. Keep search, root tabs and inline views deferred.
+    final pageBar = widget.back &&
+        widget.search == null &&
+        control == null &&
+        inlineMenu == null;
+    final deferSurface = !settled && !pageBar;
     _active = !blocked &&
         !gesture &&
         _enabled &&
@@ -590,14 +599,14 @@ class _NativeTopBarState extends State<NativeTopBar>
     final suspended = !_active &&
         _state['active'] == false &&
         (control?.data['kind'] == 'buttons' || (isList && !_enabled));
-    if (settled &&
+    if (!deferSurface &&
         !suspended &&
         !const DeepCollectionEquality().equals(_state, next)) {
       _state = next;
       _apply();
     }
     if (!widget.visible) return const SizedBox.shrink();
-    if (!settled) {
+    if (deferSurface) {
       final height = control?.height ??
           (_height + (widget.bottom?.preferredSize.height ?? 0));
       return SizedBox(width: constraints.maxWidth, height: height);
@@ -606,6 +615,7 @@ class _NativeTopBarState extends State<NativeTopBar>
       // Building the fallback form would create a platform view for each
       // individual control just before the native table replaces it.
       if (isList) return const SizedBox.expand();
+      if (!settled) return IgnorePointer(child: _scope.fallback);
       return _scope.fallback;
     }
     if (control != null) {
