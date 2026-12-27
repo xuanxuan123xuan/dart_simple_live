@@ -742,7 +742,9 @@ class _DanmakuScreenState extends State<DanmakuScreen>
                         },
                       ),
                     ),
-                  if (widget.captureController != null)
+                  // The controller listener mounts this observer on demand.
+                  // Otherwise its animation listener dirties the entire stack.
+                  if (widget.captureController?.enabled == true)
                     Positioned.fill(
                       child: IgnorePointer(
                         child: CustomPaint(

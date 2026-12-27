@@ -4,13 +4,15 @@
   import FlutterMacOS
 #endif
 
-// This class avoids data race when called from a thread
+// VideoOutput serializes resize, render and renderer replacement on its worker.
+// Flutter's raster thread and PiP only need the latest completed buffer.
 public class SafeResizableTexture:
   NSObject,
   FlutterTexture,
   ResizableTextureProtocol
 {
-  private let lock = NSRecursiveLock()
+  private let lock = NSLock()
+  private var published: CVPixelBuffer?
   private var child: ResizableTextureProtocol
 
   init(_ child: ResizableTextureProtocol) {
@@ -18,36 +20,30 @@ public class SafeResizableTexture:
   }
 
   public func resize(_ size: CGSize) {
-    return locked {
-      return child.resize(size)
-    }
+    child.resize(size)
   }
 
   public func render(_ size: CGSize) {
-    return locked {
-      return child.render(size)
-    }
+    // libmpv may wait for presentation here. Never hold the reader lock
+    // across that wait or while the next texture is being allocated.
+    child.render(size)
+    guard let frame = child.copyPixelBuffer()?.takeRetainedValue() else { return }
+    lock.lock()
+    published = frame
+    lock.unlock()
   }
 
   public func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
-    return locked { child.copyPixelBuffer() }
+    lock.lock()
+    defer { lock.unlock() }
+    guard let frame = published else { return nil }
+    return Unmanaged.passRetained(frame)
   }
 
   // Keep the registered Flutter texture ID stable across a renderer change.
   func replaceHardwareOutput(make: () -> ResizableTextureProtocol) {
-    locked {
-      guard let hardware = child as? TextureHW else { return }
-      hardware.releaseRenderContext()
-      child = make()
-    }
-  }
-
-  private func locked<T>(do block: () -> T) -> T {
-    lock.lock()
-    defer {
-      lock.unlock()
-    }
-
-    return block()
+    guard let hardware = child as? TextureHW else { return }
+    hardware.releaseRenderContext()
+    child = make()
   }
 }

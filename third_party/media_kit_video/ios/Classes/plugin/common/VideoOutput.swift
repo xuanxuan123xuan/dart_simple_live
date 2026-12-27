@@ -29,6 +29,10 @@ public class VideoOutput: NSObject {
   private let registry: FlutterTextureRegistry
   private let textureUpdateCallback: TextureUpdateCallback
   private let worker: Worker = .init()
+  // mpv requests a refresh of the latest image. Keep at most one pending
+  // refresh per queue, even when a frame or a UI interaction runs long.
+  private let renderSlot = DispatchSemaphore(value: 1)
+  private let notificationSlot = DispatchSemaphore(value: 1)
   private var width: Int64?
   private var height: Int64?
   private var texture: SafeResizableTexture!
@@ -168,7 +172,10 @@ public class VideoOutput: NSObject {
   }
 
   public func updateCallback() {
+    guard renderSlot.wait(timeout: .now()) == .success else { return }
     worker.enqueue {
+      // A callback during render must be able to schedule the next frame.
+      self.renderSlot.signal()
       self._updateCallback()
     }
   }
@@ -204,8 +211,10 @@ public class VideoOutput: NSObject {
     }
 
     texture.render(size)
-    DispatchQueue.main.sync { [weak self] in
+    guard notificationSlot.wait(timeout: .now()) == .success else { return }
+    DispatchQueue.main.async { [weak self] in
       guard let that = self else { return }
+      that.notificationSlot.signal()
       if let session = that.pictureInPicture,
          let frame = that.texture.copyPixelBuffer()?.takeRetainedValue() {
         session.enqueue(frame)
