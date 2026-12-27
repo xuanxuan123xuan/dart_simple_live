@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:canvas_danmaku/canvas_danmaku.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -938,15 +939,8 @@ class _ChatPanelState extends State<_ChatPanel> {
             ],
             selectedIndex: chatRoomIndex,
             onSelected: onSelect,
-            fallback: Container(
+            fallback: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.black54, Colors.transparent],
-                ),
-              ),
               child: Wrap(
                 alignment: WrapAlignment.center,
                 spacing: 8,
@@ -1324,15 +1318,14 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                 ),
               ),
             ),
-            // 弹幕铺在画面区域上。行数按格子高度自适应，格子太矮时会自动隐藏。
+            // 弹幕跟随每路视频的实际画面，避开格子里的黑边。
             if (widget.loadDanmaku)
               Positioned.fill(
                 child: Obx(
                   () => controller.showDanmaku.value
-                      ? _DanmakuLayer(
-                          controller: controller,
-                          maxVisible: AppSettingsController
-                              .instance.danmuMaxVisible.value,
+                      ? MultiRoomDanmakuLayer(
+                          videoRect: controller.videoController.rect,
+                          createdController: controller.initDanmakuController,
                         )
                       : const SizedBox.shrink(),
                 ),
@@ -1468,74 +1461,67 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
   }
 }
 
-/// 单格的弹幕渲染层。
-///
-/// 画面按 16:9 `contain` 缩放后不一定铺满格子，这里把弹幕限制在画面实际区域内，
-/// 免得弹幕跑到黑边上。行数交给 `AppSettingsController` 按视口高度自适应：
-/// 格子矮时行数会被 clamp 变少，太矮时直接隐藏。
-class _DanmakuLayer extends StatelessWidget {
-  final MultiRoomPlayerController controller;
+/// 与 Video 的 BoxFit.contain 共用输出纹理比例，按画面高度计算弹幕行数。
+class MultiRoomDanmakuLayer extends StatelessWidget {
+  const MultiRoomDanmakuLayer({
+    super.key,
+    required this.videoRect,
+    required this.createdController,
+  });
 
-  final int maxVisible;
-  const _DanmakuLayer({required this.controller, required this.maxVisible});
+  final ValueListenable<Rect?> videoRect;
+  final ValueChanged<DanmakuController> createdController;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final tileWidth = constraints.maxWidth;
-        final tileHeight = constraints.maxHeight;
-        if (tileWidth <= 0 || tileHeight <= 0) {
+    return ValueListenableBuilder<Rect?>(
+      valueListenable: videoRect,
+      builder: (context, rect, child) {
+        // media_kit 可能在首帧到达前创建 1×1 占位纹理。
+        if (rect == null ||
+            !rect.isFinite ||
+            rect.width <= 1 ||
+            rect.height <= 1) {
           return const SizedBox.shrink();
         }
-        // 与 Video 的 BoxFit.contain 保持一致，算出画面实际占据的矩形。
-        final videoWidth =
-            tileWidth / tileHeight > 16 / 9 ? tileHeight * 16 / 9 : tileWidth;
-        final videoHeight = videoWidth * 9 / 16;
-        final settings = AppSettingsController.instance;
-        final resolvedLineCount = settings.resolveDanmuTargetLineCount(
-          viewportHeight: videoHeight,
-          area: settings.danmuArea.value,
-          fontSize: settings.danmuSize.value,
-          lineCount: settings.danmuLineCount.value,
-        );
-        final hideDanmu = resolvedLineCount <= 0;
         return Center(
-          child: SizedBox(
-            width: videoWidth,
-            height: videoHeight,
-            child: IgnorePointer(
-              child: DanmakuScreen(
-                createdController: controller.initDanmakuController,
-                option: DanmakuOption(
-                  maxVisibleCount: maxVisible,
-                  fontSize: settings.danmuSize.value,
-                  fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
-                  area: settings.resolveDanmuEffectiveArea(
-                    viewportHeight: videoHeight,
-                    area: settings.danmuArea.value,
-                    fontSize: settings.danmuSize.value,
-                    lineCount: settings.danmuLineCount.value,
-                  ),
-                  lineHeight: settings.resolveDanmuLineHeight(
-                    viewportHeight: videoHeight,
-                    area: settings.danmuArea.value,
-                    fontSize: settings.danmuSize.value,
-                    lineCount: settings.danmuLineCount.value,
-                  ),
-                  duration: settings.danmuSpeed.value.toInt(),
-                  opacity: settings.danmuOpacity.value,
-                  fontWeight: settings.danmuFontWeight.value,
-                  hideTop: hideDanmu,
-                  hideBottom: hideDanmu,
-                  hideScroll: hideDanmu,
-                  hideSpecial: hideDanmu,
-                ),
-              ),
-            ),
+          child: AspectRatio(
+            aspectRatio: rect.size.aspectRatio,
+            child: child,
           ),
         );
       },
+      child: IgnorePointer(
+        child: LayoutBuilder(builder: (context, constraints) {
+          if (constraints.biggest.isEmpty) return const SizedBox.shrink();
+          final height = constraints.maxHeight;
+          final settings = AppSettingsController.instance;
+          return Obx(() {
+            final lines =
+                settings.resolveDanmuTargetLineCount(viewportHeight: height);
+            final hideDanmu = lines <= 0;
+            return DanmakuScreen(
+              createdController: createdController,
+              option: DanmakuOption(
+                maxVisibleCount: settings.danmuMaxVisible.value,
+                fontSize: settings.danmuSize.value,
+                fontFamily: Platform.isWindows ? "Microsoft YaHei" : null,
+                area:
+                    settings.resolveDanmuEffectiveArea(viewportHeight: height),
+                lineHeight:
+                    settings.resolveDanmuLineHeight(viewportHeight: height),
+                duration: settings.danmuSpeed.value.toInt(),
+                opacity: settings.danmuOpacity.value,
+                fontWeight: settings.danmuFontWeight.value,
+                hideTop: hideDanmu,
+                hideBottom: hideDanmu,
+                hideScroll: hideDanmu,
+                hideSpecial: hideDanmu,
+              ),
+            );
+          });
+        }),
+      ),
     );
   }
 }
