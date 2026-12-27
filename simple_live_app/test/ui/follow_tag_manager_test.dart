@@ -243,6 +243,65 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('搜索标签时弹窗避开键盘，收起后恢复且保留选择', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(340, 640);
+    addTearDown(tester.view.reset);
+    for (var i = 0; i < 20; i++) {
+      await controller.saveTag('标签$i');
+    }
+    final user = FollowUser.fromJson({'id': 'u'});
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    FollowTagManager(controller: controller).pickFor(user);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(GlassOverlaySurface);
+    final search = find.byType(TextField);
+    await tester.tap(search);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(sheet).dy, closeTo(340, 0.1));
+    expect(tester.getTopLeft(search).dy, greaterThanOrEqualTo(0));
+    await tester.enterText(search, '19');
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(sheet).dy, closeTo(340, 0.1));
+    await tester.tap(find.text('标签19'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('保存')).dy, lessThan(340));
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(sheet).dy, closeTo(640, 0.1));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(user.tagNames, ['标签19']);
+  });
+
+  testWidgets('横屏键盘占用大半屏幕时仍可搜索并滚动到保存按钮', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(700, 360);
+    addTearDown(tester.view.reset);
+    await controller.saveTag('音乐');
+    final user = FollowUser.fromJson({'id': 'u'});
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    FollowTagManager(controller: controller).pickFor(user);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 210);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.byType(TextField)).dy,
+        lessThanOrEqualTo(150));
+    await tester.enterText(find.byType(TextField), '音');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('音乐'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音乐'));
+    await tester.ensureVisible(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('保存')).dy, lessThanOrEqualTo(150));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(user.tagNames, ['音乐']);
+  });
+
   testWidgets(
       'picker keeps changes pending until save and selects newly created tags',
       (tester) async {

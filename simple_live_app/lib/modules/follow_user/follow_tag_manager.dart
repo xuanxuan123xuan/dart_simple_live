@@ -34,6 +34,7 @@ class FollowTagManager extends StatelessWidget {
     Utils.showBottomSheet(
       title: '标签管理',
       maxHeightFactor: .7,
+      avoidKeyboard: IosNativeList.preferFlutter,
       child: IosNativeList.preferFlutter
           ? Column(mainAxisSize: MainAxisSize.min, children: [
               Padding(
@@ -41,10 +42,12 @@ class FollowTagManager extends StatelessWidget {
                 child: TextField(
                   decoration: const InputDecoration(
                       labelText: '搜索标签', prefixIcon: Icon(Icons.search)),
-                  onChanged: (value) => query.value = value.trim().toLowerCase(),
+                  onChanged: (value) =>
+                      query.value = value.trim().toLowerCase(),
                 ),
               ),
-              Flexible(child: Builder(
+              Flexible(
+                  child: Builder(
                 builder: (context) => manager._buildTags(context, query),
               )),
             ])
@@ -175,6 +178,7 @@ class FollowTagManager extends StatelessWidget {
         : await Utils.showBottomSheet<bool>(
             title: '设置标签',
             maxHeightFactor: .7,
+            avoidKeyboard: true,
             child: picker,
           );
     if (saved != true || changes.isEmpty || controller.isClosed) return;

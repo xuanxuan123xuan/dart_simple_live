@@ -319,6 +319,7 @@ class Utils {
     double maxWidth = 600,
     double? maxHeightFactor,
     bool showHeader = true,
+    bool avoidKeyboard = false,
   }) async {
     final context = Get.context;
     if (context == null) return null;
@@ -329,6 +330,7 @@ class Utils {
       maxWidth: maxWidth,
       maxHeightFactor: maxHeightFactor,
       showHeader: showHeader,
+      avoidKeyboard: avoidKeyboard,
     );
     // 前 1000ms 禁用 barrier 点击（拦截 LiveContainer/iOS26 触摸穿透），
     // 与右侧弹窗同一套防护。
@@ -1031,6 +1033,7 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
     required this.maxWidth,
     required this.maxHeightFactor,
     required this.showHeader,
+    required this.avoidKeyboard,
   });
 
   final String title;
@@ -1038,6 +1041,7 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
   final double maxWidth;
   final double? maxHeightFactor;
   final bool showHeader;
+  final bool avoidKeyboard;
 
   bool _barrierEnabled = false;
   bool _disposed = false;
@@ -1080,11 +1084,12 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
     final horizontalBook =
         fold.isHorizontalBookMode && fold.secondaryPane != null;
     final verticalBook = fold.isVerticalBookMode && fold.secondaryPane != null;
-    final heightFactor = maxHeightFactor;
-    final baseMaxHeight = mediaQuery.size.height * (heightFactor ?? .85);
-    final maxHeight = verticalBook
-        ? baseMaxHeight.clamp(0.0, fold.secondaryPane!.height).toDouble()
-        : baseMaxHeight;
+    final keyboard = avoidKeyboard ? mediaQuery.viewInsets.bottom : 0.0;
+    final paneHeight =
+        verticalBook ? fold.secondaryPane!.height : mediaQuery.size.height;
+    final maxHeight = (paneHeight - keyboard)
+        .clamp(0.0, mediaQuery.size.height * (maxHeightFactor ?? .85))
+        .toDouble();
     // 弹窗居中且受 maxWidth 限制，两侧留白各占剩余宽度的一半；只有留白不足
     // 时才需要让开安全区（横屏导航条/挖孔）。
     final requestedWidth = horizontalBook
@@ -1106,6 +1111,7 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
       alignment:
           horizontalBook ? Alignment.bottomRight : Alignment.bottomCenter,
       child: Container(
+        margin: EdgeInsets.only(bottom: keyboard),
         constraints: BoxConstraints(
           maxWidth: requestedWidth,
           maxHeight: maxHeight,
@@ -1119,35 +1125,20 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
             padding: insets.asPadding,
             // 与右侧面板同理：水平 inset 由这里补一次，摘掉 MediaQuery 里的
             // 值，避免 ListTile 内部 SafeArea 重复缩进。
-            child: MediaQuery.removePadding(
-              context: context,
-              removeLeft: true,
-              removeRight: true,
+            child: MediaQuery(
+              data: mediaQuery
+                  .removeViewInsets(removeBottom: avoidKeyboard)
+                  .removePadding(removeLeft: true, removeRight: true),
               child: SafeArea(
                 top: true,
                 bottom: false,
                 left: false,
                 right: false,
                 child: Padding(
-                  padding: AppStyle.bottomSheetPadding(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (showHeader)
-                        ListTile(
-                          contentPadding: const EdgeInsets.only(left: 12),
-                          title: Text(title),
-                          trailing: IosGlassButton(
-                            action: IosAction('关闭', 'xmark', Get.back),
-                            fallback: IconButton(
-                              onPressed: Get.back,
-                              icon: const Icon(Remix.close_line),
-                            ),
-                          ),
-                        ),
-                      Flexible(child: child),
-                    ],
-                  ),
+                  padding: keyboard > 0
+                      ? const EdgeInsets.only(bottom: 12)
+                      : AppStyle.bottomSheetPadding(),
+                  child: _buildContent(),
                 ),
               ),
             ),
@@ -1155,6 +1146,43 @@ class _RightSideSheetRoute<T> extends PopupRoute<T> {
         ),
       ),
     );
+  }
+
+  Widget _buildContent() {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showHeader)
+          ListTile(
+            contentPadding: const EdgeInsets.only(left: 12),
+            title: Text(title),
+            trailing: IosGlassButton(
+              action: IosAction('关闭', 'xmark', Get.back),
+              fallback: IconButton(
+                onPressed: Get.back,
+                icon: const Icon(Remix.close_line),
+              ),
+            ),
+          ),
+        Flexible(child: child),
+      ],
+    );
+    if (!avoidKeyboard) return content;
+    // 横屏时至少给标题、输入框、一行结果和操作栏留出布局空间。
+    // 保持滚动容器常驻，避免键盘弹出时重建输入框、丢失焦点。
+    return LayoutBuilder(builder: (context, bounds) {
+      const minHeight = 4 * kToolbarHeight;
+      return SingleChildScrollView(
+        primary: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight:
+                bounds.maxHeight < minHeight ? minHeight : bounds.maxHeight,
+          ),
+          child: content,
+        ),
+      );
+    });
   }
 
   @override
