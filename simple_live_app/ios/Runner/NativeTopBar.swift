@@ -362,7 +362,10 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
           item.leftBarButtonItems = visible.suffix(leading).reversed().map { button($0) }
           visible.removeLast(leading)
         }
-        item.rightBarButtonItems = visible.reversed().map { button($0, showLabel: width >= 390 && visible.count == 1) }
+        item.rightBarButtonItems = visible.reversed().map { action in
+          button(action, showLabel: (width >= 390 && visible.count == 1) ||
+            action["showLabel"] as? Bool == true)
+        }
       }
       updateTitle(state, width: width)
     }

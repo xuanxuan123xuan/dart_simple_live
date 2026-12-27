@@ -118,7 +118,8 @@ class _FollowUserPageState extends State<FollowUserPage> {
                   : selecting
                       ? controller.openSelectedMultiRooms
                       : controller.toggleMultiSelectMode,
-              selected: selecting),
+              selected: selecting,
+              showLabel: true),
         BarAction(updating ? '正在刷新' : '刷新', 'arrow.clockwise',
             updating ? null : controller.refreshData),
         BarAction('更多', 'ellipsis', null, children: [
