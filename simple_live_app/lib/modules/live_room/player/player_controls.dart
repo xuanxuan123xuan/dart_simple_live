@@ -665,6 +665,7 @@ Widget _playerActionBar(
     visible: visible,
     splitAt: 3,
     status: controller.liveDuration.value,
+    statusLeading: fullscreen,
     actions: [
       IosAction('刷新直播间', 'arrow.clockwise', controller.refreshRoom),
       IosAction(

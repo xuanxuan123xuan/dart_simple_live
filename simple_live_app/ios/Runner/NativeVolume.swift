@@ -40,15 +40,24 @@ final class NativeVolumeBridge: NSObject, UIPopoverPresentationControllerDelegat
     keepAlive = args["keepAlive"] as? Bool ?? false
     let content = UIViewController()
     NativeGlassAppearance.shared.track(content)
-    content.view.backgroundColor = .clear
     content.preferredContentSize = CGSize(width: 230, height: 66)
+    let glass = UIVisualEffectView()
+    glass.cornerConfiguration = .capsule()
+    if UIAccessibility.isReduceTransparencyEnabled || NativeGlassAppearance.shared.highContrast {
+      glass.backgroundColor = .systemBackground
+    } else {
+      glass.effect = UIGlassEffect(style: .regular)
+    }
+    content.view = glass
     let mute = UIButton(configuration: .plain())
+    mute.tintColor = .label
     mute.frame = CGRect(x: 8, y: 11, width: 44, height: 44)
     mute.setImage(UIImage(systemName: "speaker.slash.fill"), for: .normal)
     mute.accessibilityLabel = "静音"
     mute.addTarget(self, action: #selector(mutePressed), for: .touchUpInside)
-    content.view.addSubview(mute)
-    let slider = UISlider(frame: CGRect(x: 54, y: 14, width: 158, height: 38))
+    glass.contentView.addSubview(mute)
+    let slider = UISlider(frame: CGRect(x: 54, y: 11, width: 158, height: 44))
+    slider.tintColor = .label
     slider.minimumValue = 0
     slider.maximumValue = 100
     slider.accessibilityLabel = "播放音量"
@@ -56,9 +65,10 @@ final class NativeVolumeBridge: NSObject, UIPopoverPresentationControllerDelegat
     slider.addTarget(self, action: #selector(changed(_:)), for: .valueChanged)
     slider.addTarget(self, action: #selector(startDrag), for: .touchDown)
     slider.addTarget(self, action: #selector(endDrag), for: [.touchUpInside, .touchUpOutside, .touchCancel])
-    content.view.addSubview(slider)
+    glass.contentView.addSubview(slider)
     content.modalPresentationStyle = .popover
     guard let popover = content.popoverPresentationController else { result(false); return }
+    popover.backgroundColor = .clear
     popover.sourceView = source
     popover.sourceRect = CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
     popover.permittedArrowDirections = [.up, .down]

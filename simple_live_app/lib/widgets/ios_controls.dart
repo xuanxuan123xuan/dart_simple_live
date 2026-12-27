@@ -81,6 +81,7 @@ class IosActionBar extends StatelessWidget {
       this.eager = false,
       this.splitAt,
       this.status,
+      this.statusLeading = false,
       this.visible = true,
       this.fullscreenOverlay = false,
       this.canInteract,
@@ -96,6 +97,9 @@ class IosActionBar extends StatelessWidget {
   final bool eager;
   final int? splitAt;
   final String? status;
+
+  /// Place the status immediately after the leading actions.
+  final bool statusLeading;
   final bool visible;
 
   /// Fullscreen playback controls share the navigation bar's UIKit session.
@@ -129,6 +133,7 @@ class IosActionBar extends StatelessWidget {
           ],
           if (splitAt != null) 'split': splitAt!,
           if (status != null) 'status': status!,
+          if (statusLeading) 'statusLeading': true,
         }, (id, args, box) {
           final item = callbacks[id];
           if (item == null || item.children.isNotEmpty) return;

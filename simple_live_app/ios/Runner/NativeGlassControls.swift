@@ -289,7 +289,8 @@ final class NativeGlassControls: UIView {
     if boundary == count { leading = x }
     let end = boundary < count ? buttons[boundary].center.x - widths[boundary]/2 - gap : bounds.width
     caption.frame = CGRect(x: leading, y: 0, width: max(0, end-leading), height: bounds.height)
-    caption.textAlignment = boundary <= 1 ? .left : .center
+    caption.textAlignment = data["statusLeading"] as? Bool == true || boundary <= 1
+      ? .left : .center
   }
 
   override func layoutSubviews() {

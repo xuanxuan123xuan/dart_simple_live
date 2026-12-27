@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
-import 'package:simple_live_app/widgets/ios_panel.dart';
 
 /// Controls one native popover at a time and ignores events from old sessions.
 class NativePlayerVolume {
@@ -14,8 +13,12 @@ class NativePlayerVolume {
   static Object? _owner;
   static String? _tabs;
 
+  // The fullscreen toolbar can be native even when page content uses Flutter.
+  static bool get available =>
+      IosNativeTabs.isReady && IosNativeTabs.session.value != null;
+
   static void _sessionChanged() {
-    if (_tabs != IosNativeTabs.contentSession.value) unawaited(dismiss());
+    if (_tabs != IosNativeTabs.session.value) unawaited(dismiss());
   }
 
   static void _finish(String session, {bool notify = true}) {
@@ -26,7 +29,7 @@ class NativePlayerVolume {
     _onDismissed = null;
     _owner = null;
     _tabs = null;
-    IosNativeTabs.contentSession.removeListener(_sessionChanged);
+    IosNativeTabs.session.removeListener(_sessionChanged);
     _channel.setMethodCallHandler(null);
     if (notify) callback?.call();
   }
@@ -40,12 +43,12 @@ class NativePlayerVolume {
     Object? owner,
     bool keepAlive = false,
   }) async {
-    if (!IosPanel.available) return false;
+    if (!available) return false;
     if (_onDismissed != null) unawaited(dismiss());
     final session = '${++_generation}';
     _owner = owner;
-    _tabs = IosNativeTabs.contentSession.value;
-    IosNativeTabs.contentSession.addListener(_sessionChanged);
+    _tabs = IosNativeTabs.session.value;
+    IosNativeTabs.session.addListener(_sessionChanged);
     _onChanged = onChanged;
     _onDismissed = onDismissed;
     _onMute = onMute;

@@ -663,12 +663,21 @@ void main() {
   }
 
   test('原生内容列表与面板不额外创建玻璃材质', () {
-    for (final name in ['NativeListView', 'NativePanel', 'NativeVolume']) {
+    for (final name in ['NativeListView', 'NativePanel']) {
       final source = File('ios/Runner/$name.swift').readAsStringSync();
       expect(source, isNot(contains('UIGlassEffect(')), reason: name);
       expect(source, isNot(contains('.glass(')), reason: name);
       expect(source, isNot(contains('.prominentGlass(')), reason: name);
     }
+  });
+
+  test('播放器音量浮层用一层系统玻璃承载静音和滑杆，保留无障碍回退', () {
+    final source = File('ios/Runner/NativeVolume.swift').readAsStringSync();
+    expect('UIGlassEffect('.allMatches(source), hasLength(1));
+    expect(source, contains('glass.contentView.addSubview(mute)'));
+    expect(source, contains('glass.contentView.addSubview(slider)'));
+    expect(source, contains('UIAccessibility.isReduceTransparencyEnabled'));
+    expect(source, contains('NativeGlassAppearance.shared.highContrast'));
   });
 
   testWidgets('普通行内按钮不使用悬浮材质，保留操作回调', (tester) async {

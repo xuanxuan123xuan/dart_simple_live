@@ -4602,7 +4602,7 @@ class LiveRoomController extends PlayerController
   }) async {
     if (targetContext == null && anchor == null) return;
     hidevolumeTimer?.cancel();
-    if (anchor != null && IosPanel.available) {
+    if (anchor != null && NativePlayerVolume.available) {
       pauseControlsAutoHide();
       final shown = await NativePlayerVolume.show(
         owner: this,

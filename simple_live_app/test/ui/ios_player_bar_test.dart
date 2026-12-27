@@ -4,6 +4,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
+import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
 import 'package:simple_live_app/modules/indexed/indexed_controller.dart';
 import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
@@ -11,6 +12,12 @@ import 'package:simple_live_app/modules/live_room/live_room_controller.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 
 import 'top_bar_host.dart';
+
+class _Settings extends AppSettingsController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
 
 class _Player extends LiveRoomController {
   _Player() : super(pSite: Sites.allSites[Constant.kBiliBili]!, pRoomId: '1');
@@ -153,5 +160,41 @@ void main() {
     expect(host.state['active'], isTrue);
     expect(control()['status'], '00:03:03');
     expect(host.calls.length, hiddenCalls + 1);
+  });
+
+  testWidgets('仅开启原生导航时全屏时长靠左，点击音量打开原生浮层', (tester) async {
+    Get.put<AppSettingsController>(_Settings()..playerVolume.value = 64);
+    final player = LiveRoomController(
+        pSite: Sites.allSites[Constant.kBiliBili]!, pRoomId: '1')
+      ..fullScreenState.value = true
+      ..showControlsState.value = true
+      ..liveDuration.value = '00:03:03';
+    final host = await mount(
+      tester,
+      buildFullBottomBar(player,
+          padding: EdgeInsets.zero, volumeButtonKey: GlobalKey()),
+    );
+    final control = host.state['control'] as Map;
+    expect(control['status'], '00:03:03');
+    expect(control['statusLeading'], isTrue);
+    final calls = <MethodCall>[];
+    host.messenger.setMockMethodCallHandler(
+        const MethodChannel('simple_live/native_volume'), (call) async {
+      calls.add(call);
+      return call.method == 'show' ? true : null;
+    });
+    await host.intent('3', {
+      'frame': [100, 2, 44, 44]
+    });
+    await tester.pump();
+    expect(calls.single.method, 'show');
+    expect(calls.single.arguments['value'], 64);
+    expect(calls.single.arguments['anchor']['x'], 132);
+    expect(calls.single.arguments['keepAlive'], isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(calls.last.method, 'dismiss');
+    player.hideControlsTimer?.cancel();
+    player.hideMouseCursorTimer?.cancel();
   });
 }
