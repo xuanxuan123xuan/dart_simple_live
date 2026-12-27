@@ -79,6 +79,69 @@ void main() {
     expect(await next, isMap);
     await service.releaseRoom(room);
   });
+  test('embedded comments resume at the same cursor after a page reset',
+      () async {
+    final service = XiaohongshuWebSessionService(
+        platformSupported: () => true, desktopEnabled: false);
+    final receiver = XiaohongshuDanmaku();
+    addTearDown(receiver.stop);
+    final cursors = <int>[];
+    final messages = <String>[];
+    final done = Completer<void>();
+    final errors = <String>[];
+    receiver.onClose = (reason) {
+      errors.add(reason);
+      if (!done.isCompleted) done.complete();
+    };
+    receiver.onMessage = (message) {
+      if (message.type != LiveMessageType.chat) return;
+      messages.add(message.message);
+      if (message.message == 'new') done.complete();
+    };
+    void loadPage() {
+      service.evaluate = (script) async {
+        final payload = args(script);
+        cursors.add(payload['query']['startTimestamp'] as int);
+        final expired = cursors.length == 2;
+        service.receive({
+          'id': payload['id'],
+          'status': expired ? 406 : 200,
+          'ok': !expired,
+          'data': {
+            'endTimestamp': 42,
+            'comments': [
+              {'id': '1', 'desc': 'first'},
+              if (cursors.length > 2) {'id': '2', 'desc': 'new'},
+            ],
+          },
+        });
+      };
+      service.loaded();
+    }
+
+    final started = receiver.start(XiaohongshuDanmakuArgs(
+      roomId: room,
+      pollingIntervalOverride: Duration.zero,
+      retryDelay: Duration.zero,
+      onStop: () => service.releaseRoom(room),
+      fetchPage: (cursor) async {
+        final result = service.request(
+          method: 'GET',
+          path: XiaohongshuSite.interactionPath,
+          query: {'roomId': room, 'startTimestamp': cursor},
+        );
+        if (service.evaluate == null) Timer.run(loadPage);
+        return XiaohongshuInteractionPage.fromResponse(await result);
+      },
+    ));
+    await started;
+    await done.future.timeout(const Duration(seconds: 3));
+    await receiver.stop();
+    expect(errors, isEmpty);
+    expect(service.revision.value, 1);
+    expect(cursors, [0, 42, 42]);
+    expect(messages, ['first', 'new']);
+  });
   test('interaction preserves Retry-After when the server returns 429',
       () async {
     final service = XiaohongshuWebSessionService(

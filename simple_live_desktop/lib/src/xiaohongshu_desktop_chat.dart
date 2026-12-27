@@ -113,6 +113,8 @@ String buildDesktopChatScript(String roomId, String id) {
       const message = JSON.stringify({id: args.id, ...value});
       if (window.chrome && window.chrome.webview) {
         window.chrome.webview.postMessage(message);
+      } else if (window.flutter_inappwebview) {
+        window.flutter_inappwebview.callHandler('XiaohongshuBridge', message);
       } else {
         window.webkit.messageHandlers.XiaohongshuBridge.postMessage(message);
       }

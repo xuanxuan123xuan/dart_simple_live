@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';
 import 'package:simple_live_desktop/simple_live_desktop.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -18,9 +19,9 @@ class _Page implements XiaohongshuDesktopWebSession {
         RegExp(r'const args = (.*);').firstMatch(script)!.group(1)!)['id'];
   }
 
-  void reply() => receive({
+  void reply({bool ok = true}) => receive({
         'id': request,
-        'ok': true,
+        'ok': ok,
         'data': {'comments': []}
       });
 
@@ -94,18 +95,89 @@ void main() {
     expect(factory.pages.single.request, isNull);
   });
 
-  test(
-      'observes new comments between reads, skips gifts and rejects a different room',
+  XiaohongshuWebSessionService iosService() => XiaohongshuWebSessionService(
+        platformSupported: () => true,
+        desktopEnabled: false,
+        iosChatFactory: factory,
+        cookieProvider: () => '',
+      );
+
+  Future<dynamic> read(XiaohongshuWebSessionService service) => service.request(
+      method: 'GET',
+      path: XiaohongshuSite.interactionPath,
+      query: {'roomId': room, 'startTimestamp': 0});
+
+  test('iOS keeps the viewing page across empty reads and cancels on exit',
       () async {
-    final script = buildDesktopChatScript(room, 'chat:1');
-    final result = await Process.run(
-        'node',
-        [
-          '-e',
-          '''
+    final service = iosService();
+    final first = read(service);
+    await Future<void>.delayed(Duration.zero);
+    final page = factory.pages.single;
+    expect(page.request, 'chat:1');
+    page.reply();
+    expect(await first, {'comments': []});
+    final next = read(service);
+    await Future<void>.delayed(Duration.zero);
+    expect(factory.pages.single.request, 'chat:2');
+    final cancelled = expectLater(next, throwsA(isA<CoreCancelledError>()));
+    await service.releaseRoom(room);
+    await cancelled;
+    page.reply();
+    expect(page.closed, isTrue);
+    expect(service.pageUrl.value, isNull);
+  });
+
+  test('iOS uses H5 for this subscription if the PC chat cannot load',
+      () async {
+    final service = iosService();
+    final first = read(service);
+    await Future<void>.delayed(Duration.zero);
+    factory.pages.single.reply(ok: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(factory.pages.single.closed, isTrue);
+    expect(service.pageUrl.value, endsWith('/livestream/$room'));
+    service.evaluate = (script) async {
+      final args = jsonDecode(
+          RegExp(r'const args = (.*);').firstMatch(script)!.group(1)!);
+      service.receive({
+        'id': args['id'],
+        'ok': true,
+        'data': {'comments': []}
+      });
+    };
+    service.loaded();
+    expect(await first, isMap);
+    expect(await read(service), isMap);
+    expect(factory.pages, hasLength(1));
+    await service.releaseRoom(room);
+    expect(service.pageUrl.value, isNull);
+    final reopened = read(service);
+    await Future<void>.delayed(Duration.zero);
+    expect(factory.pages, hasLength(2));
+    factory.pages.last.reply();
+    await reopened;
+    await service.releaseRoom(room);
+  });
+
+  for (final bridge in ['webview2', 'inappwebview']) {
+    test(
+        '$bridge observes new comments between reads, skips gifts and rejects a different room',
+        () async {
+      final script = buildDesktopChatScript(room, 'chat:1');
+      final result = await Process.run(
+          'node',
+          [
+            '-e',
+            '''
       const replies = [];
       const location = {origin:'https://www.xiaohongshu.com', pathname:'/livestream/$room'};
-      const window = {chrome:{webview:{postMessage(value){ replies.push(JSON.parse(value)); }}}};
+      const postMessage = value => replies.push(JSON.parse(value));
+      const window = '$bridge' === 'webview2'
+        ? {chrome:{webview:{postMessage}}}
+        : {flutter_inappwebview:{callHandler(name, value) {
+            if (name !== 'XiaohongshuBridge') throw Error(name);
+            postMessage(value);
+          }}};
       let changed;
       class MutationObserver {
         constructor(callback){changed=callback;}
@@ -135,17 +207,18 @@ void main() {
       $script
       process.stdout.write(JSON.stringify(replies));
     '''
-        ],
-        stdoutEncoding: utf8);
-    expect(result.exitCode, 0, reason: result.stderr.toString());
-    final replies = jsonDecode(result.stdout as String) as List;
-    final pages = replies
-        .take(3)
-        .map((value) => XiaohongshuInteractionPage.fromResponse(value))
-        .toList();
-    expect(pages.first.viewerCount, 12000);
-    expect(pages.expand((p) => p.comments).map((c) => c.id), ['1', '2']);
-    expect(pages.last.comments, isEmpty);
-    expect(replies.last['ok'], isFalse);
-  });
+          ],
+          stdoutEncoding: utf8);
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+      final replies = jsonDecode(result.stdout as String) as List;
+      final pages = replies
+          .take(3)
+          .map((value) => XiaohongshuInteractionPage.fromResponse(value))
+          .toList();
+      expect(pages.first.viewerCount, 12000);
+      expect(pages.expand((p) => p.comments).map((c) => c.id), ['1', '2']);
+      expect(pages.last.comments, isEmpty);
+      expect(replies.last['ok'], isFalse);
+    });
+  }
 }

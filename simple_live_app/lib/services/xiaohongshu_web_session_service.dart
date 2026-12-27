@@ -6,6 +6,7 @@ import 'package:get/get.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/services/xiaohongshu_embedded_session.dart';
 import 'package:simple_live_desktop/simple_live_desktop.dart';
 import 'package:simple_live_app/services/xiaohongshu_host_id.dart';
 import 'package:simple_live_core/simple_live_core.dart';
@@ -26,23 +27,29 @@ class XiaohongshuWebSessionService extends GetxService
     bool Function()? platformSupported,
     bool? desktopEnabled,
     XiaohongshuDesktopWebSessionFactory? desktopFactory,
+    XiaohongshuDesktopWebSessionFactory? iosChatFactory,
     String Function()? cookieProvider,
     this.requestTimeout = const Duration(seconds: 30),
   })  : _platformSupported = platformSupported ?? (() => isSupported),
         _desktopFactory = desktopFactory ?? _defaultDesktopFactory,
+        _iosChatFactory = iosChatFactory ??
+            (Platform.isIOS
+                ? const XiaohongshuIosChatFactory(pcProfileUserAgent)
+                : null),
         _desktopEnabled = desktopEnabled ?? _isDesktopPlatform,
         _cookieProvider = cookieProvider ?? _siteCookie;
 
   final bool Function() _platformSupported;
   final XiaohongshuDesktopWebSessionFactory? _desktopFactory;
+  final XiaohongshuDesktopWebSessionFactory? _iosChatFactory;
   final bool _desktopEnabled;
   final String Function() _cookieProvider;
   final Duration requestTimeout;
-  late final _desktopChat = Platform.isWindows &&
-          _desktopEnabled &&
-          _desktopFactory != null
-      ? XiaohongshuDesktopChat(_desktopFactory, _cookieProvider, requestTimeout)
-      : null;
+  late final _chatFactory = _iosChatFactory ??
+      (Platform.isWindows && _desktopEnabled ? _desktopFactory : null);
+  late final _viewingChat = _chatFactory == null
+      ? null
+      : XiaohongshuDesktopChat(_chatFactory, _cookieProvider, requestTimeout);
 
   static const javascriptChannelName = 'XiaohongshuBridge';
   static const pcProfileUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -100,7 +107,7 @@ class XiaohongshuWebSessionService extends GetxService
     final site =
         Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;
     site.requestBridge = this;
-    if (_desktopChat != null) site.interactionBridge = this;
+    if (_viewingChat != null) site.interactionBridge = this;
     site.discoveryRequestBridge = this;
     super.onInit();
   }
@@ -253,7 +260,7 @@ class XiaohongshuWebSessionService extends GetxService
       }
     }
     if (_profileRoomId == roomId) _closeProfileContext();
-    await _desktopChat?.release(roomId);
+    await _viewingChat?.release(roomId);
     await _closeRoomSessionIfUnused();
   }
 
@@ -271,7 +278,7 @@ class XiaohongshuWebSessionService extends GetxService
     if (_ready?.isCompleted == false) _ready!.complete();
     _closeProfileContext();
     final cleanup = _cookieChange.then((_) async {
-      await _desktopChat?.reset();
+      await _viewingChat?.reset();
       await discoverySession.reset();
       (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
           .discovery
@@ -335,21 +342,37 @@ class XiaohongshuWebSessionService extends GetxService
     required String path,
     Map<String, dynamic>? query,
     dynamic body,
-  }) {
+  }) async {
     final roomId = XiaohongshuSite.normalizeRoomId('${query?['roomId'] ?? ''}');
     final knownPath = _roomPaths.contains(path);
     final eligible =
         method == 'GET' && body == null && knownPath && roomId != null;
     final isInteraction = eligible && path == XiaohongshuSite.interactionPath;
-    final chat = _desktopChat;
-    if (isInteraction && _platformSupported() && chat != null) {
+    final chat = _viewingChat;
+    if (isInteraction &&
+        _platformSupported() &&
+        chat != null &&
+        !_activeRooms.contains(roomId)) {
       final epoch = _epochFor(roomId);
-      return _cookieChange.then((_) async {
-        _checkRoom(roomId, epoch);
+      await _cookieChange;
+      _checkRoom(roomId, epoch);
+      try {
         final data = await chat.read(roomId);
         _checkRoom(roomId, epoch);
         return data;
-      });
+      } catch (error) {
+        _checkRoom(roomId, epoch);
+        if (_iosChatFactory == null ||
+            error is CoreCancelledError ||
+            (error is CoreError &&
+                (error.statusCode == 401 ||
+                    error.statusCode == 403 ||
+                    error.statusCode == 429))) {
+          rethrow;
+        }
+        // Keep using the embedded H5 page until this room is released. An
+        // empty chat batch is a success and never triggers a second source.
+      }
     }
     if (eligible) {
       if (isInteraction) {
@@ -442,7 +465,10 @@ class XiaohongshuWebSessionService extends GetxService
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
-          if (path == XiaohongshuSite.interactionPath) rethrow;
+          if (path == XiaohongshuSite.interactionPath) {
+            // Retry on the replacement page within the receiver's budget.
+            throw XiaohongshuInteractionNeedsWebSession(error.statusCode);
+          }
           continue;
         }
         rethrow;
@@ -482,7 +508,9 @@ class XiaohongshuWebSessionService extends GetxService
       } on CoreError catch (error) {
         if (attempt == 0 && error.statusCode == 406) {
           await reset();
-          if (path == XiaohongshuSite.interactionPath) rethrow;
+          if (path == XiaohongshuSite.interactionPath) {
+            throw XiaohongshuInteractionNeedsWebSession(error.statusCode);
+          }
           continue;
         }
         rethrow;
@@ -723,14 +751,18 @@ class XiaohongshuWebSessionService extends GetxService
         const headers = Object.assign({}, window.sign(path, undefined) || {},
           typeof window.f === 'function' ? window.f() : {});
         const response = await fetch('https://live-room.xiaohongshu.com' + path,
-          {method: 'GET', headers, credentials: 'include'});
+          {method: 'GET', headers, credentials: 'include', cache: 'no-store'});
         if (response.status === 429) {
           send({id: args.id, ok: false, status: 429,
             retryAfter: response.headers.get('Retry-After')});
           return;
         }
+        if (!response.ok) {
+          send({id: args.id, ok: false, status: response.status});
+          return;
+        }
         const data = await response.json();
-        send({id: args.id, ok: response.ok, status: response.status, data});
+        send({id: args.id, ok: true, status: response.status, data});
       } catch (_) { send({id: args.id, ok: false, status: 0}); }
     })();''';
   }
@@ -738,7 +770,7 @@ class XiaohongshuWebSessionService extends GetxService
   @override
   void onClose() {
     _closed = true;
-    _desktopChat?.reset().ignore();
+    _viewingChat?.reset().ignore();
     discoverySession.close().ignore();
     final site =
         Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite;

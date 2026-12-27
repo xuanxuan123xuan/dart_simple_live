@@ -5,6 +5,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/constant.dart';
 import 'package:simple_live_app/app/sites.dart';
+import 'package:simple_live_app/services/xiaohongshu_embedded_session.dart';
 import 'package:simple_live_app/services/xiaohongshu_web_session_service.dart';
 import 'package:simple_live_core/simple_live_core.dart';
 
@@ -161,18 +162,7 @@ class _SessionViewState extends State<_SessionView> {
       final cookie =
           (Sites.allSites[Constant.kXiaohongshu]!.liveSite as XiaohongshuSite)
               .cookie;
-      for (final part in cookie.split(';')) {
-        final separator = part.indexOf('=');
-        if (separator <= 0) continue;
-        await CookieManager.instance().setCookie(
-          url: WebUri(XiaohongshuSite.webBaseUrl),
-          name: part.substring(0, separator).trim(),
-          value: part.substring(separator + 1).trim(),
-          domain: '.xiaohongshu.com',
-          path: '/',
-          isSecure: true,
-        );
-      }
+      await prepareXiaohongshuCookies(cookie);
     } catch (_) {
       // A missing platform plugin leaves pure Dart playback available.
     } finally {

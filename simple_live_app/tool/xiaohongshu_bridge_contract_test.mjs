@@ -76,6 +76,7 @@ async function checkRequest(kind, mode, bridge = 'webview2') {
       if (mode === 'rate-limited') {
         return {ok: false, status: 429, headers: {get: key => key === 'Retry-After' ? '90' : null}};
       }
+      if (mode === 'empty-406') return {ok: false, status: 406};
       return {ok: mode !== 'http-rejected', status: mode === 'http-rejected' ? 406 : 200,
         json: async () => body};
     },
@@ -107,6 +108,7 @@ async function checkRequest(kind, mode, bridge = 'webview2') {
       assert.equal(options.headers, headers, `${label}: preserve the signer's header object`);
       assert.equal(fingerprintCalls, 0, label);
     } else {
+      assert.equal(options.cache, 'no-store', label);
       assert.deepEqual({...options.headers}, {...headers, f: 'mock-fingerprint'}, label);
       assert.equal(fingerprintCalls, 1, label);
     }
@@ -114,6 +116,8 @@ async function checkRequest(kind, mode, bridge = 'webview2') {
       assert.deepEqual(messages[0], {id: args.id, ok: false, status: 0}, label);
     } else if (mode === 'rate-limited') {
       assert.deepEqual(messages[0], {id: args.id, ok: false, status: 429, retryAfter: '90'}, label);
+    } else if (kind === 'room' && (mode === 'http-rejected' || mode === 'empty-406')) {
+      assert.deepEqual(messages[0], {id: args.id, ok: false, status: 406}, label);
     } else {
       assert.deepEqual(messages[0], {id: args.id, ok: mode !== 'http-rejected',
         status: mode === 'http-rejected' ? 406 : 200, data: body}, label);
@@ -130,6 +134,7 @@ for (const kind of ['room', 'profile']) {
 }
 await checkRequest('profile', 'invalid-headers');
 await checkRequest('room', 'rate-limited');
+await checkRequest('room', 'empty-406', 'inappwebview');
 
 const desktopSource = fs.readFileSync(new URL('../../simple_live_desktop/lib/src/xiaohongshu_desktop_webview_window_host.dart', import.meta.url), 'utf8');
 const documentTemplate = scriptTemplate(desktopSource, 'buildDocumentStartScript');
