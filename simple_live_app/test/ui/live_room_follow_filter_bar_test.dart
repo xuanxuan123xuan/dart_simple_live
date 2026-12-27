@@ -35,6 +35,11 @@ void main() {
         find.byKey(const ValueKey('live-room-follow-filter-fallback'));
     final filterRect = tester.getRect(filter);
     expect(filterRect.width, closeTo(344, 0.01));
+    final segmentInkWells = tester.widgetList<InkWell>(find.byType(InkWell));
+    expect(segmentInkWells, hasLength(4));
+    for (final inkWell in segmentInkWells) {
+      expect(inkWell.borderRadius, BorderRadius.circular(20));
+    }
     Rect item(int index) => tester.getRect(find.byKey(ValueKey('user-$index')));
     expect(item(0).top - filterRect.bottom, closeTo(12, 0.01));
 

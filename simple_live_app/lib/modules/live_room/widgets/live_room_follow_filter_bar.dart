@@ -252,7 +252,10 @@ class LiveRoomFollowFilterBar extends StatelessWidget {
                               label: labels[i],
                               child: Material(
                                 color: Colors.transparent,
+                                borderRadius: BorderRadius.circular(20),
+                                clipBehavior: Clip.antiAlias,
                                 child: InkWell(
+                                  borderRadius: BorderRadius.circular(20),
                                   onTap: () => onSelected(i),
                                   child: Center(
                                     child: Text(
