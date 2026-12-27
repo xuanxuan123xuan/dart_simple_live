@@ -4,8 +4,7 @@ import 'package:simple_live_app/modules/multi_room/multi_room_tile_gesture_surfa
 
 void main() {
   Widget buildSurface({
-    required VoidCallback onTogglePageOverlay,
-    required VoidCallback onToggleTileControls,
+    required VoidCallback onTap,
     required VoidCallback onDoubleTap,
     Widget? child,
   }) {
@@ -15,8 +14,7 @@ void main() {
           child: SizedBox.square(
             dimension: 240,
             child: MultiRoomTileGestureSurface(
-              onTogglePageOverlay: onTogglePageOverlay,
-              onToggleTileControls: onToggleTileControls,
+              onTap: onTap,
               onDoubleTap: onDoubleTap,
               child: child ??
                   const ColoredBox(
@@ -30,15 +28,14 @@ void main() {
     );
   }
 
-  testWidgets('single tap toggles both page and tile controls', (tester) async {
-    var pageToggleCount = 0;
-    var tileToggleCount = 0;
+  testWidgets('single tap sends one coordinated controls request',
+      (tester) async {
+    var tapCount = 0;
     var focusCount = 0;
 
     await tester.pumpWidget(
       buildSurface(
-        onTogglePageOverlay: () => pageToggleCount += 1,
-        onToggleTileControls: () => tileToggleCount += 1,
+        onTap: () => tapCount += 1,
         onDoubleTap: () => focusCount += 1,
       ),
     );
@@ -47,20 +44,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
 
-    expect(pageToggleCount, 1);
-    expect(tileToggleCount, 1);
+    expect(tapCount, 1);
     expect(focusCount, 0);
   });
 
   testWidgets('double tap focuses without toggling controls', (tester) async {
-    var pageToggleCount = 0;
-    var tileToggleCount = 0;
+    var tapCount = 0;
     var focusCount = 0;
 
     await tester.pumpWidget(
       buildSurface(
-        onTogglePageOverlay: () => pageToggleCount += 1,
-        onToggleTileControls: () => tileToggleCount += 1,
+        onTap: () => tapCount += 1,
         onDoubleTap: () => focusCount += 1,
       ),
     );
@@ -70,22 +64,19 @@ void main() {
     await tester.tap(find.byKey(const Key('tile-surface')));
     await tester.pumpAndSettle();
 
-    expect(pageToggleCount, 0);
-    expect(tileToggleCount, 0);
+    expect(tapCount, 0);
     expect(focusCount, 1);
   });
 
   testWidgets('a tile button does not toggle page or tile controls',
       (tester) async {
-    var pageToggleCount = 0;
-    var tileToggleCount = 0;
+    var tapCount = 0;
     var focusCount = 0;
     var buttonCount = 0;
 
     await tester.pumpWidget(
       buildSurface(
-        onTogglePageOverlay: () => pageToggleCount += 1,
-        onToggleTileControls: () => tileToggleCount += 1,
+        onTap: () => tapCount += 1,
         onDoubleTap: () => focusCount += 1,
         child: Center(
           child: IconButton(
@@ -101,22 +92,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(buttonCount, 1);
-    expect(pageToggleCount, 0);
-    expect(tileToggleCount, 0);
+    expect(tapCount, 0);
     expect(focusCount, 0);
   });
 
   testWidgets('long press drag does not toggle controls or focus',
       (tester) async {
-    var pageToggleCount = 0;
-    var tileToggleCount = 0;
+    var tapCount = 0;
     var focusCount = 0;
     var dragStarted = false;
 
     await tester.pumpWidget(
       buildSurface(
-        onTogglePageOverlay: () => pageToggleCount += 1,
-        onToggleTileControls: () => tileToggleCount += 1,
+        onTap: () => tapCount += 1,
         onDoubleTap: () => focusCount += 1,
         child: LongPressDraggable<int>(
           data: 0,
@@ -138,8 +126,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(dragStarted, isTrue);
-    expect(pageToggleCount, 0);
-    expect(tileToggleCount, 0);
+    expect(tapCount, 0);
     expect(focusCount, 0);
   });
 }

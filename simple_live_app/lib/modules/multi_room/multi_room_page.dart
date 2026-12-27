@@ -47,6 +47,19 @@ GlobalKey<_MultiRoomTileState> _tileKeyFor(
   );
 }
 
+const _overlayDuration = Duration(milliseconds: 200);
+
+// 网格已避开状态栏。只给首行浮动控件留出顶栏高度，避免显隐时缩放视频和弹幕。
+// UIKit 顶栏最高为 kToolbarHeight，加载中和回退时 Flutter 顶栏也使用此高度。
+Widget _belowTopBar(RxBool? visible, Widget child) {
+  if (visible == null) return child;
+  return Obx(() => AnimatedPadding(
+        padding: EdgeInsets.only(top: visible.value ? kToolbarHeight : 0),
+        duration: _overlayDuration,
+        child: child,
+      ));
+}
+
 class MultiRoomPage extends GetView<MultiRoomController> {
   const MultiRoomPage({super.key});
 
@@ -125,8 +138,8 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                                       col += 1) ...[
                                     if (col > 0) SizedBox(width: gap),
                                     Expanded(
-                                      child:
-                                          _tileAt(row * columns + col, rooms),
+                                      child: _tileAt(row * columns + col, rooms,
+                                          firstRow: row == 0),
                                     ),
                                   ],
                                 ],
@@ -147,8 +160,8 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                 right: 0,
                 top: controller.showOverlay.value
                     ? 0
-                    : -(56 + MediaQuery.of(context).viewPadding.top),
-                duration: const Duration(milliseconds: 200),
+                    : -(kToolbarHeight + MediaQuery.viewPaddingOf(context).top),
+                duration: _overlayDuration,
                 child: AdaptiveBar(
                   native: _nativeTopBar(context),
                   fallback: ExcludeSemantics(
@@ -239,7 +252,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
           disablePlatformViewBackdrop: true,
           fallbackColor: Colors.black.withAlpha(160),
           child: Container(
-            height: 56 + MediaQuery.of(context).viewPadding.top,
+            height: kToolbarHeight + MediaQuery.viewPaddingOf(context).top,
             padding: EdgeInsets.only(
               left: 20,
               right: 20,
@@ -391,7 +404,8 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                     for (var i = 1; i < rooms.length; i += 1) ...[
                       if (i > 1) SizedBox(height: gap),
                       Expanded(
-                        child: _tileAt(i, rooms, loadDanmaku: false),
+                        child: _tileAt(i, rooms,
+                            firstRow: i == 1, loadDanmaku: false),
                       ),
                     ],
                   ],
@@ -405,7 +419,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
   }
 
   Widget _tileAt(int index, List<MultiRoomItem> rooms,
-      {bool loadDanmaku = true}) {
+      {bool firstRow = true, bool loadDanmaku = true}) {
     // 最后一行可能不满，空位留空白占位以保持每格等宽。
     if (index >= rooms.length) {
       return const SizedBox.shrink();
@@ -416,6 +430,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
       key: _tileKeyFor(controller, room.key),
       item: room,
       controller: playerController,
+      topBarVisible: firstRow ? controller.showOverlay : null,
       onRemove: () => controller.removeRoom(room),
       onSetMain: () => controller.setMainRoom(room.key),
       onTogglePaused: () => controller.toggleRoomPaused(room),
@@ -427,8 +442,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
     return MultiRoomTileGestureSurface(
       // 单击画面同时切换页面 TopBar 与本格按钮。单击、双击放在同一个
       // recognizer 上，确保双击聚焦不会额外触发两套控件显隐。
-      onTogglePageOverlay: controller.toggleOverlay,
-      onToggleTileControls: playerController.toggleTileControls,
+      onTap: () => controller.toggleOverlay(tile: playerController),
       onDoubleTap: () => controller.focusRoom(room.key),
       child: AnimatedSwitcher(
         key: ValueKey(room.key),
@@ -573,7 +587,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                     children: [
                       Expanded(child: _tileAt(0, rooms)),
                       SizedBox(height: gap),
-                      Expanded(child: _tileAt(1, rooms)),
+                      Expanded(child: _tileAt(1, rooms, firstRow: false)),
                     ],
                   ),
                 ),
@@ -582,11 +596,14 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                 SizedBox(width: gap),
                 SizedBox(
                   width: chatWidth,
-                  child: _ChatPanel(
-                    rooms: rooms,
-                    chatController: chatController,
-                    chatRoomIndex: chatRoomIndex,
-                    onSelect: (i) => controller.chatTargetIndex.value = i,
+                  child: _belowTopBar(
+                    controller.showOverlay,
+                    _ChatPanel(
+                      rooms: rooms,
+                      chatController: chatController,
+                      chatRoomIndex: chatRoomIndex,
+                      onSelect: (i) => controller.chatTargetIndex.value = i,
+                    ),
                   ),
                 ),
               ],
@@ -618,7 +635,7 @@ class MultiRoomPage extends GetView<MultiRoomController> {
                         children: [
                           Expanded(child: _tileAt(0, rooms)),
                           SizedBox(height: gap),
-                          Expanded(child: _tileAt(2, rooms)),
+                          Expanded(child: _tileAt(2, rooms, firstRow: false)),
                         ],
                       ),
               ),
@@ -1023,6 +1040,7 @@ class _TabChip extends StatelessWidget {
 class _MultiRoomTile extends StatefulWidget {
   final MultiRoomItem item;
   final MultiRoomPlayerController controller;
+  final RxBool? topBarVisible;
   final VoidCallback onRemove;
   final VoidCallback? onSetMain;
   final VoidCallback? onTogglePaused;
@@ -1037,6 +1055,7 @@ class _MultiRoomTile extends StatefulWidget {
     super.key,
     required this.item,
     required this.controller,
+    this.topBarVisible,
     required this.onRemove,
     this.onSetMain,
     this.onTogglePaused,
@@ -1146,71 +1165,73 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
 
     // Keep the room name and stream options accessible when the timed
     // controls disappear. A single native row owns all bottom actions.
-    final fallback = Stack(
-      alignment: Alignment.bottomLeft,
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(2),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 6,
-            children: [
-              Flexible(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ),
-              if (quality.isNotEmpty)
-                Flexible(child: _InfoChip(text: quality, onTap: chooseQuality)),
-              if (line.isNotEmpty)
-                Flexible(child: _InfoChip(text: line, onTap: chooseLine)),
-            ],
-          ),
-        ),
-        AnimatedOpacity(
-          duration: const Duration(milliseconds: 150),
-          opacity: visible ? 1 : 0,
-          child: IgnorePointer(
-            ignoring: !visible,
-            child: Align(
-              alignment: Alignment.bottomRight,
-              child: MultiRoomTileActionBar(
-                children: [
-                  _OverlayButton(
-                    tooltip: danmaku ? '关闭弹幕' : '开启弹幕',
-                    icon: danmaku ? Remix.message_3_line : Remix.message_3_fill,
-                    onPressed: controller.toggleDanmaku,
-                  ),
-                  _OverlayButton(
-                    tooltip: paused ? '继续播放' : '暂停播放',
-                    icon: paused ? Icons.play_arrow : Icons.pause,
-                    onPressed: togglePaused,
-                  ),
-                  _OverlayButton(
-                    tooltip: '刷新',
-                    icon: Remix.refresh_line,
-                    onPressed: refresh,
-                  ),
-                  _OverlayButton(
-                    tooltip: muted ? '取消静音' : '调节音量',
-                    icon: muted ? Remix.volume_mute_line : Remix.volume_up_line,
-                    onPressed: _toggleVolume,
-                  ),
-                  _OverlayButton(
-                    tooltip: '移除',
-                    icon: Remix.close_line,
-                    onPressed: widget.onRemove,
-                  ),
-                ],
-              ),
+    final info = Padding(
+      padding: const EdgeInsets.all(2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 6,
+        children: [
+          Flexible(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 12),
             ),
           ),
+          if (quality.isNotEmpty)
+            Flexible(child: _InfoChip(text: quality, onTap: chooseQuality)),
+          if (line.isNotEmpty)
+            Flexible(child: _InfoChip(text: line, onTap: chooseLine)),
+        ],
+      ),
+    );
+    final actions = MultiRoomTileActionBar(
+      children: [
+        _OverlayButton(
+          tooltip: danmaku ? '关闭弹幕' : '开启弹幕',
+          icon: danmaku ? Remix.message_3_line : Remix.message_3_fill,
+          onPressed: controller.toggleDanmaku,
+        ),
+        _OverlayButton(
+          tooltip: paused ? '继续播放' : '暂停播放',
+          icon: paused ? Icons.play_arrow : Icons.pause,
+          onPressed: togglePaused,
+        ),
+        _OverlayButton(
+          tooltip: '刷新',
+          icon: Remix.refresh_line,
+          onPressed: refresh,
+        ),
+        _OverlayButton(
+          tooltip: muted ? '取消静音' : '调节音量',
+          icon: muted ? Remix.volume_mute_line : Remix.volume_up_line,
+          onPressed: _toggleVolume,
+        ),
+        _OverlayButton(
+          tooltip: '移除',
+          icon: Remix.close_line,
+          onPressed: widget.onRemove,
         ),
       ],
     );
+    // 仅启用原生导航栏时，单格仍用 Flutter。为信息和操作分配独立的点击区域。
+    final fallback = LayoutBuilder(builder: (context, constraints) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(child: info),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.6),
+            child: AnimatedSize(
+              alignment: Alignment.bottomRight,
+              duration: const Duration(milliseconds: 150),
+              child: visible ? actions : const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      );
+    });
     if (!visible && quality.isEmpty && line.isEmpty) return fallback;
     return IosActionBar(
       floating: true,
@@ -1307,7 +1328,7 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
               left: 6,
               top: 6,
               // 状态徽标：断流重试 / 弹幕重连
-              child: Obx(() {
+              child: _belowTopBar(widget.topBarVisible, Obx(() {
                 final status = controller.streamStatus.value;
                 final failure = controller.danmakuError.value;
                 if (status.isEmpty && failure.isNotEmpty) {
@@ -1352,31 +1373,33 @@ class _MultiRoomTileState extends State<_MultiRoomTile> {
                     style: const TextStyle(fontSize: 11, color: Colors.white),
                   ),
                 );
-              }),
+              })),
             ),
             if (widget.onSetMain != null)
               Positioned(
                 right: 4,
                 top: 4,
-                child: IosGlassButton(
-                  floating: true,
-                  dark: true,
-                  eager: true,
-                  action: IosAction(
-                    widget.isMain ? "当前主画面" : "设为主画面",
-                    widget.isMain ? 'pin.fill' : 'pin',
-                    widget.isMain ? null : widget.onSetMain,
-                    selected: widget.isMain,
-                  ),
-                  fallback: _OverlayButton(
-                    tooltip: widget.isMain ? "当前主画面" : "设为主画面",
-                    icon: widget.isMain
-                        ? Icons.push_pin
-                        : Icons.push_pin_outlined,
-                    onPressed: widget.isMain ? null : widget.onSetMain,
-                    color: widget.isMain ? Colors.amber : Colors.white,
-                  ),
-                ),
+                child: _belowTopBar(
+                    widget.topBarVisible,
+                    IosGlassButton(
+                      floating: true,
+                      dark: true,
+                      eager: true,
+                      action: IosAction(
+                        widget.isMain ? "当前主画面" : "设为主画面",
+                        widget.isMain ? 'pin.fill' : 'pin',
+                        widget.isMain ? null : widget.onSetMain,
+                        selected: widget.isMain,
+                      ),
+                      fallback: _OverlayButton(
+                        tooltip: widget.isMain ? "当前主画面" : "设为主画面",
+                        icon: widget.isMain
+                            ? Icons.push_pin
+                            : Icons.push_pin_outlined,
+                        onPressed: widget.isMain ? null : widget.onSetMain,
+                        color: widget.isMain ? Colors.amber : Colors.white,
+                      ),
+                    )),
               ),
             Positioned(
               left: 4,

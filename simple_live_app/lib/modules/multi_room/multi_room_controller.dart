@@ -174,8 +174,19 @@ class MultiRoomController extends GetxController with WidgetsBindingObserver {
   /// 低内存降级中已暂停弹幕的格子 key。
   final Set<String> _degradedKeys = {};
 
-  void toggleOverlay() {
-    showOverlay.value = !showOverlay.value;
+  void toggleOverlay({MultiRoomPlayerController? tile}) {
+    // 两个计时器独立运行。只有两组都可见时才收起，否则一起显示并重新计时。
+    if (tile == null) {
+      showOverlay.value = !showOverlay.value;
+    } else {
+      if (showOverlay.value && tile.showTileControls.value) {
+        tile.toggleTileControls();
+      } else {
+        tile.showTileControlsTemporarily();
+      }
+      // 调音量期间本格会阻止隐藏，公共栏也保持可见。
+      showOverlay.value = tile.showTileControls.value;
+    }
     _resetAutoHideTimer();
   }
 

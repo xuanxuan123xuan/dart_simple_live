@@ -30,7 +30,10 @@ import 'package:simple_live_app/modules/live_room/live_room_page.dart';
 import 'package:simple_live_app/modules/live_room/player/player_controls.dart';
 import 'package:simple_live_app/modules/mine/account/kuaishou/web_login_controller.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_controller.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_models.dart';
 import 'package:simple_live_app/modules/multi_room/multi_room_page.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_player_controller.dart';
+import 'package:simple_live_app/modules/multi_room/multi_room_tile_gesture_surface.dart';
 import 'package:simple_live_app/modules/search/search_toolbar.dart';
 import 'package:simple_live_app/routes/apple_menu_navigation.dart';
 import 'package:simple_live_app/services/app_update_service.dart';
@@ -78,7 +81,8 @@ void main() {
   Map getState() =>
       calls.lastWhere((c) => c.method == 'applyState').arguments as Map;
 
-  Future<void> mount(WidgetTester tester, {bool enabled = true}) async {
+  Future<void> mount(WidgetTester tester,
+      {bool enabled = true, bool nativeContent = true}) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     settings.iosNativeTabs.value = enabled;
@@ -99,7 +103,7 @@ void main() {
         IosPanel.observer
       ],
       builder: FlutterSmartDialog.init(toastBuilder: IosToast.new),
-      home: const IndexedPage(glassEnabled: false, nativeContent: true),
+      home: IndexedPage(glassEnabled: false, nativeContent: nativeContent),
     ));
     await tester.pumpAndSettle();
     debugDefaultTargetPlatformOverride = null;
@@ -1282,6 +1286,93 @@ void main() {
     expect(Get.key.currentState!.canPop(), false);
   });
 
+  MultiRoomController createRooms(int count) {
+    final rooms = Get.put<MultiRoomController>(_Rooms());
+    rooms.rooms.assignAll([
+      for (var i = 0; i < count; i++)
+        MultiRoomItem(
+            site: Sites.allSites[Constant.kBiliBili]!,
+            roomId: '$i',
+            userName: '多开直播间的长主播名称$i',
+            face: ''),
+    ]);
+    return rooms;
+  }
+
+  testWidgets('multi-room tile controls clear the shared native bar',
+      (tester) async {
+    await mount(tester, nativeContent: false);
+    TopBarHost(tester).height = kToolbarHeight;
+    final rooms = createRooms(3);
+    rooms.mainSubLayout.value = true;
+    await push(tester, const MultiRoomPage());
+    final tiles = find.byType(MultiRoomTileGestureSurface);
+    final pins = find.byTooltip('设为主画面');
+    final barBottom = tester.getBottomLeft(surface).dy;
+    expect(tester.getTopLeft(pins.first).dy, greaterThanOrEqualTo(barBottom));
+    expect(tester.getTopLeft(find.text('重连弹幕').first).dy,
+        greaterThanOrEqualTo(barBottom));
+    final lowerPin = tester.getRect(pins.last);
+    final video = tester.getRect(tiles.first);
+    expect(
+        tester.getTopRight(find.text('线路1').at(1)).dx,
+        lessThanOrEqualTo(
+            tester.getTopLeft(find.byType(MultiRoomTileActionBar).at(1)).dx));
+
+    Future<void> tapTile(int index) async {
+      await tester.tap(tiles.at(index));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
+
+    await tapTile(1);
+    expect(rooms.showOverlay.value, isFalse);
+    expect(tester.getTopLeft(pins.first).dy, lessThan(barBottom));
+    expect(tester.getRect(pins.last), lowerPin);
+    expect(tester.getRect(tiles.first), video);
+
+    // The next tile still has its own controls. Tapping it should restore both.
+    await tapTile(0);
+    final player = rooms.playerFor(rooms.rooms.first);
+    expect(rooms.showOverlay.value, isTrue);
+    expect(player.showTileControls.value, isTrue);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(player.showTileControls.value, isFalse);
+    expect(rooms.showOverlay.value, isTrue);
+    await tapTile(0);
+    expect(rooms.showOverlay.value, isTrue);
+    expect(player.showTileControls.value, isTrue);
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pumpAndSettle();
+    expect(rooms.showOverlay.value, isFalse);
+    expect(tester.getTopLeft(pins.first).dy, lessThan(barBottom));
+  });
+
+  testWidgets('native multi-room buttons and chat stay below the top bar',
+      (tester) async {
+    await mount(tester);
+    TopBarHost(tester);
+    final rooms = createRooms(2);
+    settings.multiRoomShowChatPanel.value = true;
+    await push(tester, const MultiRoomPage());
+    final topBar = find.byWidgetPredicate((w) => w is NativeTopBar && w.overlay);
+    final barBottom = tester.getBottomLeft(topBar).dy;
+    final pins = find.byWidgetPredicate(
+        (w) => w is IosGlassButton && w.action.symbol == 'pin');
+    expect(tester.getTopLeft(find.byType(IosSegments)).dy,
+        greaterThanOrEqualTo(barBottom));
+    expect(tester.getTopLeft(pins.first).dy, greaterThanOrEqualTo(barBottom));
+
+    settings.multiRoomShowChatPanel.value = false;
+    await tester.pumpAndSettle();
+    expect(pins, findsNWidgets(2));
+    expect(tester.getTopLeft(pins.first).dy, greaterThanOrEqualTo(barBottom));
+    rooms.focusedRoomKey.value = rooms.rooms.last.key;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(pins).dy, greaterThanOrEqualTo(barBottom));
+  });
+
   testWidgets('multi-room back exits focus first and hides after eight seconds',
       (tester) async {
     await mount(tester);
@@ -1384,6 +1475,17 @@ class _Login extends KuaishouWebLoginController {
 
 class _Rooms extends MultiRoomController {
   _Rooms() : super(const []);
+  final _players = <String, MultiRoomPlayerController>{};
+  @override
+  MultiRoomPlayerController playerFor(MultiRoomItem item) =>
+      _players.putIfAbsent(
+          item.key,
+          () => MultiRoomPlayerController(item, initialShowDanmaku: false)
+            ..loading.value = false
+            ..liveStatus.value = true
+            ..danmakuError.value = '连接失败'
+            ..qualityInfo.value = '原画'
+            ..lineInfo.value = '线路1');
   @override
   // ignore: must_call_super
   void onInit() {}

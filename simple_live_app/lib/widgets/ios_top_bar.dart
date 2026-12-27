@@ -607,9 +607,18 @@ class _NativeTopBarState extends State<NativeTopBar>
     }
     if (!widget.visible) return const SizedBox.shrink();
     if (deferSurface) {
-      final height = control?.height ??
-          (_height + (widget.bottom?.preferredSize.height ?? 0));
-      return SizedBox(width: constraints.maxWidth, height: height);
+      // Floating tile buttons can be positioned with only one horizontal
+      // edge. Keep their explicit size while the route is animating.
+      if (control != null) {
+        return Padding(
+          padding: control.padding,
+          child: SizedBox(width: control.width ?? width, height: control.height),
+        );
+      }
+      return SizedBox(
+        width: constraints.maxWidth,
+        height: _height + (widget.bottom?.preferredSize.height ?? 0),
+      );
     }
     if (!_ready) {
       // Building the fallback form would create a platform view for each

@@ -273,6 +273,8 @@ class MultiRoomPlayerController extends GetxController {
   /// 点击本格画面：呼出/收起本格按钮，并重置 5 秒自动隐藏计时。
   void toggleTileControls() => _tileControls.toggle();
 
+  void showTileControlsTemporarily() => _tileControls.showTemporarily();
+
   void pauseTileControlsAutoHide() => _tileControls.pauseAutoHide();
 
   void resumeTileControlsAutoHide() => _tileControls.resumeAutoHide();

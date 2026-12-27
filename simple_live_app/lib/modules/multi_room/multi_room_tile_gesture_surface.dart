@@ -9,27 +9,20 @@ import 'package:flutter/material.dart';
 class MultiRoomTileGestureSurface extends StatelessWidget {
   const MultiRoomTileGestureSurface({
     super.key,
-    required this.onTogglePageOverlay,
-    required this.onToggleTileControls,
+    required this.onTap,
     required this.onDoubleTap,
     required this.child,
   });
 
-  final VoidCallback onTogglePageOverlay;
-  final VoidCallback onToggleTileControls;
+  final VoidCallback onTap;
   final VoidCallback onDoubleTap;
   final Widget child;
-
-  void _handleTap() {
-    onTogglePageOverlay();
-    onToggleTileControls();
-  }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: _handleTap,
+      onTap: onTap,
       onDoubleTap: onDoubleTap,
       child: child,
     );
