@@ -1180,10 +1180,14 @@ class MultiRoomPlayerController extends GetxController {
         bestLineIndices.contains(restore)) {
       nextLineIndex = restore;
     } else if (autoSelect && bestLineIndices.length > 1) {
+      final forceHttps = AppSettingsController.instance.playerForceHttps.value;
       final candidates = [
-        for (final index in bestLineIndices) nextPlayUrls[index],
+        for (final index in bestLineIndices)
+          livePlaybackUrl(nextPlayUrls[index], forceHttps: forceHttps),
       ];
-      final fastest = await NetworkDiagnoseService.findFastestLine(candidates);
+      final fastest = item.site.id == Constant.kBiliBili
+          ? await findFastestBilibiliLine(candidates, headers: playUrl.headers)
+          : await NetworkDiagnoseService.findFastestLine(candidates);
       if (!_isCurrentQualityOperation(qualityOperationRevision)) return false;
       final candidateIndex = fastest.clamp(0, candidates.length - 1).toInt();
       nextLineIndex = bestLineIndices[candidateIndex];
@@ -1211,10 +1215,10 @@ class MultiRoomPlayerController extends GetxController {
     final previousSource = _liveLinkHealth.current?.source;
     final reconnectStartedAt =
         automaticReconnectReason == null ? null : DateTime.now();
-    var url = _playUrls[_lineIndex];
-    if (AppSettingsController.instance.playerForceHttps.value) {
-      url = url.replaceAll("http://", "https://");
-    }
+    final url = livePlaybackUrl(
+      _playUrls[_lineIndex],
+      forceHttps: AppSettingsController.instance.playerForceHttps.value,
+    );
     await _stopLiveLatencySampling(
       reason: MpvLiveLatencyProtectionReason.sourceChanged,
     );

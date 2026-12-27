@@ -854,10 +854,10 @@ class LiveRoomController extends PlayerController
     if (currentLineIndex < 0 || currentLineIndex >= playUrls.length) {
       return '';
     }
-    final url = playUrls[currentLineIndex];
-    return AppSettingsController.instance.playerForceHttps.value
-        ? url.replaceAll('http://', 'https://')
-        : url;
+    return livePlaybackUrl(
+      playUrls[currentLineIndex],
+      forceHttps: AppSettingsController.instance.playerForceHttps.value,
+    );
   }
 
   String lineDisplayName(int index) {
@@ -3555,7 +3555,7 @@ class LiveRoomController extends PlayerController
     final loadGeneration = _loadGeneration;
     final previousRoomId = roomId;
     final previousIndex = currentLineIndex;
-    final preserveSource = site.id == Constant.kXiaohongshu &&
+    final preserveSource = (site.id == Constant.kXiaohongshu || !persist) &&
         reconnectReason == null &&
         previousIndex != index &&
         _selectedPlaybackSource != null;
@@ -3590,7 +3590,7 @@ class LiveRoomController extends PlayerController
           currentLineIndex == index) {
         currentLineIndex = previousIndex;
         currentLineInfo.value = lineDisplayName(previousIndex);
-        addSysMsg('小红书线路切换失败，正在恢复原线路');
+        addSysMsg('线路切换失败，正在恢复原线路');
         await setPlayer();
       }
       return;
@@ -3616,8 +3616,10 @@ class LiveRoomController extends PlayerController
     }
     final initialLineIndex = currentLineIndex;
     final manualSelectionRevision = _manualLineSelectionRevision;
+    final forceHttps = AppSettingsController.instance.playerForceHttps.value;
     final candidates = [
-      for (final index in candidateIndices) playUrls[index],
+      for (final index in candidateIndices)
+        livePlaybackUrl(playUrls[index], forceHttps: forceHttps),
     ];
     Log.d(
       '播放器已开始打开，后台测速最低延迟协议档：'
@@ -3707,7 +3709,9 @@ class LiveRoomController extends PlayerController
 
     int fastest;
     try {
-      fastest = await NetworkDiagnoseService.findFastestLine(candidates);
+      fastest = site.id == Constant.kBiliBili
+          ? await findFastestBilibiliLine(candidates, headers: playHeaders)
+          : await NetworkDiagnoseService.findFastestLine(candidates);
     } catch (e, stackTrace) {
       Log.e('后台线路测速失败: $e', stackTrace);
       return;
@@ -3765,10 +3769,7 @@ class LiveRoomController extends PlayerController
       currentLineInfo.value = lineDisplayName(currentLineIndex);
       errorMsg.value = "";
 
-      var finalUrl = playUrls[currentLineIndex];
-      if (AppSettingsController.instance.playerForceHttps.value) {
-        finalUrl = finalUrl.replaceAll("http://", "https://");
-      }
+      final finalUrl = currentNetworkDiagnosePlaybackUrl;
       final streamProtocol = classifyLiveStreamProtocol(finalUrl);
       _stopLiveLatencyTelemetry();
 

@@ -214,24 +214,31 @@ void main() {
       }
     });
 
-    test('总测速超时返回 0，不阻塞播放启动', () async {
-      // 挂起不响应的 server（accept 后不 close），配合小总预算触发超时。
-      final hanging = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-      hanging.listen((_) {});
+    test('预算到期仍保留已成功的非首选线路', () async {
+      final reachable = await _startServer();
       final dead = await _deadPort();
       try {
         final idx = await NetworkDiagnoseService.findFastestLine(
           [
-            'http://127.0.0.1:${hanging.port}/a.flv',
             'http://127.0.0.1:$dead/b.flv',
+            'http://127.0.0.1:${reachable.port}/a.flv',
           ],
           samples: 1,
           totalBudget: const Duration(milliseconds: 300),
         );
-        expect(idx, 0);
+        expect(idx, 1);
       } finally {
-        await hanging.close();
+        await reachable.close();
       }
+    });
+
+    test('无效地址不遮挡同档唯一可用的端点', () async {
+      expect(
+          await NetworkDiagnoseService.findFastestLine([
+            'not a URL',
+            'https://cdn.example/live',
+          ]),
+          1);
     });
 
     test('按 URL 端口测速（修复前固定 443 会连接失败）', () async {

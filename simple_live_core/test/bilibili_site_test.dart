@@ -102,6 +102,25 @@ void main() {
     );
   });
 
+  test('keeps CDN order and moves MCDN behind ordinary signed URLs', () async {
+    final playUrl = _hevcPlayUrl();
+    playUrl['stream'][0]['format'][0]['codec'][0]['url_info'] = [
+      {'host': 'https://a.mcdn.example', 'extra': '?codec=1'},
+      {'host': 'https://b.example', 'extra': '?sign=mcdn'},
+      {'host': 'https://c.example', 'extra': '?cdn=MCDN'},
+      {'host': 'https://d.example', 'extra': '?codec=1'},
+    ];
+    interceptor.response = _response(playUrl: playUrl);
+    final result =
+        await site.getPlayUrls(detail: _detail(), quality: _quality());
+    expect(result.urls, [
+      'https://b.example/live/stream.m3u8?sign=mcdn',
+      'https://d.example/live/stream.m3u8?codec=1',
+      'https://a.mcdn.example/live/stream.m3u8?codec=1',
+      'https://c.example/live/stream.m3u8?cdn=MCDN',
+    ]);
+  });
+
   test('reports a CoreError for empty or malformed stream structures',
       () async {
     for (final playUrl in <dynamic>[
