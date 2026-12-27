@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_glass_mode.dart';
@@ -5,6 +6,7 @@ import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/dynamic_color_availability.dart';
 import 'package:simple_live_app/app/platform_utils.dart';
+import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/services/app_icon_service.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/ios_glass_theme.dart';
@@ -110,18 +112,25 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
             ),
           ),
           SettingsCard(
-            child: Obx(
-              () => SettingsMenu<AppGlassMode>(
-                title: "显示效果",
-                subtitle: Theme.of(context).platform == TargetPlatform.iOS
-                    ? "仅调整应用自绘的玻璃效果，不影响主页设置中的 iOS 原生液态玻璃。"
-                    : "档位越高越清透，同时提升折射与模糊质量；部分平台仅回退渲染质量",
-                value: controller.glassMode.value,
-                valueMap: {
-                  for (final mode in AppGlassMode.values) mode: mode.label,
-                },
-                onChanged: controller.setGlassMode,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Obx(
+                  () => SettingsMenu<AppGlassMode>(
+                    title: "显示效果",
+                    subtitle: Theme.of(context).platform == TargetPlatform.iOS
+                        ? "仅调整应用自绘的玻璃效果，不影响 iOS 原生液态玻璃。"
+                        : "档位越高越清透，同时提升折射与模糊质量；部分平台仅回退渲染质量",
+                    value: controller.glassMode.value,
+                    valueMap: {
+                      for (final mode in AppGlassMode.values) mode: mode.label,
+                    },
+                    onChanged: controller.setGlassMode,
+                  ),
+                ),
+                if (defaultTargetPlatform == TargetPlatform.iOS)
+                  const _NativeTabsSetting(),
+              ],
             ),
           ),
           ..._buildAppIconSection(context),
@@ -277,6 +286,43 @@ class AppstyleSettingPage extends GetView<AppSettingsController> {
         ),
       ),
     ];
+  }
+}
+
+class _NativeTabsSetting extends StatefulWidget {
+  const _NativeTabsSetting();
+
+  @override
+  State<_NativeTabsSetting> createState() => _NativeTabsSettingState();
+}
+
+class _NativeTabsSettingState extends State<_NativeTabsSetting> {
+  late final _supported = IosNativeTabs.isSupported();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<bool>(
+      future: _supported,
+      builder: (_, snapshot) {
+        if (snapshot.data != true) return const SizedBox.shrink();
+        final settings = AppSettingsController.instance;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AppStyle.divider,
+            Obx(
+              () => SettingsSwitch(
+                title: "iOS 原生液态玻璃（实验性）",
+                subtitle:
+                    "仅用于顶部导航栏、底部标签栏和栏内搜索、菜单。列表、表单和播放器操作保留应用原有样式。不可用时自动使用 Flutter 导航。",
+                value: settings.iosNativeTabs.value,
+                onChanged: settings.setIosNativeTabs,
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 

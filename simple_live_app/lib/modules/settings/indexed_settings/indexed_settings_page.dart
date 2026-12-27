@@ -1,16 +1,12 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:simple_live_app/app/app_style.dart';
 import 'package:simple_live_app/app/constant.dart';
-import 'package:simple_live_app/app/controller/app_settings_controller.dart';
 import 'package:simple_live_app/app/sites.dart';
-import 'package:simple_live_app/modules/indexed/ios_native_tabs.dart';
 import 'package:simple_live_app/modules/settings/indexed_settings/indexed_settings_controller.dart';
 import 'package:simple_live_app/widgets/ios_top_bar.dart';
 import 'package:simple_live_app/widgets/ios_controls.dart';
 import 'package:simple_live_app/widgets/settings/settings_card.dart';
-import 'package:simple_live_app/widgets/settings/settings_switch.dart';
 
 class IndexedSettingsPage extends GetView<IndexedSettingsController> {
   const IndexedSettingsPage({Key? key}) : super(key: key);
@@ -23,8 +19,6 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
       body: ListView(
         padding: AppStyle.pagePadding(),
         children: [
-          if (defaultTargetPlatform == TargetPlatform.iOS)
-            const _NativeTabsSetting(),
           Padding(
             padding: AppStyle.edgeInsetsA12.copyWith(top: 0),
             child: Text(
@@ -132,41 +126,6 @@ class IndexedSettingsPage extends GetView<IndexedSettingsController> {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _NativeTabsSetting extends StatefulWidget {
-  const _NativeTabsSetting();
-
-  @override
-  State<_NativeTabsSetting> createState() => _NativeTabsSettingState();
-}
-
-class _NativeTabsSettingState extends State<_NativeTabsSetting> {
-  late final _supported = IosNativeTabs.isSupported();
-
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: _supported,
-      builder: (_, snapshot) {
-        if (snapshot.data != true) return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: SettingsCard(
-            child: Obx(
-              () => SettingsSwitch(
-                title: "iOS 原生液态玻璃（实验性）",
-                subtitle:
-                    "仅用于顶部导航栏、底部标签栏和栏内搜索、菜单。列表、表单和播放器操作保留应用原有样式。不可用时自动使用 Flutter 导航。",
-                value: AppSettingsController.instance.iosNativeTabs.value,
-                onChanged: AppSettingsController.instance.setIosNativeTabs,
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 }

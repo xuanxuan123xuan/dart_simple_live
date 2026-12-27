@@ -243,9 +243,23 @@ void main() {
     check('播放器中显示SC', true);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  const nativeGlass = 'iOS 原生液态玻璃（实验性）';
+  testWidgets('主页设置不再显示或探测 iOS 原生液态玻璃', (tester) async {
+    var probes = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('simple_live/ios_tabs'),
+      (call) async {
+        probes++;
+        return true;
+      },
+    );
+    await mount(tester, const IndexedSettingsPage());
+    check(nativeGlass, false);
+    expect(probes, 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   for (final available in [false, true]) {
-    testWidgets('native tabs probe has no session dependency $available',
-        (tester) async {
+    testWidgets('外观设置按设备支持情况显示原生液态玻璃，无需原生会话 $available', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('simple_live/ios_tabs'),
         (call) async {
@@ -253,8 +267,17 @@ void main() {
           return available;
         },
       );
-      await mount(tester, const IndexedSettingsPage());
-      check('iOS 原生液态玻璃（实验性）', available);
+      settings.iosNativeTabs.value = true;
+      await mount(tester, const AppstyleSettingPage());
+      check('显示效果', true);
+      check(nativeGlass, available);
+      if (available) {
+        final tile = find.widgetWithText(SwitchListTile, nativeGlass);
+        expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+        settings.iosNativeTabs.value = false;
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+      }
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
 
