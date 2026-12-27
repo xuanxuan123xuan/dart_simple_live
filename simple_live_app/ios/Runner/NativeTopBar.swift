@@ -485,9 +485,11 @@ private final class NativeTopBar: NSObject, FlutterPlatformView {
     let margin: CGFloat = width < 360 ? 4 : 10
     if let siteGlass {
       let searchX = width - 10 - side
-      let available = max(0, (searchButton == nil ? width - margin : searchX - 8) - margin)
-      let w = min(560, available)
-      siteGlass.frame = CGRect(x: margin + (available - w) / 2, y: 0, width: w, height: bounds.height)
+      let rightLimit = searchButton == nil ? width - margin : searchX - 8
+      let w = min(560, max(0, rightLimit - margin))
+      // Center in the full toolbar until the selector reaches the search button's gap.
+      let x = max(margin, min((width - w) / 2, rightLimit - w))
+      siteGlass.frame = CGRect(x: x, y: 0, width: w, height: bounds.height)
       place(searchButton, x: searchX)
     } else if let picker = modeButton {
       let logo: CGFloat = siteIcon == nil ? 0 : 28
